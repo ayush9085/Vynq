@@ -14,7 +14,7 @@ export default function CampusSection() {
   ];
 
   return (
-    <section className="py-24 px-6 max-w-7xl mx-auto space-y-16 z-10 relative overflow-hidden">
+    <section id="campus" className="py-24 px-6 max-w-7xl mx-auto space-y-16 z-10 relative overflow-hidden">
       
       {/* Background Soft Glow */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-gradient-to-r from-[#FF4D67]/10 via-[#7C3AED]/10 to-transparent rounded-full blur-[160px] pointer-events-none" />
