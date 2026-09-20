@@ -12,15 +12,19 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",
     "canvas-confetti": "^1.9.4",
+    "clsx": "^2.1.1",
     "framer-motion": "^11.18.2",
     "lucide-react": "^0.475.0",
+    "motion": "^13.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "resend": "^6.28.1"
+    "resend": "^6.28.1",
+    "tailwind-merge": "^3.7.0",
+    "typescript": "^7.0.2"
   },
   "devDependencies": {
     "@types/canvas-confetti": "^1.9.0",
-    "@types/react": "^18.3.18",
+    "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",

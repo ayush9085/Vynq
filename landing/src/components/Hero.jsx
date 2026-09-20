@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, ArrowDown } from 'lucide-react';
 import AppStoreBadges from './AppStoreBadges';
+import { GlassShimmerButton } from './rareui/GlassShimmerButton/GlassShimmerButton';
 
 export default function Hero() {
   const scrollToWaitlist = () => {
@@ -59,13 +60,13 @@ export default function Hero() {
           {/* Primary CTAs */}
           <div className="pt-4 space-y-6 flex flex-col items-center">
             <div className="flex flex-wrap items-center justify-center gap-4 w-full">
-              <button
+              <GlassShimmerButton
                 onClick={scrollToWaitlist}
-                className="px-7 py-3.5 sm:px-8 sm:py-4 rounded-full bg-gradient-to-r from-[#FF4D67] to-[#7C3AED] hover:from-[#FF3352] hover:to-[#6D28D9] text-white font-black text-xs sm:text-sm tracking-wider uppercase transition-all duration-300 shadow-xl shadow-[#FF4D67]/30 hover:scale-105 active:scale-95 shrink-0 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                className="px-8 py-4 uppercase font-extrabold tracking-wider text-xs sm:text-sm shadow-coral-glow"
               >
                 <span>JOIN THE WAITLIST</span>
                 <ArrowRight className="w-4 h-4 text-white" />
-              </button>
+              </GlassShimmerButton>
 
               <button
                 onClick={scrollToExplore}

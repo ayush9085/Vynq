@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, CheckCircle2, Mail, Sparkles, User } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { submitWaitlistEmail, getWaitlistCount } from '../lib/supabase';
+import { GlassShimmerButton } from './rareui/GlassShimmerButton/GlassShimmerButton';
 
 const sampleDomains = ['@gmail.com', '@icloud.com', '@outlook.com', '@yahoo.com'];
 
@@ -149,14 +150,14 @@ export default function WaitlistSection() {
                   </p>
                 )}
 
-                <button
+                <GlassShimmerButton
                   type="submit"
                   disabled={loading}
-                  className="w-full py-4 rounded-full bg-gradient-to-r from-[#FF4D67] to-[#7C3AED] hover:from-[#FF3352] hover:to-[#6D28D9] text-white font-extrabold text-sm tracking-wider uppercase transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer shadow-xl shadow-[#FF4D67]/30 hover:scale-[1.02] active:scale-[0.98]"
+                  className="w-full py-4 text-sm font-extrabold uppercase tracking-wider rounded-full shadow-coral-glow"
                 >
                   <span>{loading ? 'JOINING...' : 'GET EARLY ACCESS'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                  <ArrowRight className="w-4 h-4 text-white" />
+                </GlassShimmerButton>
               </form>
 
               {/* Supporting Note */}

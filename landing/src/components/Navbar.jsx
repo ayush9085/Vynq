@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowRight, Menu, X } from 'lucide-react';
 import Logo from './Logo';
+import { AnimatedTabs } from './rareui/AnimatedTab/AnimatedTab';
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('how-it-works');
 
   useEffect(() => {
     const handleScroll = () => {
@@ -13,6 +15,17 @@ export default function Navbar() {
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  const navTabs = [
+    { id: 'how-it-works', label: 'How it works' },
+    { id: 'compatibility', label: 'Compatibility' },
+    { id: 'waitlist', label: 'Early Access' },
+  ];
+
+  const handleTabChange = (id) => {
+    setActiveTab(id);
+    scrollToSection(id);
+  };
 
   const scrollToSection = (id) => {
     setMobileMenuOpen(false);
@@ -35,27 +48,15 @@ export default function Navbar() {
           <Logo size="md" />
         </a>
 
-        {/* Desktop Links */}
-        <nav className="hidden md:flex items-center gap-8 text-sm font-semibold tracking-wide text-gray-300">
-          <button 
-            onClick={() => scrollToSection('how-it-works')} 
-            className="hover:text-white transition-colors duration-200 cursor-pointer"
-          >
-            How it works
-          </button>
-          <button 
-            onClick={() => scrollToSection('compatibility')} 
-            className="hover:text-white transition-colors duration-200 cursor-pointer"
-          >
-            Compatibility
-          </button>
-          <button 
-            onClick={() => scrollToSection('waitlist')} 
-            className="hover:text-[#FF4D67] transition-colors duration-200 cursor-pointer"
-          >
-            Early Access
-          </button>
-        </nav>
+        {/* Desktop Links with RareUI AnimatedTabs */}
+        <div className="hidden md:block">
+          <AnimatedTabs
+            tabs={navTabs}
+            activeTab={activeTab}
+            onChange={handleTabChange}
+            className="bg-transparent border-0 shadow-none p-0"
+          />
+        </div>
 
         {/* Right CTA Button & Mobile Toggle */}
         <div className="flex items-center gap-3">
