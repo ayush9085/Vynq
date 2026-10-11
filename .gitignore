@@ -14,12 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
+# Python build artifacts
 *.egg-info/
 .installed.cfg
 *.egg
@@ -66,3 +61,5 @@ frontend/build/
 # Misc
 node_modules/
 npm-debug.log
+.vercel
+.env*
