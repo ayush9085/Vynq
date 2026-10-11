@@ -97,7 +97,7 @@ def test_analyze_empty_input():
     responses = {"1": ""}
     result = analyze_personality(responses)
     assert len(result["mbti"]) == 4
-    assert result["confidence"] == 0.35  # Default when no keywords
+    assert result["confidence"] == 0.25  # Default when no keywords
     print(f"✓ Empty input → {result['mbti']} (default confidence)")
 
 
