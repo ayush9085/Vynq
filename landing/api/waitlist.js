@@ -30,10 +30,10 @@ export default async function handler(req, res) {
         .from('waitlist')
         .select('*', { count: 'exact', head: true });
 
-      const totalCount = (error || count === null) ? 2480 : count + 2480;
+      const totalCount = (error || count === null) ? 0 : count;
       return res.status(200).json({ count: totalCount });
     } catch (err) {
-      return res.status(200).json({ count: 2480 });
+      return res.status(200).json({ count: 0 });
     }
   }
 

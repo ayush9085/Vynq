@@ -51,7 +51,7 @@ export default defineConfig({
               await handler({ method: 'GET' }, fakeRes);
             } catch (e) {
               res.statusCode = 500;
-              res.end(JSON.stringify({ count: 2480 }));
+              res.end(JSON.stringify({ count: 0 }));
             }
           } else {
             next();

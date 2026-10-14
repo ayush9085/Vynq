@@ -13,7 +13,7 @@ export default function WaitlistSection() {
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [waitlistCount, setWaitlistCount] = useState(2480);
+  const [waitlistCount, setWaitlistCount] = useState(0);
 
   useEffect(() => {
     getWaitlistCount().then((count) => {
@@ -88,7 +88,7 @@ export default function WaitlistSection() {
         {/* Subhead Badge */}
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-black uppercase tracking-widest text-[#FF4D67]">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>EARLY ACCESS ({waitlistCount.toLocaleString()}+ MEMBERS RESERVED)</span>
+          <span>{waitlistCount > 0 ? `EARLY ACCESS (${waitlistCount.toLocaleString()} RESERVED)` : 'EARLY ACCESS RESERVATIONS OPEN'}</span>
         </div>
 
         {/* Heading */}
