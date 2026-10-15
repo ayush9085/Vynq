@@ -1,11 +1,11 @@
 {
-    "name": "frontend",
-    "short_name": "frontend",
+    "name": "Vynk",
+    "short_name": "Vynk",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0D0D0D",
+    "theme_color": "#FF4D67",
+    "description": "Find someone who just gets you. Personality-first matching.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
