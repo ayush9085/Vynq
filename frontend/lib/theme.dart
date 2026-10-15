@@ -24,6 +24,12 @@ class VynkColors {
   static const textSecondary = Color(0xFF9CA3AF);
   static const textMuted = Color(0xFF6B7280);
 
+  // Surfaces & borders
+  static const cardElevated = Color(0xFF22223F);
+  static const success = Color(0xFF10B981);
+  static const borderSubtle = Color(0x1FFFFFFF);
+  static const borderFocus = Color(0x66FF4D67);
+
   // Gradients
   static const heroGradient = LinearGradient(
     begin: Alignment.topLeft,
