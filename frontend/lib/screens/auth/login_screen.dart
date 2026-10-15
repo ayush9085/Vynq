@@ -3,9 +3,11 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/api_service.dart';
 import '../../theme.dart';
+import '../../widgets/vynk_components.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -30,13 +32,21 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    final emailText = _email.text.trim();
+    final passText = _password.text;
+
+    if (emailText.isEmpty || passText.isEmpty) {
+      setState(() => _error = 'Please enter both email and password');
+      return;
+    }
+
     setState(() {
       _loading = true;
       _error = null;
     });
 
     try {
-      await _api.login(email: _email.text.trim(), password: _password.text);
+      await _api.login(email: emailText, password: passText);
       if (!mounted) return;
       context.go('/home');
     } catch (e) {
@@ -52,10 +62,27 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: VynkColors.background,
       body: Stack(
         children: [
-          // Background gradient orbs
+          // Background ambient gradient glows
           Positioned(
-            top: -120,
-            right: -80,
+            top: -100,
+            right: -60,
+            child: Container(
+              width: 320,
+              height: 320,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    VynkColors.primary.withValues(alpha: 0.22),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -90,
+            left: -50,
             child: Container(
               width: 300,
               height: 300,
@@ -63,249 +90,230 @@ class _LoginScreenState extends State<LoginScreen> {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    VynkColors.primary.withValues(alpha: 0.2),
+                    VynkColors.accent.withValues(alpha: 0.20),
                     Colors.transparent,
                   ],
                 ),
               ),
             ),
           ),
-          Positioned(
-            bottom: -100,
-            left: -60,
-            child: Container(
-              width: 280,
-              height: 280,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    VynkColors.accent.withValues(alpha: 0.15),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-          // Blur
           Positioned.fill(
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+              filter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
               child: Container(color: Colors.transparent),
             ),
           ),
-          // Content
           SafeArea(
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
                   child: Column(
                     children: [
+                      const SizedBox(height: 8),
+                      // Official Concept A Brand Logo
+                      const VynkLogo(
+                        height: 40,
+                        showTagline: true,
+                        customTagline: 'SWIPE LESS. CONNECT DEEPER.',
+                      )
+                          .animate()
+                          .fadeIn(duration: 500.ms)
+                          .scale(begin: const Offset(0.9, 0.9)),
                       const SizedBox(height: 20),
-                      // Logo
-                      ShaderMask(
-                        shaderCallback: (bounds) =>
-                            VynkColors.heroGradient.createShader(bounds),
-                        child: const Icon(
-                          Icons.favorite,
-                          size: 48,
-                          color: Colors.white,
-                        ),
-                      ).animate().fadeIn(duration: 500.ms).scale(
-                        begin: const Offset(0.5, 0.5),
-                      ),
-                      const SizedBox(height: 16),
-                      ShaderMask(
-                        shaderCallback: (bounds) =>
-                            VynkColors.heroGradient.createShader(bounds),
-                        child: const Text(
-                          'VYNK',
-                          style: TextStyle(
-                            fontSize: 38,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 4,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ).animate().fadeIn(delay: 200.ms, duration: 500.ms),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Swipe less. Connect deeper.',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: VynkColors.textMuted,
-                          letterSpacing: 0.5,
-                        ),
-                      ).animate().fadeIn(delay: 400.ms, duration: 500.ms),
-                      const SizedBox(height: 36),
 
-                      // Glass card
-                      Container(
-                        decoration: glassDecoration(
-                          opacity: 0.06,
-                          borderRadius: 24,
-                          borderOpacity: 0.08,
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(24),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Welcome back',
-                                    style: TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w800,
-                                      color: VynkColors.textPrimary,
-                                    ),
+                      // Glass Card
+                      VynkGlassCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+                        borderRadius: 26,
+                        opacity: 0.08,
+                        borderColor: Colors.white.withValues(alpha: 0.14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Welcome back',
+                              style: GoogleFonts.outfit(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
+                                color: VynkColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Find someone who just gets you.',
+                              style: GoogleFonts.outfit(
+                                fontSize: 14,
+                                color: VynkColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+
+                            if (_error != null)
+                              Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.only(bottom: 18),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: VynkColors.nope.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: VynkColors.nope.withValues(alpha: 0.35),
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Your next spark might be one tap away.',
-                                    style: TextStyle(
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.info_outline_rounded,
+                                      size: 18,
+                                      color: VynkColors.nope,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        _error!,
+                                        style: GoogleFonts.outfit(
+                                          color: VynkColors.nope,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ).animate().fadeIn().shake(),
+
+                            TextField(
+                              controller: _email,
+                              keyboardType: TextInputType.emailAddress,
+                              autofillHints: const [AutofillHints.email],
+                              style: const TextStyle(color: VynkColors.textPrimary),
+                              decoration: InputDecoration(
+                                hintText: 'Email address',
+                                prefixIcon: Icon(
+                                  Icons.email_outlined,
+                                  color: VynkColors.textMuted.withValues(alpha: 0.8),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            TextField(
+                              controller: _password,
+                              obscureText: _obscure,
+                              autofillHints: const [AutofillHints.password],
+                              style: const TextStyle(color: VynkColors.textPrimary),
+                              onSubmitted: (_) => _submit(),
+                              decoration: InputDecoration(
+                                hintText: 'Password',
+                                prefixIcon: Icon(
+                                  Icons.lock_outline_rounded,
+                                  color: VynkColors.textMuted.withValues(alpha: 0.8),
+                                ),
+                                suffixIcon: IconButton(
+                                  onPressed: () => setState(() => _obscure = !_obscure),
+                                  icon: Icon(
+                                    _obscure
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.visibility_outlined,
+                                    color: VynkColors.textMuted,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 26),
+
+                            // Elevated CTA button
+                            VynkButton(
+                              label: 'Enter Vynk',
+                              onPressed: _loading ? null : _submit,
+                              loading: _loading,
+                              icon: Icons.arrow_forward_rounded,
+                              variant: VynkButtonVariant.primary,
+                            ),
+                            const SizedBox(height: 22),
+
+                            // Divider
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Divider(
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                                  child: Text(
+                                    'OR',
+                                    style: GoogleFonts.outfit(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.5,
                                       color: VynkColors.textMuted,
                                     ),
                                   ),
-                                  const SizedBox(height: 24),
+                                ),
+                                Expanded(
+                                  child: Divider(
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 18),
 
-                                  if (_error != null)
-                                    Container(
-                                      width: double.infinity,
-                                      margin: const EdgeInsets.only(bottom: 16),
-                                      padding: const EdgeInsets.all(14),
-                                      decoration: BoxDecoration(
-                                        color: VynkColors.nope.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: VynkColors.nope.withValues(alpha: 0.3),
-                                        ),
-                                      ),
-                                      child: Text(
-                                        _error!,
-                                        style: const TextStyle(
-                                          color: VynkColors.nope,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ).animate().fadeIn().shake(),
+                            // High-visibility social login buttons
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _SocialIconBtn(
+                                    icon: Icons.g_mobiledata_rounded,
+                                    label: 'Google',
+                                    onTap: () {},
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: _SocialIconBtn(
+                                    icon: Icons.apple_rounded,
+                                    label: 'Apple',
+                                    onTap: () {},
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
 
-                                  TextField(
-                                    controller: _email,
-                                    style: const TextStyle(color: VynkColors.textPrimary),
-                                    decoration: const InputDecoration(
-                                      hintText: 'Email',
-                                      prefixIcon: Icon(Icons.email_outlined),
+                            Center(
+                              child: TextButton(
+                                onPressed: () => context.go('/auth/register'),
+                                child: RichText(
+                                  text: TextSpan(
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.textMuted,
+                                      fontSize: 14,
                                     ),
-                                  ),
-                                  const SizedBox(height: 14),
-                                  TextField(
-                                    controller: _password,
-                                    obscureText: _obscure,
-                                    style: const TextStyle(color: VynkColors.textPrimary),
-                                    decoration: InputDecoration(
-                                      hintText: 'Password',
-                                      prefixIcon: const Icon(Icons.lock_outline),
-                                      suffixIcon: IconButton(
-                                        onPressed: () =>
-                                            setState(() => _obscure = !_obscure),
-                                        icon: Icon(
-                                          _obscure
-                                              ? Icons.visibility_off_outlined
-                                              : Icons.visibility_outlined,
-                                          color: VynkColors.textMuted,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 24),
-
-                                  // Gradient CTA button
-                                  _GradientButton(
-                                    onPressed: _loading ? null : _submit,
-                                    loading: _loading,
-                                    label: 'Enter Vynk',
-                                    icon: Icons.favorite,
-                                  ),
-                                  const SizedBox(height: 20),
-
-                                  // Social login hint
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Divider(
-                                          color: VynkColors.textMuted
-                                              .withValues(alpha: 0.3),
-                                        ),
-                                      ),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                        ),
-                                        child: Text(
-                                          'or continue with',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: VynkColors.textMuted,
-                                          ),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: Divider(
-                                          color: VynkColors.textMuted
-                                              .withValues(alpha: 0.3),
+                                    children: const [
+                                      TextSpan(text: 'New to Vynk? '),
+                                      TextSpan(
+                                        text: 'Create an account',
+                                        style: TextStyle(
+                                          color: VynkColors.primary,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 16),
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.center,
-                                    children: [
-                                      _SocialButton(icon: Icons.g_mobiledata),
-                                      const SizedBox(width: 16),
-                                      _SocialButton(icon: Icons.apple),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 16),
-                                  Center(
-                                    child: TextButton(
-                                      onPressed: () =>
-                                          context.go('/auth/register'),
-                                      child: RichText(
-                                        text: TextSpan(
-                                          style: TextStyle(
-                                            color: VynkColors.textMuted,
-                                          ),
-                                          children: [
-                                            const TextSpan(text: 'New here? '),
-                                            TextSpan(
-                                              text: 'Create account',
-                                              style: TextStyle(
-                                                color: VynkColors.primary,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       )
                           .animate()
-                          .fadeIn(delay: 300.ms, duration: 600.ms)
-                          .slideY(begin: 0.15, end: 0),
+                          .fadeIn(delay: 250.ms, duration: 600.ms)
+                          .slideY(begin: 0.1, end: 0),
                     ],
                   ),
                 ),
@@ -318,82 +326,58 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-class _GradientButton extends StatelessWidget {
-  final VoidCallback? onPressed;
-  final bool loading;
-  final String label;
+class _SocialIconBtn extends StatelessWidget {
   final IconData icon;
+  final String label;
+  final VoidCallback onTap;
 
-  const _GradientButton({
-    required this.onPressed,
-    this.loading = false,
-    required this.label,
+  const _SocialIconBtn({
     required this.icon,
+    required this.label,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onPressed,
-      child: Container(
-        width: double.infinity,
-        height: 56,
-        decoration: BoxDecoration(
-          gradient: onPressed != null ? VynkColors.heroGradient : null,
-          color: onPressed == null
-              ? VynkColors.textMuted.withValues(alpha: 0.3)
-              : null,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: onPressed != null ? VynkColors.primaryGlow(opacity: 0.25) : null,
-        ),
-        child: Center(
-          child: loading
-              ? const SizedBox(
-                  height: 22,
-                  width: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: Colors.white,
-                  ),
-                )
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, color: Colors.white, size: 20),
-                    const SizedBox(width: 10),
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 48,
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E1E2E),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.16),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.3),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: Colors.white, size: 22),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: GoogleFonts.outfit(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
                 ),
+              ),
+            ],
+          ),
         ),
       ),
-    );
-  }
-}
-
-class _SocialButton extends StatelessWidget {
-  final IconData icon;
-
-  const _SocialButton({required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 56,
-      height: 56,
-      decoration: glassDecoration(
-        opacity: 0.06,
-        borderRadius: 16,
-        borderOpacity: 0.1,
-      ),
-      child: Icon(icon, color: VynkColors.textSecondary, size: 28),
     );
   }
 }

@@ -4,9 +4,11 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/api_models.dart';
 import '../../theme.dart';
+import '../../widgets/vynk_components.dart';
 
 class AnalysisScreen extends StatefulWidget {
   final MbtiResult result;
@@ -21,7 +23,6 @@ class _AnalysisScreenState extends State<AnalysisScreen>
     with TickerProviderStateMixin {
   late AnimationController _ringController;
 
-  // Fake AI analysis phase
   bool _analyzing = true;
   int _analysisPhase = 0;
   double _analysisProgress = 0;
@@ -29,14 +30,14 @@ class _AnalysisScreenState extends State<AnalysisScreen>
   Timer? _progressTimer;
 
   static const _analysisSteps = [
-    ('Tokenizing your responses...', Icons.text_fields),
-    ('Running NLP keyword extraction...', Icons.psychology),
-    ('Mapping E/I axis — social energy patterns...', Icons.group),
-    ('Mapping S/N axis — information processing...', Icons.lightbulb),
-    ('Mapping T/F axis — decision-making style...', Icons.balance),
-    ('Mapping J/P axis — lifestyle preferences...', Icons.calendar_today),
-    ('Computing confidence scores...', Icons.insights),
-    ('Generating personality profile...', Icons.auto_awesome),
+    ('Tokenizing response corpus...', Icons.text_fields_rounded),
+    ('Extracting cognitive indicators...', Icons.psychology_outlined),
+    ('Analyzing Extraversion vs. Introversion...', Icons.group_outlined),
+    ('Evaluating Sensing vs. Intuition traits...', Icons.lightbulb_outline),
+    ('Mapping Thinking vs. Feeling orientation...', Icons.balance_rounded),
+    ('Scoring Judging vs. Perceiving patterns...', Icons.calendar_today_outlined),
+    ('Computing baseline confidence scores...', Icons.insights_rounded),
+    ('Finalizing your Vynk personality profile...', Icons.auto_awesome_rounded),
   ];
 
   @override
@@ -47,7 +48,7 @@ class _AnalysisScreenState extends State<AnalysisScreen>
       duration: const Duration(seconds: 4),
     )..repeat();
 
-    _startFakeAnalysis();
+    _startAnalysisFlow();
   }
 
   @override
@@ -58,8 +59,7 @@ class _AnalysisScreenState extends State<AnalysisScreen>
     super.dispose();
   }
 
-  void _startFakeAnalysis() {
-    // Progress bar moves smoothly
+  void _startAnalysisFlow() {
     _progressTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
       if (!mounted) {
         timer.cancel();
@@ -67,14 +67,12 @@ class _AnalysisScreenState extends State<AnalysisScreen>
       }
       final target = (_analysisPhase + 1) / _analysisSteps.length;
       setState(() {
-        _analysisProgress += (target - _analysisProgress) * 0.08;
+        _analysisProgress += (target - _analysisProgress) * 0.12;
         if (_analysisProgress > 0.99) _analysisProgress = 1.0;
       });
     });
 
-    // Cycle through phases
-    _phaseTimer =
-        Timer.periodic(const Duration(milliseconds: 700), (timer) {
+    _phaseTimer = Timer.periodic(const Duration(milliseconds: 600), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
@@ -84,7 +82,7 @@ class _AnalysisScreenState extends State<AnalysisScreen>
       } else {
         timer.cancel();
         _progressTimer?.cancel();
-        Future<void>.delayed(const Duration(milliseconds: 600), () {
+        Future<void>.delayed(const Duration(milliseconds: 400), () {
           if (mounted) setState(() => _analyzing = false);
         });
       }
@@ -95,20 +93,21 @@ class _AnalysisScreenState extends State<AnalysisScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: VynkColors.background,
-      body: _analyzing ? _buildAnalyzingPhase() : _buildResultPhase(),
+      body: SafeArea(
+        child: _analyzing ? _buildAnalyzingPhase() : _buildResultPhase(),
+      ),
     );
   }
 
-  // ──────── PHASE 1: Fake AI Analysis ────────
+  // ──────── PHASE 1: Synthesis Progress ────────
   Widget _buildAnalyzingPhase() {
     final step = _analysisSteps[_analysisPhase];
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.symmetric(horizontal: 28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Spinning brain icon
             SizedBox(
               width: 120,
               height: 120,
@@ -127,11 +126,11 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                             shape: BoxShape.circle,
                             gradient: SweepGradient(
                               colors: [
-                                VynkColors.primary.withValues(alpha: 0.6),
-                                VynkColors.accent.withValues(alpha: 0.6),
+                                VynkColors.primary,
+                                VynkColors.accent,
                                 Colors.transparent,
-                                VynkColors.accent.withValues(alpha: 0.6),
-                                VynkColors.primary.withValues(alpha: 0.6),
+                                VynkColors.accent,
+                                VynkColors.primary,
                               ],
                             ),
                           ),
@@ -140,46 +139,51 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                     },
                   ),
                   Container(
-                    width: 100,
-                    height: 100,
+                    width: 104,
+                    height: 104,
                     decoration: const BoxDecoration(
                       shape: BoxShape.circle,
                       color: VynkColors.background,
                     ),
                     child: Icon(
                       step.$2,
-                      size: 40,
+                      size: 44,
                       color: VynkColors.primary,
                     ),
                   ),
                 ],
               ),
-            )
-                .animate()
-                .fadeIn(duration: 400.ms),
+            ),
             const SizedBox(height: 32),
             ShaderMask(
               shaderCallback: (bounds) =>
                   VynkColors.heroGradient.createShader(bounds),
-              child: const Text(
-                'AI Personality Engine',
-                style: TextStyle(
+              child: Text(
+                'Personality Synthesis',
+                style: GoogleFonts.outfit(
                   fontSize: 24,
                   fontWeight: FontWeight.w900,
                   color: Colors.white,
                 ),
               ),
             ),
-            const SizedBox(height: 20),
-            // Progress bar
+            const SizedBox(height: 6),
+            Text(
+              'Analyzing your language patterns & cognitive styles',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.outfit(
+                color: VynkColors.textSecondary,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 24),
             ClipRRect(
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
                 value: _analysisProgress,
                 minHeight: 8,
                 backgroundColor: VynkColors.surfaceLight,
-                valueColor:
-                    const AlwaysStoppedAnimation(VynkColors.primary),
+                valueColor: const AlwaysStoppedAnimation(VynkColors.primary),
               ),
             ),
             const SizedBox(height: 12),
@@ -188,14 +192,15 @@ class _AnalysisScreenState extends State<AnalysisScreen>
               children: [
                 Text(
                   '${(_analysisProgress * 100).toStringAsFixed(0)}%',
-                  style: TextStyle(
+                  style: GoogleFonts.outfit(
                     color: VynkColors.primary,
                     fontWeight: FontWeight.w800,
+                    fontSize: 14,
                   ),
                 ),
                 Text(
-                  '${widget.result.tokensAnalyzed} tokens',
-                  style: TextStyle(
+                  '${widget.result.tokensAnalyzed} tokens examined',
+                  style: GoogleFonts.outfit(
                     color: VynkColors.textMuted,
                     fontSize: 12,
                   ),
@@ -203,23 +208,22 @@ class _AnalysisScreenState extends State<AnalysisScreen>
               ],
             ),
             const SizedBox(height: 24),
-            // Current step indicator
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
+              duration: const Duration(milliseconds: 250),
               child: Container(
                 key: ValueKey(_analysisPhase),
                 width: double.infinity,
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 decoration: BoxDecoration(
                   color: VynkColors.surface,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: VynkColors.primary.withValues(alpha: 0.15),
+                    color: VynkColors.primary.withValues(alpha: 0.2),
                   ),
                 ),
                 child: Row(
                   children: [
-                    SizedBox(
+                    const SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
@@ -231,9 +235,10 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                     Expanded(
                       child: Text(
                         step.$1,
-                        style: TextStyle(
-                          color: VynkColors.textSecondary,
+                        style: GoogleFonts.outfit(
+                          color: VynkColors.textPrimary,
                           fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -241,28 +246,6 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            // Completed steps log
-            ...List.generate(
-              _analysisPhase,
-              (i) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  children: [
-                    Icon(Icons.check_circle,
-                        size: 16, color: Colors.green.withValues(alpha: 0.7)),
-                    const SizedBox(width: 10),
-                    Text(
-                      _analysisSteps[i].$1,
-                      style: TextStyle(
-                        color: VynkColors.textMuted,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ).reversed.take(4),
           ],
         ),
       ),
@@ -275,17 +258,17 @@ class _AnalysisScreenState extends State<AnalysisScreen>
     final axes = widget.result.axisScores;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(28),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
+          constraints: const BoxConstraints(maxWidth: 480),
           child: Column(
             children: [
-              const SizedBox(height: 20),
-              // Spinning glow ring behind MBTI type
+              const SizedBox(height: 16),
+              // Glowing MBTI Badge Ring
               SizedBox(
-                width: 180,
-                height: 180,
+                width: 170,
+                height: 170,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
@@ -295,8 +278,8 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                         return Transform.rotate(
                           angle: _ringController.value * 2 * pi,
                           child: Container(
-                            width: 180,
-                            height: 180,
+                            width: 170,
+                            height: 170,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               gradient: SweepGradient(
@@ -314,8 +297,8 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                       },
                     ),
                     Container(
-                      width: 160,
-                      height: 160,
+                      width: 150,
+                      height: 150,
                       decoration: const BoxDecoration(
                         shape: BoxShape.circle,
                         color: VynkColors.background,
@@ -326,8 +309,8 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                               VynkColors.heroGradient.createShader(bounds),
                           child: Text(
                             widget.result.mbti,
-                            style: const TextStyle(
-                              fontSize: 48,
+                            style: GoogleFonts.outfit(
+                              fontSize: 46,
                               fontWeight: FontWeight.w900,
                               color: Colors.white,
                               letterSpacing: 3,
@@ -340,182 +323,102 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                 ),
               )
                   .animate()
-                  .fadeIn(duration: 800.ms)
-                  .scale(
-                    begin: const Offset(0.3, 0.3),
-                    curve: Curves.elasticOut,
-                    duration: 1200.ms,
-                  ),
-              const SizedBox(height: 20),
+                  .fadeIn(duration: 600.ms)
+                  .scale(begin: const Offset(0.6, 0.6)),
+              const SizedBox(height: 18),
 
-              // Type description
               if (widget.result.typeDescription.isNotEmpty)
                 Text(
                   widget.result.typeDescription,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: VynkColors.textPrimary,
-                  ),
-                ).animate().fadeIn(delay: 400.ms),
-              const SizedBox(height: 8),
-              Text(
-                'AI Personality Analysis Complete',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: VynkColors.textMuted,
-                ),
-              ).animate().fadeIn(delay: 500.ms),
-              const SizedBox(height: 20),
-
-              // Analytics row
-              Row(
-                children: [
-                  _AnalyticChip(
-                    label: 'Tokens',
-                    value: '${widget.result.tokensAnalyzed}',
-                    icon: Icons.text_fields,
-                  ),
-                  const SizedBox(width: 10),
-                  _AnalyticChip(
-                    label: 'Keywords',
-                    value: '${widget.result.totalKeywords}',
-                    icon: Icons.key,
-                  ),
-                  const SizedBox(width: 10),
-                  _AnalyticChip(
-                    label: 'Confidence',
-                    value: '${(confidence * 100).toStringAsFixed(0)}%',
-                    icon: Icons.insights,
-                  ),
-                ],
-              ).animate().fadeIn(delay: 500.ms).slideY(begin: 0.2, end: 0),
-              const SizedBox(height: 24),
-
-              // Overall confidence bar
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: VynkColors.surfaceLight.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.06),
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Overall Confidence',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: VynkColors.textSecondary,
-                          ),
-                        ),
-                        ShaderMask(
-                          shaderCallback: (bounds) =>
-                              VynkColors.heroGradient.createShader(bounds),
-                          child: Text(
-                            '${(confidence * 100).toStringAsFixed(0)}%',
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: confidence),
-                        duration: const Duration(milliseconds: 1500),
-                        curve: Curves.easeOut,
-                        builder: (context, value, _) {
-                          return LinearProgressIndicator(
-                            value: value,
-                            minHeight: 8,
-                            backgroundColor: VynkColors.surfaceLight,
-                            valueColor: const AlwaysStoppedAnimation(
-                              VynkColors.primary,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ).animate().fadeIn(delay: 600.ms).slideY(begin: 0.2, end: 0),
-              const SizedBox(height: 20),
-
-              // MBTI Axis Scores
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'MBTI Axis Breakdown',
-                  style: TextStyle(
+                  style: GoogleFonts.outfit(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
                     color: VynkColors.textPrimary,
                   ),
+                ).animate().fadeIn(delay: 200.ms),
+              const SizedBox(height: 6),
+              Text(
+                'Personality Profile Ready',
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: VynkColors.textMuted,
+                  letterSpacing: 1.0,
                 ),
-              ).animate().fadeIn(delay: 700.ms),
+              ).animate().fadeIn(delay: 300.ms),
+              const SizedBox(height: 20),
+
+              // Metrics Row
+              Row(
+                children: [
+                  _StatTile(
+                    label: 'Tokens Analyzed',
+                    value: '${widget.result.tokensAnalyzed}',
+                    icon: Icons.text_snippet_outlined,
+                  ),
+                  const SizedBox(width: 10),
+                  _StatTile(
+                    label: 'Keywords Detected',
+                    value: '${widget.result.totalKeywords}',
+                    icon: Icons.key_rounded,
+                  ),
+                  const SizedBox(width: 10),
+                  _StatTile(
+                    label: 'Confidence',
+                    value: '${(confidence * 100).toStringAsFixed(0)}%',
+                    icon: Icons.bolt_rounded,
+                  ),
+                ],
+              ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.1, end: 0),
+              const SizedBox(height: 24),
+
+              // Breakdown Header
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Cognitive Dimension Breakdown',
+                  style: GoogleFonts.outfit(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: VynkColors.textPrimary,
+                  ),
+                ),
+              ).animate().fadeIn(delay: 500.ms),
               const SizedBox(height: 14),
 
               ..._buildAxisCards(axes),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
 
-              // Message
-              Text(
-                widget.result.message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: VynkColors.textMuted,
-                  height: 1.5,
-                ),
-              ).animate().fadeIn(delay: 1200.ms),
-              const SizedBox(height: 28),
-
-              // CTA
-              GestureDetector(
-                onTap: () => context.go('/home'),
-                child: Container(
-                  width: double.infinity,
-                  height: 56,
+              if (widget.result.message.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    gradient: VynkColors.heroGradient,
-                    borderRadius: BorderRadius.circular(28),
-                    boxShadow: VynkColors.primaryGlow(opacity: 0.3),
-                  ),
-                  child: const Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.explore, color: Colors.white, size: 20),
-                        SizedBox(width: 10),
-                        Text(
-                          'Discover Matches',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
+                    color: VynkColors.surfaceLight.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.06),
                     ),
                   ),
-                ),
-              )
-                  .animate()
-                  .fadeIn(delay: 1400.ms)
-                  .slideY(begin: 0.3, end: 0),
-              const SizedBox(height: 24),
+                  child: Text(
+                    widget.result.message,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textSecondary,
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
+                  ),
+                ).animate().fadeIn(delay: 700.ms),
+              const SizedBox(height: 28),
+
+              VynkButton(
+                label: 'Discover Matches',
+                onPressed: () => context.go('/home'),
+                icon: Icons.explore_rounded,
+                variant: VynkButtonVariant.primary,
+              ).animate().fadeIn(delay: 800.ms).slideY(begin: 0.2, end: 0),
+              const SizedBox(height: 20),
             ],
           ),
         ),
@@ -549,42 +452,38 @@ class _AnalysisScreenState extends State<AnalysisScreen>
           color: VynkColors.surface,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: labels.$5.withValues(alpha: 0.15),
+            color: labels.$5.withValues(alpha: 0.18),
           ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Axis header
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: labels.$5.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
                         dominant,
-                        style: TextStyle(
+                        style: GoogleFonts.outfit(
                           color: labels.$5,
                           fontWeight: FontWeight.w900,
-                          fontSize: 16,
+                          fontSize: 15,
                         ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Text(
                       '${labels.$3} vs ${labels.$4}',
-                      style: const TextStyle(
+                      style: GoogleFonts.outfit(
                         color: VynkColors.textPrimary,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         fontSize: 14,
                       ),
                     ),
@@ -593,15 +492,12 @@ class _AnalysisScreenState extends State<AnalysisScreen>
               ],
             ),
             const SizedBox(height: 10),
-            // Dual progress bar
             Row(
               children: [
                 Text(
                   '${labels.$1} ${leftPct.toStringAsFixed(0)}%',
-                  style: TextStyle(
-                    color: dominant == labels.$1
-                        ? labels.$5
-                        : VynkColors.textMuted,
+                  style: GoogleFonts.outfit(
+                    color: dominant == labels.$1 ? labels.$5 : VynkColors.textMuted,
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
                   ),
@@ -609,10 +505,8 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                 const Spacer(),
                 Text(
                   '${rightPct.toStringAsFixed(0)}% ${labels.$2}',
-                  style: TextStyle(
-                    color: dominant == labels.$2
-                        ? labels.$5
-                        : VynkColors.textMuted,
+                  style: GoogleFonts.outfit(
+                    color: dominant == labels.$2 ? labels.$5 : VynkColors.textMuted,
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
                   ),
@@ -624,13 +518,13 @@ class _AnalysisScreenState extends State<AnalysisScreen>
               borderRadius: BorderRadius.circular(99),
               child: TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0.5, end: leftPct / 100),
-                duration: Duration(milliseconds: 1000 + i * 200),
-                curve: Curves.easeOut,
+                duration: Duration(milliseconds: 800 + i * 150),
+                curve: Curves.easeOutCubic,
                 builder: (context, value, _) {
                   return Stack(
                     children: [
                       Container(
-                        height: 8,
+                        height: 7,
                         decoration: BoxDecoration(
                           color: VynkColors.surfaceLight,
                           borderRadius: BorderRadius.circular(99),
@@ -639,7 +533,7 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                       FractionallySizedBox(
                         widthFactor: value,
                         child: Container(
-                          height: 8,
+                          height: 7,
                           decoration: BoxDecoration(
                             color: labels.$5,
                             borderRadius: BorderRadius.circular(99),
@@ -651,30 +545,29 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                 },
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              desc,
-              style: TextStyle(
-                color: VynkColors.textMuted,
-                fontSize: 12,
+            if (desc.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                desc,
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textMuted,
+                  fontSize: 12,
+                ),
               ),
-            ),
+            ],
           ],
         ),
-      )
-          .animate()
-          .fadeIn(delay: (800 + i * 150).ms)
-          .slideX(begin: 0.1, end: 0);
+      );
     }).toList();
   }
 }
 
-class _AnalyticChip extends StatelessWidget {
+class _StatTile extends StatelessWidget {
   final String label;
   final String value;
   final IconData icon;
 
-  const _AnalyticChip({
+  const _StatTile({
     required this.label,
     required this.value,
     required this.icon,
@@ -684,21 +577,21 @@ class _AnalyticChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
         decoration: BoxDecoration(
           color: VynkColors.surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.05),
+            color: Colors.white.withValues(alpha: 0.06),
           ),
         ),
         child: Column(
           children: [
-            Icon(icon, color: VynkColors.accentLight, size: 18),
+            Icon(icon, color: VynkColors.primaryLight, size: 20),
             const SizedBox(height: 6),
             Text(
               value,
-              style: const TextStyle(
+              style: GoogleFonts.outfit(
                 fontWeight: FontWeight.w900,
                 color: VynkColors.textPrimary,
                 fontSize: 16,
@@ -707,9 +600,13 @@ class _AnalyticChip extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               label,
-              style: const TextStyle(
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.outfit(
                 color: VynkColors.textMuted,
-                fontSize: 11,
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],

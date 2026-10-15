@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../services/api_service.dart';
 import '../theme.dart';
+import '../widgets/vynk_components.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -18,28 +20,37 @@ class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   final _api = ApiService();
   late AnimationController _pulseController;
+  Timer? _bootTimer;
 
   @override
   void initState() {
     super.initState();
     _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: const Duration(milliseconds: 1400),
     )..repeat(reverse: true);
     _boot();
   }
 
   @override
   void dispose() {
+    _bootTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
   }
 
-  Future<void> _boot() async {
-    await Future<void>.delayed(const Duration(milliseconds: 1800));
-    final isAuthed = await _api.isAuthenticated();
-    if (!mounted) return;
-    context.go(isAuthed ? '/home' : '/auth/login');
+  void _boot() {
+    _bootTimer = Timer(const Duration(milliseconds: 1600), () async {
+      if (!mounted) return;
+      try {
+        final isAuthed = await _api.isAuthenticated();
+        if (!mounted) return;
+        context.go(isAuthed ? '/home' : '/auth/login');
+      } catch (_) {
+        if (!mounted) return;
+        context.go('/auth/login');
+      }
+    });
   }
 
   @override
@@ -48,37 +59,30 @@ class _SplashScreenState extends State<SplashScreen>
       backgroundColor: VynkColors.background,
       body: Stack(
         children: [
-          // Animated gradient background orbs
+          // Ambient glowing gradient orbs
           Positioned(
             top: -100,
             left: -100,
             child: Container(
-              width: 350,
-              height: 350,
+              width: 380,
+              height: 380,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    VynkColors.primary.withValues(alpha: 0.3),
+                    VynkColors.primary.withValues(alpha: 0.28),
                     Colors.transparent,
                   ],
                 ),
               ),
-            )
-                .animate(onPlay: (c) => c.repeat(reverse: true))
-                .scale(
-                  begin: const Offset(0.8, 0.8),
-                  end: const Offset(1.2, 1.2),
-                  duration: 4.seconds,
-                  curve: Curves.easeInOut,
-                ),
+            ),
           ),
           Positioned(
             bottom: -80,
             right: -80,
             child: Container(
-              width: 300,
-              height: 300,
+              width: 340,
+              height: 340,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
@@ -88,108 +92,44 @@ class _SplashScreenState extends State<SplashScreen>
                   ],
                 ),
               ),
-            )
-                .animate(onPlay: (c) => c.repeat(reverse: true))
-                .scale(
-                  begin: const Offset(1.2, 1.2),
-                  end: const Offset(0.8, 0.8),
-                  duration: 4.seconds,
-                  curve: Curves.easeInOut,
-                ),
+            ),
           ),
           // Blur overlay
           Positioned.fill(
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 60, sigmaY: 60),
+              filter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
               child: Container(color: Colors.transparent),
             ),
           ),
-          // Content
+          // Center content
           Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Animated heart icon
-                AnimatedBuilder(
-                  animation: _pulseController,
-                  builder: (context, child) {
-                    return Transform.scale(
-                      scale: 1.0 + (_pulseController.value * 0.15),
-                      child: ShaderMask(
-                        shaderCallback: (bounds) =>
-                            VynkColors.heroGradient.createShader(bounds),
-                        child: const Icon(
-                          Icons.favorite,
-                          size: 64,
-                          color: Colors.white,
-                        ),
-                      ),
-                    );
-                  },
+                // Official VYNK Concept A Logo with Tagline & Triad Subtitle
+                const VynkLogo(
+                  height: 52,
+                  showTagline: true,
+                  showSubtitle: true,
                 )
                     .animate()
-                    .fadeIn(duration: 600.ms)
-                    .scale(begin: const Offset(0.5, 0.5)),
-                const SizedBox(height: 24),
-                // Logo text
-                ShaderMask(
-                  shaderCallback: (bounds) =>
-                      VynkColors.heroGradient.createShader(bounds),
-                  child: const Text(
-                    'VYNK',
-                    style: TextStyle(
-                      fontSize: 56,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 6,
-                      color: Colors.white,
+                    .fadeIn(duration: 700.ms)
+                    .scale(begin: const Offset(0.85, 0.85)),
+                const SizedBox(height: 48),
+
+                // Subtle progress indicator
+                SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      VynkColors.primary.withValues(alpha: 0.8),
                     ),
                   ),
                 )
                     .animate()
-                    .fadeIn(delay: 300.ms, duration: 600.ms)
-                    .slideY(begin: 0.3, end: 0),
-                const SizedBox(height: 12),
-                Text(
-                  'Let\'s see who you vynk with',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: VynkColors.textSecondary,
-                    letterSpacing: 1,
-                  ),
-                )
-                    .animate()
-                    .fadeIn(delay: 600.ms, duration: 600.ms),
-                const SizedBox(height: 40),
-                // Loading dots
-                SizedBox(
-                  width: 60,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: List.generate(3, (i) {
-                      return Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: VynkColors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                      )
-                          .animate(
-                            onPlay: (c) => c.repeat(reverse: true),
-                          )
-                          .fadeIn(delay: (200 * i).ms)
-                          .then()
-                          .scale(
-                            begin: const Offset(0.5, 0.5),
-                            end: const Offset(1.0, 1.0),
-                            duration: 600.ms,
-                            curve: Curves.easeInOut,
-                          );
-                    }),
-                  ),
-                )
-                    .animate()
-                    .fadeIn(delay: 900.ms),
+                    .fadeIn(delay: 700.ms),
               ],
             ),
           ),

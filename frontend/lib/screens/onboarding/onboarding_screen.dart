@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/api_models.dart';
 import '../../services/api_service.dart';
 import '../../theme.dart';
+import '../../widgets/vynk_components.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -65,14 +67,42 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
+  void _nextStep() {
+    setState(() => _error = null);
+    if (_step == 0) {
+      final parsedAge = int.tryParse(_age.text);
+      if (parsedAge == null || parsedAge < 18 || parsedAge > 100) {
+        setState(() => _error = 'Please enter a valid age (18+)');
+        return;
+      }
+    } else if (_step == 1) {
+      if (_selectedInterests.isEmpty) {
+        setState(() => _error = 'Select at least one interest to continue');
+        return;
+      }
+    }
+
+    if (_step < _totalSteps - 1) {
+      setState(() => _step += 1);
+    } else {
+      _submit();
+    }
+  }
+
   Future<void> _submit() async {
     final parsedAge = int.tryParse(_age.text);
     if (parsedAge == null) {
-      setState(() => _error = 'Enter a valid age');
+      setState(() {
+        _step = 0;
+        _error = 'Please enter a valid age';
+      });
       return;
     }
     if (_selectedInterests.isEmpty) {
-      setState(() => _error = 'Select at least one interest');
+      setState(() {
+        _step = 1;
+        _error = 'Select at least one interest';
+      });
       return;
     }
 
@@ -104,8 +134,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
-
-
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -119,108 +147,118 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return Scaffold(
       backgroundColor: VynkColors.background,
       appBar: AppBar(
-        title: Text('Step ${_step + 1} of $_totalSteps'),
+        title: Text(
+          'Step ${_step + 1} of $_totalSteps',
+          style: GoogleFonts.outfit(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: VynkColors.textSecondary,
+          ),
+        ),
         leading: _step > 0
             ? IconButton(
                 onPressed: () => setState(() {
                   _step -= 1;
                   _error = null;
                 }),
-                icon: const Icon(Icons.arrow_back_ios),
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
               )
             : null,
       ),
-      body: Column(
-        children: [
-          // Animated progress bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: (_step + 1) / _totalSteps),
-                duration: const Duration(milliseconds: 400),
-                curve: Curves.easeInOut,
-                builder: (context, value, _) {
-                  return LinearProgressIndicator(
-                    value: value,
-                    minHeight: 6,
-                    backgroundColor: VynkColors.surfaceLight,
-                    valueColor:
-                        const AlwaysStoppedAnimation(VynkColors.primary),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Segmented Progress Bar
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+              child: Row(
+                children: List.generate(_totalSteps, (index) {
+                  final isDone = index <= _step;
+                  return Expanded(
+                    child: Container(
+                      height: 5,
+                      margin: EdgeInsets.only(right: index == _totalSteps - 1 ? 0 : 6),
+                      decoration: BoxDecoration(
+                        gradient: isDone ? VynkColors.heroGradient : null,
+                        color: isDone ? null : VynkColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: VynkColors.nope.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: VynkColors.nope.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline, size: 18, color: VynkColors.nope),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.nope,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ).animate().fadeIn().shake(),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 320),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.08, 0),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
                   );
                 },
+                child: KeyedSubtree(
+                  key: ValueKey(_step),
+                  child: pages[_step],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          if (_error != null)
+            // Bottom CTA button
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: VynkColors.nope.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: VynkColors.nope.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Text(
-                  _error!,
-                  style:
-                      const TextStyle(color: VynkColors.nope, fontSize: 13),
-                ),
-              ),
-            ).animate().fadeIn().shake(),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 400),
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
-              transitionBuilder: (child, animation) {
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0.1, 0),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
-                  ),
-                );
-              },
-              child: KeyedSubtree(
-                key: ValueKey(_step),
-                child: pages[_step],
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+              child: VynkButton(
+                onPressed: _loading ? null : _nextStep,
+                loading: _loading,
+                label: _step < _totalSteps - 1
+                    ? 'Continue'
+                    : 'Calculate Personality Match ✨',
+                icon: _step < _totalSteps - 1
+                    ? Icons.arrow_forward_rounded
+                    : Icons.auto_awesome_rounded,
+                variant: VynkButtonVariant.primary,
               ),
             ),
-          ),
-          // Bottom action
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-            child: _GradientButton(
-              onPressed: _loading
-                  ? null
-                  : _step < _totalSteps - 1
-                      ? () {
-                          setState(() {
-                            _error = null;
-                            _step += 1;
-                          });
-                        }
-                      : _submit,
-              loading: _loading,
-              label: _step < _totalSteps - 1
-                  ? 'Continue'
-                  : 'Run AI Personality Analysis ✨',
-              icon: _step < _totalSteps - 1
-                  ? Icons.arrow_forward
-                  : Icons.auto_awesome,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -235,37 +273,63 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           _stepHeader(
             '👋',
             'Tell us about you',
-            'Just the basics — your personality is what matters most.',
+            'The basics to get started. Personality and compatibility will do the rest.',
           ),
           const SizedBox(height: 28),
-          TextField(
-            controller: _age,
-            keyboardType: TextInputType.number,
-            style: const TextStyle(color: VynkColors.textPrimary),
-            decoration: const InputDecoration(
-              hintText: 'Age',
-              prefixIcon: Icon(Icons.cake_outlined),
-            ),
-          ),
-          const SizedBox(height: 14),
-          DropdownButtonFormField<String>(
-            initialValue: _gender,
-            dropdownColor: VynkColors.surface,
-            style: const TextStyle(color: VynkColors.textPrimary),
-            items: const [
-              DropdownMenuItem(value: 'Male', child: Text('Male')),
-              DropdownMenuItem(value: 'Female', child: Text('Female')),
-              DropdownMenuItem(value: 'Other', child: Text('Other')),
-              DropdownMenuItem(
-                value: 'Prefer not to say',
-                child: Text('Prefer not to say'),
-              ),
-            ],
-            onChanged: (value) =>
-                setState(() => _gender = value ?? 'Prefer not to say'),
-            decoration: const InputDecoration(
-              hintText: 'Gender',
-              prefixIcon: Icon(Icons.people_outline),
+          VynkGlassCard(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Your Age',
+                  style: GoogleFonts.outfit(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: VynkColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _age,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: VynkColors.textPrimary, fontSize: 16),
+                  decoration: const InputDecoration(
+                    hintText: 'Enter your age (e.g. 22)',
+                    prefixIcon: Icon(Icons.cake_outlined),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Gender Identity',
+                  style: GoogleFonts.outfit(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: VynkColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: _gender,
+                  dropdownColor: VynkColors.surface,
+                  style: const TextStyle(color: VynkColors.textPrimary, fontSize: 15),
+                  items: const [
+                    DropdownMenuItem(value: 'Male', child: Text('Male')),
+                    DropdownMenuItem(value: 'Female', child: Text('Female')),
+                    DropdownMenuItem(value: 'Non-binary', child: Text('Non-binary')),
+                    DropdownMenuItem(value: 'Other', child: Text('Other')),
+                    DropdownMenuItem(
+                      value: 'Prefer not to say',
+                      child: Text('Prefer not to say'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _gender = value ?? 'Prefer not to say'),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.people_outline),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -283,7 +347,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           _stepHeader(
             '🎯',
             'What are you into?',
-            'Pick your vibes. Our AI uses these for matching.',
+            'Select your passions and hobbies. These power shared interests on profiles.',
           ),
           const SizedBox(height: 24),
           Wrap(
@@ -311,17 +375,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ),
                   decoration: BoxDecoration(
                     color: selected
-                        ? VynkColors.primary.withValues(alpha: 0.15)
-                        : VynkColors.surfaceLight,
-                    borderRadius: BorderRadius.circular(24),
+                        ? VynkColors.primary.withValues(alpha: 0.18)
+                        : VynkColors.surfaceLight.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(22),
                     border: Border.all(
                       color: selected
                           ? VynkColors.primary
-                          : Colors.white.withValues(alpha: 0.06),
+                          : Colors.white.withValues(alpha: 0.08),
                       width: selected ? 1.5 : 1,
                     ),
                     boxShadow: selected
-                        ? VynkColors.primaryGlow(opacity: 0.1)
+                        ? [
+                            BoxShadow(
+                              color: VynkColors.primary.withValues(alpha: 0.25),
+                              blurRadius: 12,
+                              spreadRadius: 1,
+                            ),
+                          ]
                         : null,
                   ),
                   child: Row(
@@ -331,12 +401,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       const SizedBox(width: 8),
                       Text(
                         item.$2,
-                        style: TextStyle(
+                        style: GoogleFonts.outfit(
                           color: selected
-                              ? VynkColors.primary
+                              ? Colors.white
                               : VynkColors.textSecondary,
                           fontWeight:
                               selected ? FontWeight.w700 : FontWeight.w500,
+                          fontSize: 14,
                         ),
                       ),
                     ],
@@ -345,27 +416,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               );
             }).toList(),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 20),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: VynkColors.accent.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(14),
+              color: VynkColors.accent.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: VynkColors.accent.withValues(alpha: 0.15),
+                color: VynkColors.accent.withValues(alpha: 0.22),
               ),
             ),
             child: Row(
               children: [
-                Icon(Icons.auto_awesome,
-                    size: 16, color: VynkColors.accentLight),
-                const SizedBox(width: 10),
+                const Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 18,
+                  color: VynkColors.accentLight,
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Selected ${_selectedInterests.length} interests — these feed into the AI matching algorithm.',
-                    style: TextStyle(
-                      color: VynkColors.textMuted,
+                    '${_selectedInterests.length} selected — will be highlighted when you match with someone who shares them.',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textSecondary,
                       fontSize: 12,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
@@ -386,21 +461,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         children: [
           _stepHeader(
             '🧠',
-            'Personality Deep Dive',
-            'These responses train our AI to identify your personality type.',
+            'Energy & Social Style',
+            'Answer naturally. These questions measure the Extraversion vs. Introversion spectrum.',
           ),
-          const SizedBox(height: 8),
-          _axisHint('E/I Axis', 'Extraversion vs. Introversion'),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          _axisHint('E/I Spectrum', 'Extraversion (Social Energy) vs. Introversion (Solitary Recharge)'),
+          const SizedBox(height: 18),
           _promptCard(
             '1',
             '☀️ Describe your ideal weekend.',
-            'Do you recharge around people or in solitude?',
+            'Do you recharge around people or in quiet solitude?',
           ),
           _promptCard(
             '2',
-            '🤝 Do you prefer working in teams or independently?',
-            'What energizes you — collaboration or solo focus?',
+            '🤝 Do you prefer collaborating in teams or working solo?',
+            'What energizes your focus and creativity?',
           ),
         ],
       ),
@@ -416,26 +491,26 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         children: [
           _stepHeader(
             '💡',
-            'How You Think & Feel',
-            'Our AI analyzes your language patterns to detect cognitive style.',
+            'How You Think & Decide',
+            'These questions analyze how you take in information and evaluate options.',
           ),
-          const SizedBox(height: 8),
-          _axisHint('S/N + T/F Axes', 'Sensing vs. Intuition  •  Thinking vs. Feeling'),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          _axisHint('S/N + T/F', 'Sensing / Intuition  •  Thinking / Feeling'),
+          const SizedBox(height: 18),
           _promptCard(
             '3',
-            '⚡ How do you make decisions under pressure?',
-            'Logic-first or gut-feeling-first?',
+            '⚡ How do you make tough decisions under pressure?',
+            'Do you prioritize cold logic or instinctive empathy?',
           ),
           _promptCard(
             '4',
-            '❤️ How do you handle conflict or disagreements?',
-            'Do you analyze or empathize first?',
+            '❤️ How do you approach disagreements with close friends?',
+            'Do you analyze the facts or focus on feelings first?',
           ),
           _promptCard(
             '5',
-            '🔥 What motivates you — logic & strategy, or values & emotions?',
-            'This directly maps to the Thinking/Feeling axis.',
+            '🔥 What drives your ambition most?',
+            'Strategic achievement or personal values & purpose?',
           ),
         ],
       ),
@@ -451,102 +526,59 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         children: [
           _stepHeader(
             '🎯',
-            'Your Lifestyle DNA',
-            'Final prompts — these determine your J/P axis and overall fit.',
+            'Lifestyle & Spontaneity',
+            'Final prompts to determine your Judging vs. Perceiving orientation.',
           ),
-          const SizedBox(height: 8),
-          _axisHint('J/P Axis', 'Judging vs. Perceiving'),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          _axisHint('J/P Spectrum', 'Judging (Structure & Plans) vs. Perceiving (Flexibility & Flow)'),
+          const SizedBox(height: 18),
           _promptCard(
             '6',
-            '📋 How do you usually plan your week?',
-            'Structured planner or go-with-the-flow?',
+            '📋 How do you usually approach your weekly schedule?',
+            'Structured calendar or spontaneous flow?',
           ),
           _promptCard(
             '7',
-            '🌍 Do you prefer a structured routine or spontaneous lifestyle?',
-            'This maps directly to how you approach life.',
+            '🌍 Would you rather book a trip with an itinerary or improvise?',
+            'How do you like to navigate the unknown?',
           ),
           _promptCard(
             '8',
-            '✨ What type of people energize you most?',
-            'Think about your ideal social circle.',
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  VynkColors.primary.withValues(alpha: 0.1),
-                  VynkColors.accent.withValues(alpha: 0.06),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: VynkColors.primary.withValues(alpha: 0.15),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.psychology,
-                    size: 20, color: VynkColors.primaryLight),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'AI Analysis Ready',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: VynkColors.textPrimary,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Hit the button below to run NLP analysis on your responses and reveal your MBTI type.',
-                        style: TextStyle(
-                          color: VynkColors.textMuted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+            '✨ What kind of energy in another person attracts you most?',
+            'What vibe feels like a true match to yours?',
           ),
         ],
       ),
     );
   }
 
-  // — Shared widgets —
-
   Widget _stepHeader(String emoji, String title, String subtitle) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(emoji, style: const TextStyle(fontSize: 32)),
-        const SizedBox(height: 8),
+        Text(emoji, style: const TextStyle(fontSize: 34)),
+        const SizedBox(height: 10),
         ShaderMask(
           shaderCallback: (bounds) =>
               VynkColors.heroGradient.createShader(bounds),
           child: Text(
             title,
-            style: const TextStyle(
+            style: GoogleFonts.outfit(
               fontSize: 28,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w900,
               color: Colors.white,
+              letterSpacing: -0.5,
             ),
           ),
         ),
         const SizedBox(height: 6),
         Text(
           subtitle,
-          style: TextStyle(color: VynkColors.textMuted),
+          style: GoogleFonts.outfit(
+            color: VynkColors.textSecondary,
+            fontSize: 14,
+            height: 1.4,
+          ),
         ),
       ],
     );
@@ -557,9 +589,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: VynkColors.surfaceLight.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: VynkColors.accent.withValues(alpha: 0.2),
+          color: VynkColors.accent.withValues(alpha: 0.25),
         ),
       ),
       child: Row(
@@ -572,7 +604,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
             child: Text(
               axis,
-              style: TextStyle(
+              style: GoogleFonts.outfit(
                 color: VynkColors.accentLight,
                 fontWeight: FontWeight.w800,
                 fontSize: 12,
@@ -583,7 +615,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           Expanded(
             child: Text(
               description,
-              style: TextStyle(
+              style: GoogleFonts.outfit(
                 color: VynkColors.textMuted,
                 fontSize: 12,
               ),
@@ -597,12 +629,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget _promptCard(String id, String title, String hint) {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: VynkColors.surfaceLight.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(18),
+        color: VynkColors.surface,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.06),
+          color: Colors.white.withValues(alpha: 0.08),
         ),
       ),
       child: Column(
@@ -610,7 +642,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: GoogleFonts.outfit(
               fontWeight: FontWeight.w700,
               color: VynkColors.textPrimary,
               fontSize: 15,
@@ -619,13 +651,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           const SizedBox(height: 4),
           Text(
             hint,
-            style: TextStyle(
+            style: GoogleFonts.outfit(
               color: VynkColors.textMuted,
               fontSize: 12,
               fontStyle: FontStyle.italic,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           TextField(
             controller: _responseControllers[id],
             maxLines: 3,
@@ -634,9 +666,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               fontSize: 14,
             ),
             decoration: InputDecoration(
-              hintText: 'Write freely...',
+              hintText: 'Share your thoughts...',
               filled: true,
-              fillColor: VynkColors.background.withValues(alpha: 0.5),
+              fillColor: VynkColors.background.withValues(alpha: 0.6),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
@@ -645,67 +677,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _GradientButton extends StatelessWidget {
-  final VoidCallback? onPressed;
-  final bool loading;
-  final String label;
-  final IconData icon;
-
-  const _GradientButton({
-    required this.onPressed,
-    this.loading = false,
-    required this.label,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onPressed,
-      child: Container(
-        width: double.infinity,
-        height: 56,
-        decoration: BoxDecoration(
-          gradient: onPressed != null ? VynkColors.heroGradient : null,
-          color: onPressed == null
-              ? VynkColors.textMuted.withValues(alpha: 0.3)
-              : null,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow:
-              onPressed != null ? VynkColors.primaryGlow(opacity: 0.25) : null,
-        ),
-        child: Center(
-          child: loading
-              ? const SizedBox(
-                  height: 22,
-                  width: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: Colors.white,
-                  ),
-                )
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, color: Colors.white, size: 20),
-                    const SizedBox(width: 10),
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
-                ),
-        ),
       ),
     );
   }
