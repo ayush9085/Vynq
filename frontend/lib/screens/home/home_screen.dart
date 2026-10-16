@@ -1,41 +1,41 @@
-import 'dart:ui';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
+import '../../widgets/vynk_components.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   static const _missions = [
-    ('🔥', 'Swipe 10 profiles'),
-    ('⭐', 'Super like 1 top pick'),
-    ('💬', 'Send your first opener'),
+    ('🔥', 'Explore 10 compatibility profiles'),
+    ('⭐', 'Super-like 1 high chemistry pick'),
+    ('💬', 'Try an AI-suggested icebreaker opener'),
   ];
 
   static const List<({String title, String subtitle, IconData icon, String emoji})>
       _momentIdeas = [
     (
       title: 'Late Night Talkers',
-      subtitle: 'Deep chat and voice notes',
-      icon: Icons.nights_stay,
+      subtitle: 'Deep chat & voice reflections',
+      icon: Icons.nights_stay_rounded,
       emoji: '🌙',
     ),
     (
       title: 'Weekend Explorers',
-      subtitle: 'Planning date ideas',
-      icon: Icons.explore,
+      subtitle: 'Shared passions & city walk date ideas',
+      icon: Icons.explore_rounded,
       emoji: '🗺️',
     ),
     (
       title: 'Coffee First',
-      subtitle: 'Low-pressure, high-chemistry',
-      icon: Icons.local_cafe,
+      subtitle: 'Low-pressure, high-chemistry meetings',
+      icon: Icons.local_cafe_rounded,
       emoji: '☕',
     ),
   ];
@@ -46,37 +46,34 @@ class HomeScreen extends StatelessWidget {
       backgroundColor: VynkColors.background,
       body: CustomScrollView(
         slivers: [
-          // Custom app bar
+          // Custom Brand App Bar
           SliverAppBar(
             floating: true,
-            backgroundColor: VynkColors.background,
+            pinned: false,
+            backgroundColor: VynkColors.background.withValues(alpha: 0.95),
             surfaceTintColor: Colors.transparent,
-            title: ShaderMask(
-              shaderCallback: (bounds) =>
-                  VynkColors.heroGradient.createShader(bounds),
-              child: const Text(
-                'VYNK',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 3,
-                  color: Colors.white,
-                ),
-              ),
+            titleSpacing: 20,
+            centerTitle: false,
+            title: const VynkLogo(
+              height: 28,
             ),
             actions: [
               IconButton(
-                onPressed: () {},
+                onPressed: () => context.push('/analytics'),
+                tooltip: 'Personality Insights',
                 icon: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: VynkColors.surfaceLight,
+                    color: VynkColors.surfaceLight.withValues(alpha: 0.8),
                     borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
                   ),
                   child: const Icon(
-                    Icons.notifications_outlined,
-                    color: VynkColors.textSecondary,
-                    size: 20,
+                    Icons.insights_rounded,
+                    color: VynkColors.accentLight,
+                    size: 19,
                   ),
                 ),
               ),
@@ -85,123 +82,61 @@ class HomeScreen extends StatelessWidget {
                   await ApiService().logout();
                   if (context.mounted) context.go('/auth/login');
                 },
+                tooltip: 'Log out',
                 icon: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: VynkColors.surfaceLight,
+                    color: VynkColors.surfaceLight.withValues(alpha: 0.8),
                     borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
                   ),
                   child: const Icon(
-                    Icons.logout,
+                    Icons.logout_rounded,
                     color: VynkColors.textSecondary,
-                    size: 20,
+                    size: 19,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 14),
             ],
           ),
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
+                const SizedBox(height: 8),
                 // Hero card
                 _buildHeroCard(context),
-                const SizedBox(height: 20),
-
-                // Stories row
-                _buildStoriesRow(),
                 const SizedBox(height: 24),
 
-                // Start swiping CTA
-                GestureDetector(
-                  onTap: () => context.go('/home/matches'),
-                  child: Container(
-                    width: double.infinity,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      gradient: VynkColors.heroGradient,
-                      borderRadius: BorderRadius.circular(28),
-                      boxShadow: VynkColors.primaryGlow(opacity: 0.3),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.swipe, color: Colors.white, size: 22),
-                        SizedBox(width: 10),
-                        Text(
-                          'Start Swiping',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-                    .animate()
-                    .fadeIn(delay: 200.ms)
-                    .slideY(begin: 0.2, end: 0),
+                // Stories / Liked You row
+                _buildStoriesRow(context),
+                const SizedBox(height: 24),
+
+                // Start Swiping CTA
+                VynkButton(
+                  label: 'Start Discovering Matches',
+                  icon: Icons.swipe_rounded,
+                  onPressed: () => context.go('/home/matches'),
+                  variant: VynkButtonVariant.primary,
+                  height: 56,
+                ).animate().fadeIn(delay: 200.ms).slideY(begin: 0.1, end: 0),
                 const SizedBox(height: 24),
 
                 // Daily missions
                 _buildDailyMissions(),
                 const SizedBox(height: 20),
 
-                // MBTI Chemistry Banner
-                GestureDetector(
-                  onTap: () => context.push('/calculator'),
-                  child: Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: VynkColors.card,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: VynkColors.accent.withValues(alpha: 0.4)),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: VynkColors.heroGradient,
-                          ),
-                          child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 22),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'MBTI Chemistry Calculator',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 15,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Test chemistry between any two personality types!',
-                                style: TextStyle(color: VynkColors.textSecondary, fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.arrow_forward_ios_rounded, color: VynkColors.accentLight, size: 16),
-                      ],
-                    ),
-                  ),
-                ).animate().fadeIn(delay: 300.ms),
+                // MBTI Chemistry Calculator Banner
+                _buildCalculatorBanner(context),
                 const SizedBox(height: 24),
 
                 // Moments section
-                const Text(
+                Text(
                   'Moments Happening Now',
-                  style: TextStyle(
+                  style: GoogleFonts.outfit(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
                     color: VynkColors.textPrimary,
@@ -217,7 +152,7 @@ class HomeScreen extends StatelessWidget {
 
                 // Vynk Plus banner
                 _buildPlusBanner(),
-                const SizedBox(height: 32),
+                const SizedBox(height: 40),
               ]),
             ),
           ),
@@ -227,8 +162,10 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _buildHeroCard(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
+    return VynkGlassCard(
+      padding: EdgeInsets.zero,
+      borderRadius: 26,
+      borderColor: Colors.white.withValues(alpha: 0.12),
       child: SizedBox(
         height: 240,
         child: Stack(
@@ -246,20 +183,20 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
             ),
-            // Gradient overlay
+            // Layered gradient overlay
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.bottomCenter,
                   end: Alignment.topCenter,
                   colors: [
-                    Colors.black.withValues(alpha: 0.8),
-                    Colors.black.withValues(alpha: 0.1),
+                    VynkColors.background.withValues(alpha: 0.95),
+                    Colors.black.withValues(alpha: 0.35),
+                    Colors.transparent,
                   ],
                 ),
               ),
             ),
-            // Content
             Positioned(
               left: 20,
               right: 20,
@@ -273,24 +210,24 @@ class HomeScreen extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: VynkColors.primary.withValues(alpha: 0.8),
+                      gradient: VynkColors.heroGradient,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Text(
-                      'TONIGHT\'S VIBE',
-                      style: TextStyle(
-                        fontSize: 11,
+                    child: Text(
+                      'PERSONALITY × CHEMISTRY',
+                      style: GoogleFonts.outfit(
+                        fontSize: 10,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
-                        letterSpacing: 1,
+                        letterSpacing: 1.5,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Personality First\nDating',
-                    style: TextStyle(
-                      fontSize: 28,
+                  const SizedBox(height: 8),
+                  Text(
+                    'Find Someone Who\nJust Gets You.',
+                    style: GoogleFonts.outfit(
+                      fontSize: 26,
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
                       height: 1.15,
@@ -298,9 +235,9 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Swipe cards, super-likes, and deeper compatibility.',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
+                    'Swipe less. Connect deeper through real compatibility.',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white.withValues(alpha: 0.8),
                       fontSize: 13,
                     ),
                   ),
@@ -310,10 +247,10 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
       ),
-    ).animate().fadeIn(duration: 600.ms).slideY(begin: 0.1, end: 0);
+    ).animate().fadeIn(duration: 500.ms).slideY(begin: 0.1, end: 0);
   }
 
-  Widget _buildStoriesRow() {
+  Widget _buildStoriesRow(BuildContext context) {
     final names = ['Alex', 'Jordan', 'Taylor', 'Sam', 'Robin', 'Morgan'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -321,26 +258,32 @@ class HomeScreen extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               'Who Liked You',
-              style: TextStyle(
+              style: GoogleFonts.outfit(
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
                 color: VynkColors.textPrimary,
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: VynkColors.primary.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text(
-                '3 new',
-                style: TextStyle(
-                  color: VynkColors.primary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+            GestureDetector(
+              onTap: () => context.go('/home/likes'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: VynkColors.primary.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: VynkColors.primary.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Text(
+                  '3 new • View all',
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.primary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ),
@@ -348,48 +291,51 @@ class HomeScreen extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         SizedBox(
-          height: 88,
+          height: 90,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: names.length,
             separatorBuilder: (_, index) => const SizedBox(width: 14),
             itemBuilder: (context, index) {
               final isNew = index < 3;
-              return Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: isNew ? VynkColors.heroGradient : null,
-                      border: isNew
-                          ? null
-                          : Border.all(
-                              color: VynkColors.surfaceLight,
-                              width: 2,
-                            ),
-                    ),
-                    child: CircleAvatar(
-                      radius: 28,
-                      backgroundColor: VynkColors.surfaceLight,
-                      backgroundImage: CachedNetworkImageProvider(
-                        VynkImages.profileThumb(names[index]),
+              return GestureDetector(
+                onTap: () => context.go('/home/likes'),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: isNew ? VynkColors.heroGradient : null,
+                        border: isNew
+                            ? null
+                            : Border.all(
+                                color: VynkColors.surfaceLight,
+                                width: 2,
+                              ),
+                      ),
+                      child: CircleAvatar(
+                        radius: 28,
+                        backgroundColor: VynkColors.surfaceLight,
+                        backgroundImage: CachedNetworkImageProvider(
+                          VynkImages.profileThumb(names[index]),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    names[index],
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isNew
-                          ? VynkColors.textPrimary
-                          : VynkColors.textMuted,
-                      fontWeight:
-                          isNew ? FontWeight.w600 : FontWeight.w400,
+                    const SizedBox(height: 6),
+                    Text(
+                      names[index],
+                      style: GoogleFonts.outfit(
+                        fontSize: 11,
+                        color: isNew
+                            ? VynkColors.textPrimary
+                            : VynkColors.textMuted,
+                        fontWeight:
+                            isNew ? FontWeight.w700 : FontWeight.w400,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               );
             },
           ),
@@ -399,52 +345,45 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _buildDailyMissions() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.05),
-        ),
-      ),
+    return VynkGlassCard(
+      padding: const EdgeInsets.all(20),
+      borderRadius: 22,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
+              Text(
                 'Daily Missions',
-                style: TextStyle(
-                  fontSize: 18,
+                style: GoogleFonts.outfit(
+                  fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: VynkColors.textPrimary,
                 ),
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                 decoration: BoxDecoration(
                   gradient: VynkColors.heroGradient,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Text(
-                  '1/3',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                child: Text(
+                  '1 / 3',
+                  style: GoogleFonts.outfit(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: const LinearProgressIndicator(
-              value: 0.35,
+              value: 0.33,
               minHeight: 6,
               backgroundColor: VynkColors.surfaceLight,
               valueColor: AlwaysStoppedAnimation(VynkColors.primary),
@@ -453,7 +392,7 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 14),
           ..._missions.map(
             (m) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 children: [
                   Text(m.$1, style: const TextStyle(fontSize: 16)),
@@ -461,14 +400,15 @@ class HomeScreen extends StatelessWidget {
                   Expanded(
                     child: Text(
                       m.$2,
-                      style: const TextStyle(
+                      style: GoogleFonts.outfit(
                         color: VynkColors.textSecondary,
+                        fontSize: 13,
                       ),
                     ),
                   ),
                   Icon(
                     Icons.circle_outlined,
-                    size: 20,
+                    size: 18,
                     color: VynkColors.textMuted.withValues(alpha: 0.4),
                   ),
                 ],
@@ -477,7 +417,67 @@ class HomeScreen extends StatelessWidget {
           ),
         ],
       ),
-    ).animate().fadeIn(delay: 300.ms).slideY(begin: 0.1, end: 0);
+    ).animate().fadeIn(delay: 300.ms);
+  }
+
+  Widget _buildCalculatorBanner(BuildContext context) {
+    return GestureDetector(
+      onTap: () => context.push('/calculator'),
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: VynkColors.card,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: VynkColors.accent.withValues(alpha: 0.35),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: VynkColors.accent.withValues(alpha: 0.15),
+              blurRadius: 16,
+              spreadRadius: 1,
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: VynkColors.heroGradient,
+              ),
+              child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 22),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'MBTI Chemistry Calculator',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Test chemistry and dynamics between any two types!',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.arrow_forward_ios_rounded, color: VynkColors.accentLight, size: 16),
+          ],
+        ),
+      ),
+    ).animate().fadeIn(delay: 350.ms);
   }
 
   Widget _buildMomentsCarousel() {
@@ -490,7 +490,7 @@ class HomeScreen extends StatelessWidget {
         itemBuilder: (context, index) {
           final item = _momentIdeas[index];
           return ClipRRect(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             child: SizedBox(
               width: 230,
               child: Stack(
@@ -514,32 +514,22 @@ class HomeScreen extends StatelessWidget {
                         begin: Alignment.bottomCenter,
                         end: Alignment.topCenter,
                         colors: [
-                          Colors.black.withValues(alpha: 0.7),
+                          Colors.black.withValues(alpha: 0.8),
                           Colors.transparent,
                         ],
                       ),
                     ),
                   ),
-                  // Glass badge
                   Positioned(
                     top: 10,
                     left: 10,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          color: Colors.white.withValues(alpha: 0.15),
-                          child: Text(
-                            item.emoji,
-                            style: const TextStyle(fontSize: 16),
-                          ),
-                        ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(10),
                       ),
+                      child: Text(item.emoji, style: const TextStyle(fontSize: 15)),
                     ),
                   ),
                   Positioned(
@@ -551,7 +541,7 @@ class HomeScreen extends StatelessWidget {
                       children: [
                         Text(
                           item.title,
-                          style: const TextStyle(
+                          style: GoogleFonts.outfit(
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
                             fontSize: 15,
@@ -560,9 +550,9 @@ class HomeScreen extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           item.subtitle,
-                          style: TextStyle(
+                          style: GoogleFonts.outfit(
                             fontSize: 12,
-                            color: Colors.white.withValues(alpha: 0.7),
+                            color: Colors.white.withValues(alpha: 0.8),
                           ),
                         ),
                       ],
@@ -580,7 +570,6 @@ class HomeScreen extends StatelessWidget {
   Widget _buildQuickActions(BuildContext context) {
     return Column(
       children: [
-        // AI matches card
         GestureDetector(
           onTap: () => context.go('/home/matches'),
           child: Container(
@@ -594,7 +583,7 @@ class HomeScreen extends StatelessWidget {
               ),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: VynkColors.primary.withValues(alpha: 0.2),
+                color: VynkColors.primary.withValues(alpha: 0.25),
               ),
             ),
             child: Row(
@@ -605,46 +594,38 @@ class HomeScreen extends StatelessWidget {
                     color: VynkColors.primary.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Icon(
-                    Icons.favorite,
-                    color: VynkColors.primary,
-                  ),
+                  child: const Icon(Icons.favorite_rounded, color: VynkColors.primary),
                 ),
                 const SizedBox(width: 14),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'AI Curated Matches',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
+                        'Curated Personality Matches',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w800,
                           color: VynkColors.textPrimary,
-                          fontSize: 16,
+                          fontSize: 15,
                         ),
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'See compatibility scores & vibe explanations',
-                        style: TextStyle(
+                        'See compatibility scores & icebreakers',
+                        style: GoogleFonts.outfit(
                           color: VynkColors.textMuted,
-                          fontSize: 13,
+                          fontSize: 12,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.arrow_forward_ios,
-                  size: 16,
-                  color: VynkColors.textMuted,
-                ),
+                const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: VynkColors.textMuted),
               ],
             ),
           ),
-        ).animate().fadeIn(delay: 500.ms),
+        ).animate().fadeIn(delay: 450.ms),
         const SizedBox(height: 12),
-        // Re-run analysis card
         GestureDetector(
           onTap: () => context.go('/onboarding'),
           child: Container(
@@ -653,7 +634,7 @@ class HomeScreen extends StatelessWidget {
               color: VynkColors.surface,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.05),
+                color: Colors.white.withValues(alpha: 0.06),
               ),
             ),
             child: Row(
@@ -664,44 +645,37 @@ class HomeScreen extends StatelessWidget {
                     color: VynkColors.accent.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Icon(
-                    Icons.auto_awesome,
-                    color: VynkColors.accentLight,
-                  ),
+                  child: const Icon(Icons.psychology_outlined, color: VynkColors.accentLight),
                 ),
                 const SizedBox(width: 14),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Re-run Personality Analysis',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
+                        'Retake Personality Assessment',
+                        style: GoogleFonts.outfit(
+                          fontWeight: FontWeight.w800,
                           color: VynkColors.textPrimary,
-                          fontSize: 16,
+                          fontSize: 15,
                         ),
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'Refresh your MBTI profile',
-                        style: TextStyle(
+                        'Update your 8-question cognitive traits',
+                        style: GoogleFonts.outfit(
                           color: VynkColors.textMuted,
-                          fontSize: 13,
+                          fontSize: 12,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.arrow_forward_ios,
-                  size: 16,
-                  color: VynkColors.textMuted,
-                ),
+                const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: VynkColors.textMuted),
               ],
             ),
           ),
-        ).animate().fadeIn(delay: 600.ms),
+        ).animate().fadeIn(delay: 500.ms),
       ],
     );
   }
@@ -714,13 +688,13 @@ class HomeScreen extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            VynkColors.accent.withValues(alpha: 0.3),
-            VynkColors.primary.withValues(alpha: 0.2),
+            VynkColors.accent.withValues(alpha: 0.28),
+            VynkColors.primary.withValues(alpha: 0.18),
           ],
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: VynkColors.accent.withValues(alpha: 0.3),
+          color: VynkColors.accent.withValues(alpha: 0.35),
         ),
       ),
       child: Row(
@@ -734,48 +708,48 @@ class HomeScreen extends StatelessWidget {
                     ShaderMask(
                       shaderCallback: (bounds) =>
                           VynkColors.heroGradient.createShader(bounds),
-                      child: const Text(
+                      child: Text(
                         'Vynk Plus',
-                        style: TextStyle(
+                        style: GoogleFonts.outfit(
                           color: Colors.white,
-                          fontSize: 22,
+                          fontSize: 20,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.bolt, color: VynkColors.gold, size: 20),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.bolt, color: VynkColors.gold, size: 18),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
-                  'Unlimited rewinds, advanced filters, and priority visibility.',
-                  style: TextStyle(
+                  'Unlimited rewinds, top picks, and priority visibility.',
+                  style: GoogleFonts.outfit(
                     color: VynkColors.textSecondary,
-                    fontSize: 13,
-                    height: 1.4,
+                    fontSize: 12,
+                    height: 1.35,
                   ),
                 ),
               ],
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             decoration: BoxDecoration(
               gradient: VynkColors.heroGradient,
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Text(
+            child: Text(
               'Upgrade',
-              style: TextStyle(
+              style: GoogleFonts.outfit(
                 color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
               ),
             ),
           ),
         ],
       ),
-    ).animate().fadeIn(delay: 700.ms).slideY(begin: 0.1, end: 0);
+    ).animate().fadeIn(delay: 550.ms);
   }
 }
