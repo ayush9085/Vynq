@@ -345,15 +345,17 @@ class ApiService {
   }
 
   String _errorFromResponse(http.Response response) {
-    if (response.statusCode == 401) {
-      logout();
-      return 'Session expired. Please log in again.';
-    }
     try {
       final body = jsonDecode(response.body) as Map<String, dynamic>;
-      return body['detail']?.toString() ?? 'Request failed';
-    } catch (_) {
-      return 'Request failed';
+      if (body.containsKey('detail')) {
+        return body['detail'].toString();
+      }
+    } catch (_) {}
+
+    if (response.statusCode == 401) {
+      logout();
+      return 'Invalid credentials or expired session';
     }
+    return 'Request failed (${response.statusCode})';
   }
 }

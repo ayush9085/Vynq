@@ -16,6 +16,7 @@ def get_supabase_client():
 
     if SUPABASE_URL and SUPABASE_KEY and "YOUR_SUPABASE" not in SUPABASE_URL:
         try:
+            # pyrefly: ignore [missing-import]
             from supabase import create_client, Client
             _supabase_client = create_client(SUPABASE_URL, SUPABASE_KEY)
             return _supabase_client
