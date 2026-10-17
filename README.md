@@ -29,8 +29,8 @@ Vynk is a **college-friendly dating app** that goes beyond superficial swiping. 
 │  │  (Flutter Web)       │◄────────►│  (FastAPI)           │ │
 │  ├──────────────────────┤          ├──────────────────────┤ │
 │  │ • GoRouter           │          │ • JWT Auth           │ │
-│  │ • 11 Screens         │          │ • 5 Route Modules    │ │
-│  │ • Dark Theme         │          │ • 4 Service Engines  │ │
+│  │ • 15+ Modern Screens │          │ • 5 Route Modules    │ │
+│  │ • Glassmorphic UI    │          │ • 4 Service Engines  │ │
 │  │ • Swipe Gestures     │          │ • MongoDB Driver     │ │
 │  │ • Animated Avatars   │          │ • Deterministic APIs │ │
 │  │ • Port 8080          │          │ • Port 8000          │ │
