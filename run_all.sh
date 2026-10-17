@@ -175,7 +175,7 @@ else
   (
     cd "${ROOT_DIR}/frontend"
     flutter pub get >/dev/null 2>&1
-    flutter build web --release >/dev/null 2>&1
+    flutter build web --release --no-tree-shake-icons >/dev/null 2>&1
   ) 2>&1 | tee "${FRONTEND_BUILD_LOG}" >/dev/null
 fi
 
