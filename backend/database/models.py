@@ -42,6 +42,11 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 class UpdateProfileRequest(BaseModel):
     first_name: str | None = Field(default=None, min_length=1, max_length=60)
     last_name: str | None = Field(default=None, min_length=1, max_length=60)
@@ -54,6 +59,12 @@ class UpdateProfileRequest(BaseModel):
     min_age: int | None = Field(default=None, ge=18, le=99)
     max_age: int | None = Field(default=None, ge=18, le=99)
     only_real_photos: bool | None = None
+    mood_tag: str | None = Field(default=None, max_length=60)
+    anthem: str | None = Field(default=None, max_length=100)
+    location_tag: str | None = Field(default=None, max_length=60)
+    prompts: list[dict[str, str]] | None = None
+    blind_mode: bool | None = None
+    is_paused: bool | None = None
 
 
 class PhotoUploadRequest(BaseModel):
@@ -108,6 +119,14 @@ class UserPublic(BaseModel):
     min_age: int = 18
     max_age: int = 99
     only_real_photos: bool = False
+    mood_tag: str | None = None
+    anthem: str | None = None
+    location_tag: str | None = None
+    prompts: list[dict[str, str]] = Field(default_factory=list)
+    blind_mode: bool = False
+    is_paused: bool = False
+    is_verified: bool = False
+    last_active_at: str | None = None
 
 
 class MatchResult(BaseModel):
@@ -123,6 +142,16 @@ class MatchResult(BaseModel):
     bio: str | None = None
     photo_version: str | None = None
     photos: list[str] = Field(default_factory=list)
+    mood_tag: str | None = None
+    anthem: str | None = None
+    location_tag: str | None = None
+    prompts: list[dict[str, str]] = Field(default_factory=list)
+    blind_mode: bool = False
+    message_count: int = 0
+    is_online: bool = False
+    last_active_at: str | None = None
+    is_saved: bool = False
+    is_verified: bool = False
 
 
 class NotificationEvent(BaseModel):
@@ -160,6 +189,16 @@ class ChatMessageRequest(BaseModel):
     content: str = Field(default="", max_length=2000)
     image_id: str | None = None
     reply_to_id: str | None = None
+    view_once: bool = False
+    meta: dict[str, Any] | None = None
+
+
+class ChatEditRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class ChatGameVoteRequest(BaseModel):
+    choice: str = Field(min_length=1, max_length=32)
 
 
 class ChatReactionRequest(BaseModel):
@@ -177,6 +216,11 @@ class ChatMessageResponse(BaseModel):
     image_id: str | None = None
     reply_to: dict[str, Any] | None = None
     reactions: list[dict[str, str]] = Field(default_factory=list)
+    edited: bool = False
+    pinned: bool = False
+    view_once: bool = False
+    viewed_once: bool = False
+    meta: dict[str, Any] | None = None
 
 
 # ── Icebreakers ──
@@ -241,4 +285,12 @@ def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
         "min_age": int(doc.get("min_age", 18)),
         "max_age": int(doc.get("max_age", 99)),
         "only_real_photos": bool(doc.get("only_real_photos", False)),
+        "mood_tag": doc.get("mood_tag"),
+        "anthem": doc.get("anthem"),
+        "location_tag": doc.get("location_tag"),
+        "prompts": list(doc.get("prompts") or []),
+        "blind_mode": bool(doc.get("blind_mode", False)),
+        "is_paused": bool(doc.get("is_paused", False)),
+        "is_verified": bool(doc.get("is_verified", False)),
+        "last_active_at": doc.get("last_active_at"),
     }

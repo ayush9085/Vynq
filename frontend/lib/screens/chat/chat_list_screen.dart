@@ -26,6 +26,7 @@ class ChatListScreen extends StatefulWidget {
 class _ChatListScreenState extends State<ChatListScreen> {
   final _api = ApiService();
   List<Conversation> _conversations = [];
+  List<MatchItem> _mutualMatches = [];
   List<MatchItem> _suggestedMatches = [];
   final Set<String> _archivedIds = {};
 
@@ -48,7 +49,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
     _loadData();
     _wsSub = RealtimeService.instance.events.listen((event) {
       final t = event['type'];
-      if (t == 'message' || t == 'notification') {
+      if (t == 'message' ||
+          t == 'notification' ||
+          t == 'message_edited' ||
+          t == 'message_deleted' ||
+          t == 'match_removed') {
         _loadData(silent: true);
       }
     });
@@ -77,8 +82,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
     try {
       final convs = await _api.getConversations();
+      List<MatchItem> mutuals = [];
+      try {
+        mutuals = await _api.getMutualMatches();
+      } catch (_) {}
       List<MatchItem> matches = [];
-      if (convs.isEmpty) {
+      if (convs.isEmpty && mutuals.isEmpty) {
         try {
           matches = await _api.findMatches();
         } catch (_) {}
@@ -86,6 +95,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
       if (!mounted) return;
       setState(() {
         _conversations = convs;
+        _mutualMatches = mutuals;
         _suggestedMatches = matches;
         _loading = false;
         _error = null;
@@ -339,6 +349,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     onRefresh: () => _loadData(silent: true),
                     child: (visible.isEmpty &&
                             extraPeople.isEmpty &&
+                            _newUnchattedMatches().isEmpty &&
                             !_searchingPeople)
                         ? _buildEmptyOrSuggestions()
                         : _buildConversationList(visible, extraPeople, reduce),
@@ -468,10 +479,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
             ],
           ),
         ),
-        if (_query.isEmpty && _suggestedMatches.isNotEmpty) ...[
+        if (_query.isEmpty && (_mutualMatches.isNotEmpty || _suggestedMatches.isNotEmpty)) ...[
           const SizedBox(height: 28),
           Text(
-            'Start a Conversation',
+            _mutualMatches.isNotEmpty
+                ? 'Your Matches — Say Hi'
+                : 'Start a Conversation',
             style: GoogleFonts.outfit(
               color: VynkColors.textPrimary,
               fontWeight: FontWeight.w800,
@@ -479,7 +492,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          ..._suggestedMatches.take(6).map(
+          ...(_mutualMatches.isNotEmpty ? _mutualMatches : _suggestedMatches)
+              .take(6)
+              .map(
             (m) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: VynkScaleTap(
@@ -566,13 +581,133 @@ class _ChatListScreenState extends State<ChatListScreen> {
     );
   }
 
+  List<MatchItem> _newUnchattedMatches() {
+    if (_query.trim().isNotEmpty) return const [];
+    final convIds = _conversations.map((c) => c.userId).toSet();
+    return _mutualMatches
+        .where((m) => !convIds.contains(m.matchUserId))
+        .toList();
+  }
+
+  Widget _avatarWithPresence({
+    required String userId,
+    required String? photoVersion,
+    required String name,
+    required bool isOnline,
+    double radius = 26,
+  }) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        CircleAvatar(
+          radius: radius,
+          backgroundColor: VynkColors.surfaceLight,
+          backgroundImage: CachedNetworkImageProvider(
+            VynkImages.userPhoto(
+              userId: userId,
+              photoVersion: photoVersion,
+              fallbackSeed: name,
+            ),
+          ),
+        ),
+        if (isOnline)
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: Container(
+              width: 13,
+              height: 13,
+              decoration: BoxDecoration(
+                color: VynkColors.success,
+                shape: BoxShape.circle,
+                border: Border.all(color: VynkColors.surface, width: 2.2),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildNewMatchesStrip(List<MatchItem> newMatches) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14, top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 2, bottom: 10),
+            child: Text(
+              'New Matches (${newMatches.length})',
+              style: GoogleFonts.outfit(
+                color: VynkColors.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 84,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: newMatches.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, idx) {
+                final m = newMatches[idx];
+                return VynkScaleTap(
+                  onTap: () => _openChat(
+                    userId: m.matchUserId,
+                    name: m.name,
+                    mbti: m.mbti,
+                    username: m.username,
+                    photoVersion: m.photoVersion,
+                  ),
+                  child: SizedBox(
+                    width: 64,
+                    child: Column(
+                      children: [
+                        _avatarWithPresence(
+                          userId: m.matchUserId,
+                          photoVersion: m.photoVersion,
+                          name: m.name,
+                          isOnline: m.isOnline,
+                          radius: 27,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          m.name.split(' ').first,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.textPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildConversationList(
     List<Conversation> visible,
     List<MatchItem> extraPeople,
     bool reduce,
   ) {
+    final newMatches = _newUnchattedMatches();
+    final hasMatchesHeader = newMatches.isNotEmpty;
+    final offset = hasMatchesHeader ? 1 : 0;
     final showPeopleSection = extraPeople.isNotEmpty || _searchingPeople;
-    final totalCount = visible.length + (showPeopleSection ? 1 + extraPeople.length : 0);
+    final totalCount =
+        offset + visible.length + (showPeopleSection ? 1 + extraPeople.length : 0);
 
     return ListView.builder(
       key: const ValueKey('chat_list_items'),
@@ -580,7 +715,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: totalCount,
-      itemBuilder: (context, index) {
+      itemBuilder: (context, rawIndex) {
+        if (hasMatchesHeader && rawIndex == 0) {
+          return _buildNewMatchesStrip(newMatches);
+        }
+        final index = rawIndex - offset;
         if (index >= visible.length) {
           final sectionIndex = index - visible.length;
           if (sectionIndex == 0) {
@@ -757,16 +896,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 child: Row(
                   children: [
-                    CircleAvatar(
+                    _avatarWithPresence(
+                      userId: chat.userId,
+                      photoVersion: chat.photoVersion,
+                      name: chat.name,
+                      isOnline: chat.isOnline,
                       radius: 26,
-                      backgroundColor: VynkColors.surfaceLight,
-                      backgroundImage: CachedNetworkImageProvider(
-                        VynkImages.userPhoto(
-                          userId: chat.userId,
-                          photoVersion: chat.photoVersion,
-                          fallbackSeed: chat.name,
-                        ),
-                      ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(

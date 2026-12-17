@@ -222,14 +222,12 @@ void main() {
 
     await tester.pumpWidget(_wrapScreen(const HomeScreen()));
     await tester.pumpAndSettle();
-    final missionFinder = find.text('Super-like 1 high chemistry pick');
-    await tester.ensureVisible(missionFinder);
+    expect(find.text("Today's Top Pick"), findsOneWidget);
+    expect(find.text('Who Liked You'), findsOneWidget);
+    final labFinder = find.text('Chemistry Lab');
+    await tester.ensureVisible(labFinder);
     await tester.pumpAndSettle();
-    expect(find.text('Daily Missions'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget);
-    await tester.tap(missionFinder);
-    await tester.pumpAndSettle();
-    expect(find.text('2'), findsOneWidget);
+    expect(labFinder, findsOneWidget);
 
     await tester.pumpWidget(_wrapScreen(const LikesScreen()));
     await tester.pumpAndSettle();

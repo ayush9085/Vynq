@@ -192,11 +192,20 @@ class _MatchesScreenState extends State<MatchesScreen>
   }
 
   void _applyFilter() {
+    const groups = {
+      'Analysts': ['INTJ', 'INTP', 'ENTJ', 'ENTP'],
+      'Diplomats': ['INFJ', 'INFP', 'ENFJ', 'ENFP'],
+      'Sentinels': ['ISTJ', 'ISFJ', 'ESTJ', 'ESFJ'],
+      'Explorers': ['ISTP', 'ISFP', 'ESTP', 'ESFP'],
+    };
     final filtered = _allMatches.where((m) {
       if (_filter == 'All') return true;
       if (_filter == 'Top Picks') return m.compatibilityScore >= 80;
-      if (_filter == 'Nearby') return m.compatibilityScore >= 60;
+      if (_filter == 'Active Now') return m.isOnline;
       if (_filter == 'Elite 90+') return m.compatibilityScore >= 90;
+      if (groups.containsKey(_filter)) {
+        return groups[_filter]!.contains(m.mbti.toUpperCase());
+      }
       return true;
     }).toList();
 
@@ -769,7 +778,16 @@ class _MatchesScreenState extends State<MatchesScreen>
               height: 44,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                children: ['All', 'Top Picks', 'Nearby', 'Elite 90+'].map((f) {
+                children: const [
+                  'All',
+                  'Top Picks',
+                  'Active Now',
+                  'Analysts',
+                  'Diplomats',
+                  'Sentinels',
+                  'Explorers',
+                  'Elite 90+',
+                ].map((f) {
                   final selected = _filter == f;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -1436,17 +1454,57 @@ class _SwipeCardState extends State<_SwipeCard> {
               ),
             ],
           ),
-          if (match.username != null && match.username!.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              '@${match.username}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(
-                color: VynkColors.primaryLight,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
+          if ((match.username != null && match.username!.isNotEmpty) ||
+              match.isOnline ||
+              match.moodTag?.isNotEmpty == true) ...[
+            const SizedBox(height: 3),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (match.username != null && match.username!.isNotEmpty)
+                  Text(
+                    '@${match.username}',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.primaryLight,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                if (match.isOnline)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: VynkColors.success,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Active now',
+                        style: GoogleFonts.outfit(
+                          color: VynkColors.success,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                if (match.moodTag != null && match.moodTag!.isNotEmpty)
+                  Text(
+                    match.moodTag!,
+                    style: GoogleFonts.outfit(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
             ),
           ],
           const SizedBox(height: 6),
@@ -1541,23 +1599,51 @@ class _SwipeCardState extends State<_SwipeCard> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CachedNetworkImage(
-                  imageUrl: photos[activeIdx],
-                  fit: BoxFit.cover,
-                  placeholder: (ctx, url) => Container(
-                    color: VynkColors.surfaceLight,
-                  ),
-                  errorWidget: (ctx, url, err) => Container(
-                    decoration: const BoxDecoration(
-                      gradient: VynkColors.cardGradient,
+                ImageFiltered(
+                  imageFilter: match.shouldBlurPhoto
+                      ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
+                      : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                  child: CachedNetworkImage(
+                    imageUrl: photos[activeIdx],
+                    fit: BoxFit.cover,
+                    placeholder: (ctx, url) => Container(
+                      color: VynkColors.surfaceLight,
                     ),
-                    child: const Icon(
-                      Icons.favorite_rounded,
-                      size: 72,
-                      color: VynkColors.primary,
+                    errorWidget: (ctx, url, err) => Container(
+                      decoration: const BoxDecoration(
+                        gradient: VynkColors.cardGradient,
+                      ),
+                      child: const Icon(
+                        Icons.favorite_rounded,
+                        size: 72,
+                        color: VynkColors.primary,
+                      ),
                     ),
                   ),
                 ),
+                if (match.shouldBlurPhoto)
+                  Positioned(
+                    top: photos.length > 1 ? 24 : 14,
+                    left: 16,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        'Blind Vibe • Unblurs after 3 messages',
+                        style: GoogleFonts.outfit(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
                 Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(

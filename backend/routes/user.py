@@ -17,6 +17,7 @@ if __package__ and __package__.startswith("backend"):
         PhotoUploadRequest,
         UpdateProfileRequest,
         UserPublic,
+        normalize_username,
         now_utc,
         serialize_user,
         validate_username,
@@ -24,6 +25,7 @@ if __package__ and __package__.startswith("backend"):
     from ..security import decode_token
     from ..services.matching import compute_match
     from ..services.mbti_engine import analyze_personality
+    from .ws import ws_manager
 else:
     from database.connection import get_db
     from database.models import (
@@ -34,6 +36,7 @@ else:
         PhotoUploadRequest,
         UpdateProfileRequest,
         UserPublic,
+        normalize_username,
         now_utc,
         serialize_user,
         validate_username,
@@ -41,6 +44,7 @@ else:
     from security import decode_token
     from services.matching import compute_match
     from services.mbti_engine import analyze_personality
+    from routes.ws import ws_manager
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -111,13 +115,100 @@ async def onboarding(payload: OnboardingRequest, user_id: str = Depends(get_curr
     )
 
 
+def build_match_result(
+    current_user: dict,
+    other_user: dict,
+    *,
+    message_count: int = 0,
+) -> MatchResult:
+    me_for_match = dict(current_user)
+    if not me_for_match.get("mbti"):
+        me_for_match["mbti"] = "ENFP"
+    other_for_match = dict(other_user)
+    if not other_for_match.get("mbti"):
+        other_for_match["mbti"] = "ENFP"
+
+    res = compute_match(me_for_match, other_for_match)
+    other_id = str(other_user["_id"])
+    uname = other_user.get("username")
+    full_name = f"{other_user.get('first_name', '')} {other_user.get('last_name', '')}".strip()
+    user_photos = list(other_user.get("photos") or [])
+    if not user_photos and other_user.get("photo_version"):
+        user_photos = [other_user["photo_version"]]
+    saved_set = set(current_user.get("saved_profiles", []))
+    blind = bool(other_user.get("blind_mode", False) or current_user.get("blind_mode", False))
+
+    return MatchResult(
+        match_user_id=other_id,
+        name=full_name or (uname or "Vynk Member"),
+        username=uname,
+        age=other_user.get("age"),
+        mbti=other_user.get("mbti") or "----",
+        compatibility_score=res["compatibility_score"],
+        shared_interests=res["shared_interests"],
+        explanation=res["explanation"],
+        reasons=res["reasons"],
+        bio=other_user.get("bio"),
+        photo_version=other_user.get("photo_version")
+        or (user_photos[0] if user_photos else None),
+        photos=user_photos,
+        mood_tag=other_user.get("mood_tag"),
+        anthem=other_user.get("anthem"),
+        location_tag=other_user.get("location_tag"),
+        prompts=list(other_user.get("prompts") or []),
+        blind_mode=blind,
+        message_count=message_count,
+        is_online=ws_manager.is_online(other_id),
+        last_active_at=other_user.get("last_active_at"),
+        is_saved=other_id in saved_set,
+        is_verified=bool(other_user.get("is_verified", False)),
+    )
+
+
 @router.get("/me", response_model=UserPublic)
 async def my_profile(user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    ts = now_utc().isoformat()
+    user = await db.users.find_one_and_update(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"last_active_at": ts}},
+        return_document=True,
+    )
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return UserPublic(**serialize_user(user))
+
+
+@router.delete("/me")
+async def delete_my_account(user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    if ObjectId.is_valid(user_id):
+        await db.users.delete_one({"_id": ObjectId(user_id)})
+    await db.profile_photos.delete_many({"user_id": user_id})
+    await db.messages.delete_many({"$or": [{"sender_id": user_id}, {"receiver_id": user_id}]})
+    await db.swipe_actions.delete_many({"$or": [{"user_id": user_id}, {"target_user_id": user_id}]})
+    await db.notifications.delete_many({"$or": [{"user_id": user_id}, {"actor_id": user_id}]})
+    await db.matches.delete_many({"users": user_id})
+    return {"status": "account_deleted"}
+
+
+@router.post("/me/verify", response_model=UserPublic)
+async def verify_my_profile(user_id: str = Depends(get_current_user_id)):
     db = get_db()
     user = await db.users.find_one({"_id": ObjectId(user_id)})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    return UserPublic(**serialize_user(user))
+    if not user.get("photo_version") and not user.get("photos"):
+        raise HTTPException(
+            status_code=400,
+            detail="Upload at least one real profile photo before verifying",
+        )
+    updated = await db.users.find_one_and_update(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"is_verified": True}},
+        return_document=True,
+    )
+    return UserPublic(**serialize_user(updated))
 
 
 @router.get("/check-username/{username}")
@@ -210,6 +301,30 @@ async def update_my_profile(
 
     if payload.only_real_photos is not None:
         updates["only_real_photos"] = payload.only_real_photos
+
+    if payload.mood_tag is not None:
+        updates["mood_tag"] = payload.mood_tag.strip()
+
+    if payload.anthem is not None:
+        updates["anthem"] = payload.anthem.strip()
+
+    if payload.location_tag is not None:
+        updates["location_tag"] = payload.location_tag.strip()
+
+    if payload.prompts is not None:
+        cleaned_prompts = []
+        for item in payload.prompts[:3]:
+            q = (item.get("question") or "").strip()
+            a = (item.get("answer") or "").strip()
+            if q and a:
+                cleaned_prompts.append({"question": q[:120], "answer": a[:240]})
+        updates["prompts"] = cleaned_prompts
+
+    if payload.blind_mode is not None:
+        updates["blind_mode"] = payload.blind_mode
+
+    if payload.is_paused is not None:
+        updates["is_paused"] = payload.is_paused
 
     if updates:
         try:
@@ -429,20 +544,11 @@ async def search_users(
     candidates = await cursor.to_list(length=100)
 
     q_lower = handle_query.lower()
-    me_for_match = dict(current_user)
-    if not me_for_match.get("mbti"):
-        me_for_match["mbti"] = "ENFP"
-
     scored_results: list[tuple[int, float, MatchResult]] = []
     for u in candidates:
         uid = str(u["_id"])
         if uid in blocked_ids:
             continue
-        other_for_match = dict(u)
-        if not other_for_match.get("mbti"):
-            other_for_match["mbti"] = "ENFP"
-
-        res = compute_match(me_for_match, other_for_match)
         uname = (u.get("username") or "").lower()
         full_name = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
 
@@ -455,33 +561,35 @@ async def search_users(
         else:
             rank = 3
 
-        user_photos = list(u.get("photos") or [])
-        if not user_photos and u.get("photo_version"):
-            user_photos = [u["photo_version"]]
-
-        scored_results.append(
-            (
-                rank,
-                -res["compatibility_score"],
-                MatchResult(
-                    match_user_id=uid,
-                    name=full_name or (uname or "Vynk Member"),
-                    username=u.get("username"),
-                    age=u.get("age"),
-                    mbti=u.get("mbti") or "----",
-                    compatibility_score=res["compatibility_score"],
-                    shared_interests=res["shared_interests"],
-                    explanation=res["explanation"],
-                    reasons=res["reasons"],
-                    bio=u.get("bio"),
-                    photo_version=u.get("photo_version") or (user_photos[0] if user_photos else None),
-                    photos=user_photos,
-                ),
-            )
-        )
+        built = build_match_result(current_user, u)
+        scored_results.append((rank, -built.compatibility_score, built))
 
     scored_results.sort(key=lambda item: (item[0], item[1]))
     return [item[2] for item in scored_results[:limit]]
+
+
+@router.get("/by-username/{username}", response_model=MatchResult)
+async def get_user_by_username(
+    username: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    clean = normalize_username(username)
+    if not clean:
+        raise HTTPException(status_code=404, detail="User not found")
+    db = get_db()
+    current_user = await db.users.find_one({"_id": ObjectId(user_id)})
+    other_user = await db.users.find_one({"username": clean})
+    if not current_user or not other_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    msg_count = await db.messages.count_documents(
+        {
+            "$or": [
+                {"sender_id": user_id, "receiver_id": str(other_user["_id"])},
+                {"sender_id": str(other_user["_id"]), "receiver_id": user_id},
+            ]
+        }
+    )
+    return build_match_result(current_user, other_user, message_count=msg_count)
 
 
 @router.get("/{target_user_id}/photo")

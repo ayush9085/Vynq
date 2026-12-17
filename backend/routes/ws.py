@@ -3,13 +3,16 @@
 import json
 from typing import Any
 
+from bson import ObjectId
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
+    from ..database.models import now_utc
     from ..security import decode_token
 else:
     from database.connection import get_db
+    from database.models import now_utc
     from security import decode_token
 
 router = APIRouter(tags=["websocket"])
@@ -30,6 +33,9 @@ class ConnectionManager:
         sockets.discard(websocket)
         if not sockets:
             self._connections.pop(user_id, None)
+
+    def is_online(self, user_id: str) -> bool:
+        return bool(self._connections.get(user_id))
 
     async def send_to_user(self, user_id: str, payload: dict[str, Any]) -> None:
         sockets = list(self._connections.get(user_id, ()))
@@ -58,6 +64,11 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
 
     user_id = str(payload["user_id"])
     await ws_manager.connect(user_id, websocket)
+    if ObjectId.is_valid(user_id):
+        await get_db().users.update_one(
+            {"_id": ObjectId(user_id)},
+            {"$set": {"last_active_at": now_utc().isoformat()}},
+        )
 
     try:
         while True:
@@ -72,6 +83,11 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
 
             event_type = msg.get("type")
             if event_type == "ping":
+                if ObjectId.is_valid(user_id):
+                    await get_db().users.update_one(
+                        {"_id": ObjectId(user_id)},
+                        {"$set": {"last_active_at": now_utc().isoformat()}},
+                    )
                 await websocket.send_text(json.dumps({"type": "pong"}))
             elif event_type == "typing":
                 target_id = str(msg.get("to") or "")
@@ -105,3 +121,12 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
         ws_manager.disconnect(user_id, websocket)
     except Exception:
         ws_manager.disconnect(user_id, websocket)
+    finally:
+        if ObjectId.is_valid(user_id):
+            try:
+                await get_db().users.update_one(
+                    {"_id": ObjectId(user_id)},
+                    {"$set": {"last_active_at": now_utc().isoformat()}},
+                )
+            except Exception:
+                pass

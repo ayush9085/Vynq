@@ -14,6 +14,7 @@ import '../../services/notification_service.dart';
 import '../../services/realtime_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
+import '../../utils/vynk_time.dart';
 import '../../widgets/vynk_components.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -40,6 +41,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _api = ApiService();
   final _picker = ImagePicker();
   final TextEditingController _messageController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _inputFocus = FocusNode();
 
@@ -47,6 +49,8 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _loading = true;
   bool _uploadingImage = false;
   bool _otherTyping = false;
+  bool _searching = false;
+  String _searchQuery = '';
   String? _loadError;
   String? _myUserId;
   String? _resolvedUsername;
@@ -121,6 +125,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _otherTypingClearTimer?.cancel();
     _messageController.removeListener(_onTextChanged);
     _messageController.dispose();
+    _searchController.dispose();
     _scrollController.dispose();
     _inputFocus.dispose();
     super.dispose();
@@ -191,6 +196,58 @@ class _ChatScreenState extends State<ChatScreen> {
           _messages[idx] = _messages[idx].copyWith(reactions: parsed);
         }
       });
+    } else if (type == 'message_edited') {
+      final mid = event['message_id'] as String?;
+      final content = event['content'] as String?;
+      if (mid == null || content == null) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == mid);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(text: content, edited: true);
+        }
+      });
+    } else if (type == 'message_deleted') {
+      final mid = event['message_id'] as String?;
+      if (mid == null) return;
+      setState(() {
+        _messages = _messages.where((m) => m.id != mid).toList();
+      });
+    } else if (type == 'message_pinned') {
+      final mid = event['message_id'] as String?;
+      final pinned = event['pinned'] == true;
+      if (mid == null) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == mid);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(pinned: pinned);
+        }
+      });
+    } else if (type == 'message_viewed_once') {
+      final mid = event['message_id'] as String?;
+      if (mid == null) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == mid);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(viewedOnce: true);
+        }
+      });
+    } else if (type == 'message_meta_updated') {
+      final mid = event['message_id'] as String?;
+      final rawMeta = event['meta'];
+      if (mid == null || rawMeta is! Map<String, dynamic>) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == mid);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(meta: rawMeta);
+        }
+      });
+    } else if (type == 'match_removed') {
+      if (event['user_id'] == widget.otherUserId) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${widget.otherUserName} unmatched.')),
+        );
+        Navigator.of(context).maybePop();
+      }
     }
   }
 
@@ -270,6 +327,11 @@ class _ChatScreenState extends State<ChatScreen> {
       imageId: m.imageId,
       replyTo: m.replyTo,
       reactions: m.reactions,
+      edited: m.edited,
+      pinned: m.pinned,
+      viewOnce: m.viewOnce,
+      viewedOnce: m.viewedOnce,
+      meta: m.meta,
     );
   }
 
@@ -299,19 +361,28 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  Future<void> _sendMessage({String? imageId}) async {
-    final text = _messageController.text.trim();
-    if (text.isEmpty && imageId == null) return;
+  Future<void> _sendMessage({
+    String? imageId,
+    bool viewOnce = false,
+    Map<String, dynamic>? meta,
+    String? overrideText,
+  }) async {
+    final text = overrideText ?? _messageController.text.trim();
+    if (text.isEmpty && imageId == null && meta == null) return;
 
     HapticFeedback.lightImpact();
     final reply = _replyTarget;
-    _messageController.clear();
+    if (overrideText == null) {
+      _messageController.clear();
+    }
     if (reply != null) {
       setState(() => _replyTarget = null);
     }
     await _dispatchMessage(
       text,
       imageId: imageId,
+      viewOnce: viewOnce,
+      meta: meta,
       replyToId: reply?.id,
       replyPreview: reply == null
           ? null
@@ -323,7 +394,10 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Future<void> _pickAndSendPhoto(ImageSource source) async {
+  Future<void> _pickAndSendPhoto(
+    ImageSource source, {
+    bool viewOnce = false,
+  }) async {
     try {
       final picked = await _picker.pickImage(
         source: source,
@@ -351,7 +425,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final imageId = await _api.uploadChatImage(bytes, contentType: ct);
       if (!mounted) return;
       setState(() => _uploadingImage = false);
-      await _sendMessage(imageId: imageId);
+      await _sendMessage(imageId: imageId, viewOnce: viewOnce);
     } catch (e) {
       if (!mounted) return;
       setState(() => _uploadingImage = false);
@@ -362,39 +436,74 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _showPhotoSourceSheet() {
+    var viewOnce = false;
     showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-          child: Row(
-            children: [
-              Expanded(
-                child: VynkButton(
-                  label: 'Gallery',
-                  icon: Icons.photo_library_rounded,
-                  height: 48,
-                  variant: VynkButtonVariant.secondary,
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _pickAndSendPhoto(ImageSource.gallery);
-                  },
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: viewOnce,
+                  onChanged: (v) => setSheetState(() => viewOnce = v),
+                  title: Text(
+                    'View Once Photo',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Disappears immediately after opening',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: VynkButton(
-                  label: 'Camera',
-                  icon: Icons.camera_alt_rounded,
-                  height: 48,
-                  variant: VynkButtonVariant.secondary,
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _pickAndSendPhoto(ImageSource.camera);
-                  },
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: VynkButton(
+                        label: 'Gallery',
+                        icon: Icons.photo_library_rounded,
+                        height: 48,
+                        variant: VynkButtonVariant.secondary,
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _pickAndSendPhoto(
+                            ImageSource.gallery,
+                            viewOnce: viewOnce,
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: VynkButton(
+                        label: 'Camera',
+                        icon: Icons.camera_alt_rounded,
+                        height: 48,
+                        variant: VynkButtonVariant.secondary,
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _pickAndSendPhoto(
+                            ImageSource.camera,
+                            viewOnce: viewOnce,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -405,6 +514,8 @@ class _ChatScreenState extends State<ChatScreen> {
     String text, {
     String? replaceLocalId,
     String? imageId,
+    bool viewOnce = false,
+    Map<String, dynamic>? meta,
     String? replyToId,
     Map<String, dynamic>? replyPreview,
   }) async {
@@ -430,6 +541,8 @@ class _ChatScreenState extends State<ChatScreen> {
             time: 'Sending...',
             pending: true,
             imageId: imageId,
+            viewOnce: viewOnce,
+            meta: meta,
             replyTo: replyPreview,
           ),
         );
@@ -443,6 +556,8 @@ class _ChatScreenState extends State<ChatScreen> {
         content: text,
         imageId: imageId,
         replyToId: replyToId,
+        viewOnce: viewOnce,
+        meta: meta,
       );
       if (!mounted) return;
       _loadGeneration++;
@@ -534,6 +649,567 @@ class _ChatScreenState extends State<ChatScreen> {
                   setState(() => _replyTarget = msg);
                   _inputFocus.requestFocus();
                 },
+              ),
+              const SizedBox(height: 10),
+              VynkButton(
+                label: msg.pinned ? 'Unpin Message' : 'Pin Message',
+                icon: msg.pinned
+                    ? Icons.push_pin_rounded
+                    : Icons.push_pin_outlined,
+                height: 46,
+                variant: VynkButtonVariant.outline,
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _togglePin(msg);
+                },
+              ),
+              if (msg.isMe && !msg.viewOnce && msg.meta == null) ...[
+                if (msg.text.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  VynkButton(
+                    label: 'Edit Message',
+                    icon: Icons.edit_outlined,
+                    height: 46,
+                    variant: VynkButtonVariant.outline,
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _openEditMessageDialog(msg);
+                    },
+                  ),
+                ],
+                const SizedBox(height: 10),
+                VynkButton(
+                  label: 'Unsend Message',
+                  icon: Icons.delete_outline_rounded,
+                  height: 46,
+                  variant: VynkButtonVariant.text,
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _unsendMessage(msg);
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _togglePin(_UiMessage msg) async {
+    try {
+      final pinned = await _api.togglePinMessage(msg.id);
+      if (!mounted) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == msg.id);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(pinned: pinned);
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Future<void> _unsendMessage(_UiMessage msg) async {
+    try {
+      await _api.deleteMessage(msg.id);
+      if (!mounted) return;
+      setState(() {
+        _messages = _messages.where((m) => m.id != msg.id).toList();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Future<void> _openEditMessageDialog(_UiMessage msg) async {
+    final ctrl = TextEditingController(text: msg.text);
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Edit Message',
+          style: GoogleFonts.outfit(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLines: 3,
+          style: const TextStyle(color: VynkColors.textPrimary),
+          decoration: const InputDecoration(hintText: 'Update message...'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (updated == null || updated.isEmpty || updated == msg.text) return;
+    try {
+      await _api.editMessage(msg.id, updated);
+      if (!mounted) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == msg.id);
+        if (idx != -1) {
+          _messages[idx] =
+              _messages[idx].copyWith(text: updated, edited: true);
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Future<void> _voteGame(_UiMessage msg, String choice) async {
+    try {
+      final newMeta = await _api.voteChatGame(msg.id, choice);
+      if (!mounted) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == msg.id);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(meta: newMeta);
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Future<void> _openViewOncePhoto(_UiMessage msg, String imageUrl) async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (ctx) => GestureDetector(
+        onTap: () => Navigator.pop(ctx),
+        child: Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  'View Once · Tap anywhere to close',
+                  style: GoogleFonts.outfit(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height * 0.68,
+                  ),
+                  child: CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    try {
+      await _api.markViewOnceOpened(msg.id);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      final idx = _messages.indexWhere((m) => m.id == msg.id);
+      if (idx != -1) {
+        _messages[idx] = _messages[idx].copyWith(viewedOnce: true);
+      }
+    });
+  }
+
+  Future<void> _confirmUnmatch() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Unmatch ${widget.otherUserName}?',
+          style: GoogleFonts.outfit(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: Text(
+          'You will no longer see each other in matches or conversations.',
+          style: GoogleFonts.outfit(color: VynkColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Unmatch',
+              style: TextStyle(color: VynkColors.nope),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _api.unmatchUser(widget.otherUserId);
+      if (!mounted) return;
+      Navigator.of(context).maybePop();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  void _showSparkMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Sparks & Mini-Games',
+                style: GoogleFonts.outfit(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: VynkColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.casino_rounded,
+                  color: VynkColors.primaryLight,
+                ),
+                title: Text(
+                  'Play "This or That"',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.w700,
+                    color: VynkColors.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  'Send a quick 2-option interactive prompt',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    color: VynkColors.textMuted,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openThisOrThatPicker();
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.local_cafe_rounded,
+                  color: VynkColors.accentLight,
+                ),
+                title: Text(
+                  'Suggest a Date Vibe',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.w700,
+                    color: VynkColors.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  'Send a lightweight date invite card',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    color: VynkColors.textMuted,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openDateInvitePicker();
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.auto_fix_high_rounded,
+                  color: VynkColors.gold,
+                ),
+                title: Text(
+                  'Reply Wingman',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.w700,
+                    color: VynkColors.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  'Draft a natural reply tailored to their MBTI',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    color: VynkColors.textMuted,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openWingmanSheet();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openThisOrThatPicker() {
+    const prompts = [
+      ('Coffee at 10 AM', 'Late-night chai at 11 PM', 'Weekend ritual?'),
+      ('Deep 2-hour convo', 'Spontaneous street food tour', 'First hangout vibe?'),
+      ('Window seat & playlist', 'Front seat & co-pilot navigation', 'Road trip rule?'),
+      ('Bookstore browse', 'Live indie gig', 'Sunday evening plan?'),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Send a "This or That"',
+                style: GoogleFonts.outfit(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: VynkColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ...prompts.map(
+                (p) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    p.$3,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${p.$1} vs ${p.$2}',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing: const Icon(
+                    Icons.send_rounded,
+                    color: VynkColors.primaryLight,
+                    size: 18,
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _sendMessage(
+                      overrideText: 'This or That: ${p.$3}',
+                      meta: {
+                        'type': 'this_or_that',
+                        'prompt': p.$3,
+                        'option_a': p.$1,
+                        'option_b': p.$2,
+                        'votes': <String, dynamic>{},
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openDateInvitePicker() {
+    const vibes = [
+      ('Coffee & Bookstore Walk', 'This weekend · Afternoon'),
+      ('Sunset Chai & Street Food', 'Friday evening · Golden hour'),
+      ('Indie Art / Museum Stroll', 'Saturday · Low-key'),
+      ('Late-Night Drive & Playlist Swap', 'Whenever you are free'),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Suggest a Date Vibe',
+                style: GoogleFonts.outfit(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: VynkColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ...vibes.map(
+                (v) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.event_available_rounded,
+                    color: VynkColors.accentLight,
+                  ),
+                  title: Text(
+                    v.$1,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    v.$2,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _sendMessage(
+                      overrideText: 'Date Vibe: ${v.$1}',
+                      meta: {
+                        'type': 'date_invite',
+                        'title': v.$1,
+                        'time_hint': v.$2,
+                        'status': 'pending',
+                        'votes': <String, dynamic>{},
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openWingmanSheet() {
+    final lastIncoming = _messages
+        .where((m) => !m.isMe && m.text.isNotEmpty)
+        .toList()
+        .lastOrNull;
+    final shared = _otherMatchItem?.sharedInterests ?? const [];
+    final topic = shared.isNotEmpty ? shared.first : 'coffee and music';
+    final mbti = widget.otherUserMbti;
+    final suggestions = [
+      if (lastIncoming != null)
+        'Honestly that sounds so fun — tell me what got you into that?'
+      else
+        'Okay, I had to ask: what is the one thing on your weekend must-do list?',
+      if (mbti.isNotEmpty)
+        'Wait, as a fellow fan of $topic, does your $mbti side ever take over on spontaneous plans?'
+      else
+        'Quick verdict: $topic at midnight or Sunday morning?',
+      'Love your vibe so far — what song has been stuck in your head all week?',
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Reply Wingman',
+                style: GoogleFonts.outfit(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: VynkColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Tap a suggestion to drop it into your message box.',
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  color: VynkColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...suggestions.map(
+                (s) => Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: VynkScaleTap(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _messageController.text = s;
+                      _inputFocus.requestFocus();
+                    },
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: VynkColors.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: VynkColors.borderSubtle),
+                      ),
+                      child: Text(
+                        s,
+                        style: GoogleFonts.outfit(
+                          color: VynkColors.textPrimary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -717,7 +1393,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             shape: BoxShape.circle,
                             color: _otherTyping
                                 ? VynkColors.primaryLight
-                                : VynkColors.success,
+                                : (_otherMatchItem?.isOnline ?? false)
+                                    ? VynkColors.success
+                                    : VynkColors.textMuted,
                           ),
                         ),
                         const SizedBox(width: 5),
@@ -725,10 +1403,19 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: Text(
                             _otherTyping
                                 ? 'Typing...'
-                                : (_resolvedUsername != null &&
-                                        _resolvedUsername!.isNotEmpty
-                                    ? '@$_resolvedUsername • Connected'
-                                    : 'Connected'),
+                                : () {
+                                    final presence = VynkTime.formatPresence(
+                                      isOnline:
+                                          _otherMatchItem?.isOnline ?? false,
+                                      lastActiveAt:
+                                          _otherMatchItem?.lastActiveAt,
+                                    );
+                                    if (_resolvedUsername != null &&
+                                        _resolvedUsername!.isNotEmpty) {
+                                      return '@$_resolvedUsername • $presence';
+                                    }
+                                    return presence;
+                                  }(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.outfit(
@@ -759,11 +1446,29 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: _searching ? 'Close search' : 'Search messages',
+            icon: Icon(
+              _searching ? Icons.close_rounded : Icons.search_rounded,
+              color: VynkColors.textPrimary,
+            ),
+            onPressed: () {
+              setState(() {
+                _searching = !_searching;
+                if (!_searching) {
+                  _searchController.clear();
+                  _searchQuery = '';
+                }
+              });
+            },
+          ),
           PopupMenuButton<String>(
             tooltip: 'Conversation options',
             onSelected: (v) {
               if (v == 'profile' && _otherMatchItem != null) {
                 context.push('/home/match-detail', extra: _otherMatchItem);
+              } else if (v == 'unmatch') {
+                _confirmUnmatch();
               } else if (v == 'report') {
                 _openReportDialog();
               } else if (v == 'block') {
@@ -777,6 +1482,11 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Text('View Profile',
                       style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
                 ),
+              PopupMenuItem(
+                value: 'unmatch',
+                child: Text('Unmatch',
+                    style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
+              ),
               PopupMenuItem(
                 value: 'report',
                 child: Text('Report User',
@@ -799,6 +1509,70 @@ class _ChatScreenState extends State<ChatScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_searching)
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                color: VynkColors.surface,
+                child: TextField(
+                  controller: _searchController,
+                  autofocus: true,
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.textPrimary,
+                    fontSize: 13,
+                  ),
+                  onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                  decoration: const InputDecoration(
+                    hintText: 'Search messages...',
+                    prefixIcon: Icon(Icons.search_rounded, size: 18),
+                    isDense: true,
+                  ),
+                ),
+              ),
+            if (!_searching)
+              Builder(
+                builder: (_) {
+                  final pinnedMsg =
+                      _messages.where((m) => m.pinned).toList().lastOrNull;
+                  if (pinnedMsg == null) return const SizedBox.shrink();
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: VynkColors.surfaceLight,
+                      border: Border(
+                        bottom: BorderSide(color: VynkColors.borderSubtle),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.push_pin_rounded,
+                          size: 15,
+                          color: VynkColors.primaryLight,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            pinnedMsg.text.isNotEmpty
+                                ? pinnedMsg.text
+                                : 'Pinned photo',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             Expanded(
               child: AnimatedSwitcher(
                 duration: VynkMotion.resolve(context, VynkMotion.normal),
@@ -808,19 +1582,30 @@ class _ChatScreenState extends State<ChatScreen> {
                         ? _buildErrorState()
                         : _messages.isEmpty
                             ? _buildEmptyState()
-                            : ListView.builder(
-                                key: const ValueKey('chat_messages'),
-                                controller: _scrollController,
-                                keyboardDismissBehavior:
-                                    ScrollViewKeyboardDismissBehavior.onDrag,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 14),
-                                itemCount: _messages.length,
-                                itemBuilder: (context, index) {
-                                  final msg = _messages[index];
-                                  return _buildBubble(msg, reduce);
-                                },
-                              ),
+                            : () {
+                                final visibleMsgs = _searchQuery.isEmpty
+                                    ? _messages
+                                    : _messages
+                                        .where(
+                                          (m) => m.text
+                                              .toLowerCase()
+                                              .contains(_searchQuery.toLowerCase()),
+                                        )
+                                        .toList();
+                                return ListView.builder(
+                                  key: const ValueKey('chat_messages'),
+                                  controller: _scrollController,
+                                  keyboardDismissBehavior:
+                                      ScrollViewKeyboardDismissBehavior.onDrag,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 14),
+                                  itemCount: visibleMsgs.length,
+                                  itemBuilder: (context, index) {
+                                    final msg = visibleMsgs[index];
+                                    return _buildBubble(msg, reduce);
+                                  },
+                                );
+                              }(),
               ),
             ),
             // Contextual Icebreaker Quick Chips
@@ -915,6 +1700,14 @@ class _ChatScreenState extends State<ChatScreen> {
                             Icons.add_photo_alternate_rounded,
                             color: VynkColors.textSecondary,
                           ),
+                  ),
+                  IconButton(
+                    tooltip: 'Sparks & mini-games',
+                    onPressed: _showSparkMenu,
+                    icon: const Icon(
+                      Icons.auto_awesome_rounded,
+                      color: VynkColors.primaryLight,
+                    ),
                   ),
                   Expanded(
                     child: TextField(
@@ -1095,7 +1888,102 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               ],
-              if (imageUrl != null) ...[
+              if (imageUrl != null && msg.viewOnce) ...[
+                if (msg.viewedOnce)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.24),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.visibility_off_rounded,
+                          color: Colors.white70,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'View-once photo expired',
+                          style: GoogleFonts.outfit(
+                            color: Colors.white70,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (msg.isMe)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.lock_outline_rounded,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'View-once photo sent',
+                          style: GoogleFonts.outfit(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  GestureDetector(
+                    onTap: () => _openViewOncePhoto(msg, imageUrl),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: VynkColors.heroGradient,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.photo_camera_back_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Tap to view photo once',
+                            style: GoogleFonts.outfit(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (msg.text.isNotEmpty) const SizedBox(height: 8),
+              ] else if (imageUrl != null) ...[
                 GestureDetector(
                   onTap: () => _openFullImage(imageUrl),
                   child: ClipRRect(
@@ -1119,7 +2007,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 if (msg.text.isNotEmpty) const SizedBox(height: 8),
               ],
-              if (msg.text.isNotEmpty)
+              if (msg.meta != null) ...[
+                _buildInteractiveMeta(msg),
+                const SizedBox(height: 6),
+              ] else if (msg.text.isNotEmpty)
                 Text(
                   msg.text,
                   style: GoogleFonts.outfit(
@@ -1132,6 +2023,14 @@ class _ChatScreenState extends State<ChatScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (msg.pinned) ...[
+                    const Icon(
+                      Icons.push_pin_rounded,
+                      color: Colors.white70,
+                      size: 11,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   if (msg.failed) ...[
                     const Icon(
                       Icons.error_outline_rounded,
@@ -1142,7 +2041,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   ],
                   Flexible(
                     child: Text(
-                      msg.time,
+                      msg.edited ? '${msg.time} · edited' : msg.time,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.outfit(
@@ -1386,6 +2285,203 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
   }
+
+  Widget _buildInteractiveMeta(_UiMessage msg) {
+    final meta = msg.meta!;
+    final kind = meta['type'] as String? ?? '';
+    final votesRaw = (meta['votes'] as Map?) ?? const {};
+    final myVote = _myUserId != null ? votesRaw[_myUserId] as String? : null;
+
+    if (kind == 'this_or_that') {
+      final prompt = (meta['prompt'] as String?) ?? 'This or That';
+      final optA = (meta['option_a'] as String?) ?? 'Option A';
+      final optB = (meta['option_b'] as String?) ?? 'Option B';
+      final aCount = votesRaw.values.where((v) => v == optA).length;
+      final bCount = votesRaw.values.where((v) => v == optB).length;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'THIS OR THAT · $prompt',
+            style: GoogleFonts.outfit(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final opt in [(optA, aCount), (optB, bCount)]) ...[
+            GestureDetector(
+              onTap: msg.pending ? null : () => _voteGame(msg, opt.$1),
+              child: Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: myVote == opt.$1
+                      ? Colors.white.withValues(alpha: 0.28)
+                      : Colors.black.withValues(alpha: 0.24),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: myVote == opt.$1
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.16),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        opt.$1,
+                        style: GoogleFonts.outfit(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (opt.$2 > 0)
+                      Text(
+                        '${opt.$2} ✓',
+                        style: GoogleFonts.outfit(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
+    if (kind == 'date_invite') {
+      final title = (meta['title'] as String?) ?? 'Date Invite';
+      final timeHint = (meta['time_hint'] as String?) ?? '';
+      final status = (meta['status'] as String?) ?? 'pending';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'DATE VIBE INVITE',
+            style: GoogleFonts.outfit(
+              color: Colors.white70,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            title,
+            style: GoogleFonts.outfit(
+              color: Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          if (timeHint.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              timeHint,
+              style: GoogleFonts.outfit(
+                color: Colors.white70,
+                fontSize: 12,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          if (status == 'accepted')
+            Text(
+              '✓ Accepted — Date locked in!',
+              style: GoogleFonts.outfit(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            )
+          else if (status == 'reschedule')
+            Text(
+              '↺ Let us pick another time',
+              style: GoogleFonts.outfit(
+                color: Colors.white70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else if (!msg.isMe && !msg.pending)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GestureDetector(
+                  onTap: () => _voteGame(msg, 'accepted'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      "I'm in",
+                      style: GoogleFonts.outfit(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () => _voteGame(msg, 'reschedule'),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Another day',
+                      style: GoogleFonts.outfit(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            Text(
+              'Waiting for response...',
+              style: GoogleFonts.outfit(
+                color: Colors.white70,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+        ],
+      );
+    }
+
+    return Text(
+      msg.text,
+      style: GoogleFonts.outfit(color: Colors.white, fontSize: 14),
+    );
+  }
 }
 
 class _UiMessage {
@@ -1400,6 +2496,11 @@ class _UiMessage {
   final String? imageId;
   final Map<String, dynamic>? replyTo;
   final List<Map<String, String>> reactions;
+  final bool edited;
+  final bool pinned;
+  final bool viewOnce;
+  final bool viewedOnce;
+  final Map<String, dynamic>? meta;
 
   const _UiMessage({
     required this.id,
@@ -1413,6 +2514,11 @@ class _UiMessage {
     this.imageId,
     this.replyTo,
     this.reactions = const [],
+    this.edited = false,
+    this.pinned = false,
+    this.viewOnce = false,
+    this.viewedOnce = false,
+    this.meta,
   });
 
   _UiMessage copyWith({
@@ -1427,6 +2533,11 @@ class _UiMessage {
     String? imageId,
     Map<String, dynamic>? replyTo,
     List<Map<String, String>>? reactions,
+    bool? edited,
+    bool? pinned,
+    bool? viewOnce,
+    bool? viewedOnce,
+    Map<String, dynamic>? meta,
   }) {
     return _UiMessage(
       id: id ?? this.id,
@@ -1440,6 +2551,11 @@ class _UiMessage {
       imageId: imageId ?? this.imageId,
       replyTo: replyTo ?? this.replyTo,
       reactions: reactions ?? this.reactions,
+      edited: edited ?? this.edited,
+      pinned: pinned ?? this.pinned,
+      viewOnce: viewOnce ?? this.viewOnce,
+      viewedOnce: viewedOnce ?? this.viewedOnce,
+      meta: meta ?? this.meta,
     );
   }
 }

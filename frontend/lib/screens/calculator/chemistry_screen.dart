@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../models/api_models.dart';
 import '../../motion.dart';
+import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../widgets/vynk_components.dart';
 
@@ -14,9 +16,47 @@ class ChemistryScreen extends StatefulWidget {
 }
 
 class _ChemistryScreenState extends State<ChemistryScreen> {
+  final _api = ApiService();
+  final _usernameCtrl = TextEditingController();
   String _mbti1 = 'ENFP';
   String _mbti2 = 'INTJ';
   int _swapCount = 0;
+  bool _lookupLoading = false;
+  String? _lookupError;
+  MatchItem? _comparedUser;
+
+  @override
+  void dispose() {
+    _usernameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _lookupByUsername() async {
+    final q = _usernameCtrl.text.trim().replaceFirst(RegExp(r'^@+'), '');
+    if (q.isEmpty) return;
+    HapticFeedback.lightImpact();
+    setState(() {
+      _lookupLoading = true;
+      _lookupError = null;
+    });
+    try {
+      final match = await _api.getUserByUsername(q);
+      if (!mounted) return;
+      setState(() {
+        _lookupLoading = false;
+        _comparedUser = match;
+        if (_types.contains(match.mbti)) {
+          _mbti2 = match.mbti;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _lookupLoading = false;
+        _lookupError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
 
   final List<String> _types = const [
     'INTJ', 'INTP', 'ENTJ', 'ENTP',
@@ -134,6 +174,100 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
+            VynkGlassCard(
+              padding: const EdgeInsets.all(14),
+              borderRadius: 18,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Compare with @username',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _usernameCtrl,
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.textPrimary,
+                            fontSize: 14,
+                          ),
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: (_) => _lookupByUsername(),
+                          decoration: const InputDecoration(
+                            hintText: 'Enter @username to compare',
+                            prefixIcon: Icon(Icons.alternate_email_rounded, size: 18),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 88,
+                        child: VynkButton(
+                          label: 'Check',
+                          height: 46,
+                          loading: _lookupLoading,
+                          onPressed: _lookupByUsername,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_lookupError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _lookupError!,
+                      style: GoogleFonts.outfit(
+                        color: VynkColors.nope,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                  if (_comparedUser != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: VynkColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: VynkColors.borderSubtle),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${_comparedUser!.name} (@${_comparedUser!.username ?? _usernameCtrl.text.trim()}) · ${_comparedUser!.mbti}',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _comparedUser!.sharedInterests.isNotEmpty
+                                ? 'Live match: ${_comparedUser!.compatibilityScore.toStringAsFixed(0)}% · Shared: ${_comparedUser!.sharedInterests.join(', ')}'
+                                : 'Live compatibility: ${_comparedUser!.compatibilityScore.toStringAsFixed(0)}%',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
             VynkGlassCard(
               padding: const EdgeInsets.all(18),
               borderRadius: 22,

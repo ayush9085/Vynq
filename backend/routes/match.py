@@ -4,20 +4,29 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import MatchResult
-    from .user import get_current_user_id
-    from ..services.matching import compute_match
+    from .user import build_match_result, get_current_user_id
 else:
     from database.connection import get_db
     from database.models import MatchResult
-    from routes.user import get_current_user_id
-    from services.matching import compute_match
+    from routes.user import build_match_result, get_current_user_id
 
 router = APIRouter(prefix="/api/matches", tags=["matches"])
+
+MBTI_GROUP_LETTERS = {
+    "Analysts": {"INTJ", "INTP", "ENTJ", "ENTP"},
+    "Diplomats": {"INFJ", "INFP", "ENFJ", "ENFP"},
+    "Sentinels": {"ISTJ", "ISFJ", "ESTJ", "ESFJ"},
+    "Explorers": {"ISTP", "ISFP", "ESTP", "ESFP"},
+}
 
 
 @router.get("/find", response_model=list[MatchResult])
 async def find_matches(
     limit: int = Query(default=20, ge=1, le=50),
+    interest: str | None = Query(default=None),
+    mbti_group: str | None = Query(default=None),
+    mood: str | None = Query(default=None),
+    active_only: bool = Query(default=False),
     user_id: str = Depends(get_current_user_id),
 ):
     db = get_db()
@@ -37,51 +46,125 @@ async def find_matches(
     max_age = int(current_user.get("max_age", 99) or 99)
     only_real_photos = bool(current_user.get("only_real_photos", False))
 
-    query: dict = {"_id": {"$nin": excluded_ids}, "mbti": {"$ne": None}}
+    query: dict = {
+        "_id": {"$nin": excluded_ids},
+        "mbti": {"$ne": None},
+        "is_paused": {"$ne": True},
+    }
     if pref_gender and pref_gender.lower() not in ("everyone", "all", "any"):
         query["gender"] = pref_gender
     if only_real_photos:
         query["photo_version"] = {"$ne": None}
+    if mbti_group and mbti_group in MBTI_GROUP_LETTERS:
+        query["mbti"] = {"$in": list(MBTI_GROUP_LETTERS[mbti_group])}
 
-    # Fetch recent & existing profiles (most recent first) before sorting by compatibility
-    # so newly signed-up real accounts are never hidden behind older seeded users.
     cursor = db.users.find(query).sort("_id", -1).limit(250)
     users = await cursor.to_list(length=250)
+
+    # Batch message counts with current user for Blind Vibe Mode unlock threshold
+    msg_counts: dict[str, int] = {}
+    msg_cursor = db.messages.find(
+        {"$or": [{"sender_id": user_id}, {"receiver_id": user_id}]},
+        {"sender_id": 1, "receiver_id": 1},
+    ).limit(1000)
+    async for m in msg_cursor:
+        other_id = m["receiver_id"] if m["sender_id"] == user_id else m["sender_id"]
+        msg_counts[other_id] = msg_counts.get(other_id, 0) + 1
+
+    interest_lower = (interest or "").strip().lower()
+    mood_lower = (mood or "").strip().lower()
 
     matches: list[tuple[bool, float, MatchResult]] = []
     for user in users:
         age = user.get("age")
         if age is not None and (age < min_age or age > max_age):
             continue
+        if interest_lower:
+            user_interests = [i.lower() for i in user.get("interests", [])]
+            if not any(interest_lower in i for i in user_interests):
+                continue
+        if mood_lower:
+            if mood_lower not in (user.get("mood_tag") or "").lower():
+                continue
 
-        result = compute_match(current_user, user)
-        user_photos = list(user.get("photos") or [])
-        if not user_photos and user.get("photo_version"):
-            user_photos = [user["photo_version"]]
-        has_real_profile = bool(user_photos or user.get("username"))
-        matches.append(
-            (
-                has_real_profile,
-                result["compatibility_score"],
-                MatchResult(
-                    match_user_id=str(user["_id"]),
-                    name=f"{user.get('first_name', '')} {user.get('last_name', '')}".strip(),
-                    username=user.get("username"),
-                    age=age,
-                    mbti=user.get("mbti", "----"),
-                    compatibility_score=result["compatibility_score"],
-                    shared_interests=result["shared_interests"],
-                    explanation=result["explanation"],
-                    reasons=result["reasons"],
-                    bio=user.get("bio"),
-                    photo_version=user.get("photo_version") or (user_photos[0] if user_photos else None),
-                    photos=user_photos,
-                ),
-            )
+        uid = str(user["_id"])
+        built = build_match_result(
+            current_user,
+            user,
+            message_count=msg_counts.get(uid, 0),
         )
+        if active_only and not built.is_online:
+            continue
+
+        has_real_profile = bool(built.photos or built.username)
+        matches.append((has_real_profile, built.compatibility_score, built))
 
     matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return [item[2] for item in matches[:limit]]
+
+
+@router.get("/mutual", response_model=list[MatchResult])
+async def list_mutual_matches(user_id: str = Depends(get_current_user_id)):
+    """Return mutual matches (sorted newest first)."""
+    db = get_db()
+    current_user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not current_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    blocked_ids = set(current_user.get("blocked_users", []))
+    match_docs = await db.matches.find({"users": user_id}).sort("_id", -1).to_list(length=100)
+
+    other_ids: list[str] = []
+    for doc in match_docs:
+        pair = doc.get("users") or []
+        other = next((u for u in pair if u != user_id), None)
+        if other and other not in blocked_ids and other not in other_ids:
+            other_ids.append(other)
+
+    if not other_ids:
+        return []
+
+    oids = [ObjectId(oid) for oid in other_ids if ObjectId.is_valid(oid)]
+    users = await db.users.find({"_id": {"$in": oids}}).to_list(length=len(oids))
+    users_by_id = {str(u["_id"]): u for u in users}
+
+    results: list[MatchResult] = []
+    for oid in other_ids:
+        u = users_by_id.get(oid)
+        if not u:
+            continue
+        cnt = await db.messages.count_documents(
+            {
+                "$or": [
+                    {"sender_id": user_id, "receiver_id": oid},
+                    {"sender_id": oid, "receiver_id": user_id},
+                ]
+            }
+        )
+        results.append(build_match_result(current_user, u, message_count=cnt))
+    return results
+
+
+@router.delete("/{other_user_id}")
+async def unmatch_user(
+    other_user_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    pair = sorted([user_id, other_user_id])
+    await db.matches.delete_many({"users": pair})
+    await db.swipe_actions.delete_many(
+        {"user_id": user_id, "target_user_id": other_user_id}
+    )
+    await db.messages.delete_many(
+        {
+            "$or": [
+                {"sender_id": user_id, "receiver_id": other_user_id},
+                {"sender_id": other_user_id, "receiver_id": user_id},
+            ]
+        }
+    )
+    return {"status": "unmatched"}
 
 
 @router.get("/{match_user_id}", response_model=MatchResult)
@@ -95,28 +178,12 @@ async def match_detail(match_user_id: str, user_id: str = Depends(get_current_us
     if not current_user or not other_user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    me_for_match = dict(current_user)
-    if not me_for_match.get("mbti"):
-        me_for_match["mbti"] = "ENFP"
-    other_for_match = dict(other_user)
-    if not other_for_match.get("mbti"):
-        other_for_match["mbti"] = "ENFP"
-
-    result = compute_match(me_for_match, other_for_match)
-    other_photos = list(other_user.get("photos") or [])
-    if not other_photos and other_user.get("photo_version"):
-        other_photos = [other_user["photo_version"]]
-    return MatchResult(
-        match_user_id=str(other_user["_id"]),
-        name=f"{other_user.get('first_name', '')} {other_user.get('last_name', '')}".strip(),
-        username=other_user.get("username"),
-        age=other_user.get("age"),
-        mbti=other_user.get("mbti") or "----",
-        compatibility_score=result["compatibility_score"],
-        shared_interests=result["shared_interests"],
-        explanation=result["explanation"],
-        reasons=result["reasons"],
-        bio=other_user.get("bio"),
-        photo_version=other_user.get("photo_version") or (other_photos[0] if other_photos else None),
-        photos=other_photos,
+    msg_count = await db.messages.count_documents(
+        {
+            "$or": [
+                {"sender_id": user_id, "receiver_id": match_user_id},
+                {"sender_id": match_user_id, "receiver_id": user_id},
+            ]
+        }
     )
+    return build_match_result(current_user, other_user, message_count=msg_count)

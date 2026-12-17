@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../../motion.dart';
 import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
+import '../../utils/vynk_time.dart';
 import '../../widgets/vynk_components.dart';
 
 class MatchDetailScreen extends StatefulWidget {
@@ -35,6 +37,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _saved = widget.match.isSaved;
     _loadIcebreakers();
   }
 
@@ -231,9 +234,18 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     });
   }
 
-  void _toggleSaved() {
+  Future<void> _toggleSaved() async {
     HapticFeedback.selectionClick();
-    setState(() => _saved = !_saved);
+    final next = !_saved;
+    setState(() => _saved = next);
+    try {
+      if (next) {
+        await _api.saveProfile(match.matchUserId);
+      } else {
+        await _api.unsaveProfile(match.matchUserId);
+      }
+    } catch (_) {}
+    if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -307,20 +319,25 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   PageView.builder(
                     itemCount: photos.length,
                     onPageChanged: (i) => setState(() => _photoIndex = i),
-                    itemBuilder: (_, i) => CachedNetworkImage(
-                      imageUrl: photos[i],
-                      fit: BoxFit.cover,
-                      placeholder: (ctx, url) => Container(
-                        color: VynkColors.surfaceLight,
-                      ),
-                      errorWidget: (ctx, url, err) => Container(
-                        decoration: const BoxDecoration(
-                          gradient: VynkColors.cardGradient,
+                    itemBuilder: (_, i) => ImageFiltered(
+                      imageFilter: match.shouldBlurPhoto
+                          ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
+                          : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                      child: CachedNetworkImage(
+                        imageUrl: photos[i],
+                        fit: BoxFit.cover,
+                        placeholder: (ctx, url) => Container(
+                          color: VynkColors.surfaceLight,
                         ),
-                        child: const Icon(
-                          Icons.person_rounded,
-                          color: VynkColors.primary,
-                          size: 64,
+                        errorWidget: (ctx, url, err) => Container(
+                          decoration: const BoxDecoration(
+                            gradient: VynkColors.cardGradient,
+                          ),
+                          child: const Icon(
+                            Icons.person_rounded,
+                            color: VynkColors.primary,
+                            size: 64,
+                          ),
                         ),
                       ),
                     ),
@@ -539,6 +556,104 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     ),
                   ],
                 ),
+                if (match.shouldBlurPhoto ||
+                    match.isVerified ||
+                    match.isOnline ||
+                    match.lastActiveAt != null ||
+                    (match.moodTag ?? '').isNotEmpty ||
+                    (match.locationTag ?? '').isNotEmpty ||
+                    (match.anthem ?? '').isNotEmpty ||
+                    match.prompts.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (match.isVerified)
+                        const _MetaPill(
+                          icon: Icons.verified_rounded,
+                          color: VynkColors.success,
+                          text: 'Verified',
+                        ),
+                      if (match.isOnline || match.lastActiveAt != null)
+                        _MetaPill(
+                          icon: Icons.circle,
+                          color: match.isOnline
+                              ? VynkColors.success
+                              : VynkColors.textMuted,
+                          text: VynkTime.formatPresence(
+                            isOnline: match.isOnline,
+                            lastActiveAt: match.lastActiveAt,
+                          ),
+                        ),
+                      if ((match.moodTag ?? '').isNotEmpty)
+                        _MetaPill(
+                          icon: Icons.bolt_rounded,
+                          color: VynkColors.primaryLight,
+                          text: match.moodTag!,
+                        ),
+                      if ((match.locationTag ?? '').isNotEmpty)
+                        _MetaPill(
+                          icon: Icons.location_on_outlined,
+                          color: VynkColors.accentLight,
+                          text: match.locationTag!,
+                        ),
+                      if ((match.anthem ?? '').isNotEmpty)
+                        _MetaPill(
+                          icon: Icons.music_note_rounded,
+                          color: VynkColors.gold,
+                          text: match.anthem!,
+                        ),
+                      if (match.shouldBlurPhoto)
+                        _MetaPill(
+                          icon: Icons.visibility_off_outlined,
+                          color: VynkColors.textSecondary,
+                          text:
+                              'Blind Vibe (${3 - match.messageCount} msgs to unblur)',
+                        ),
+                    ],
+                  ),
+                ],
+                if (match.prompts.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  ...match.prompts.map(
+                    (p) => Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: VynkColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            p['question'] ?? '',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.primaryLight,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            p['answer'] ?? '',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 28),
 
                 // Why you click
@@ -1212,6 +1327,49 @@ class _DetailActionBtn extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _MetaPill extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  const _MetaPill({
+    required this.icon,
+    required this.color,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: VynkColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color, size: 13),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.outfit(
+                color: VynkColors.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

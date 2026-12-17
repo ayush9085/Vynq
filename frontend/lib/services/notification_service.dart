@@ -106,6 +106,13 @@ class NotificationService with WidgetsBindingObserver {
     }
   }
 
+  bool _inQuietHours(SharedPreferences prefs) {
+    final enabled = prefs.getBool('vynk_pref_quiet_hours') ?? false;
+    if (!enabled) return false;
+    final hour = DateTime.now().hour;
+    return hour >= 23 || hour < 8;
+  }
+
   Future<void> _handleRealtimeEvent(Map<String, dynamic> raw) async {
     if (raw['type'] != 'notification') return;
     final data = raw['data'];
@@ -118,7 +125,7 @@ class NotificationService with WidgetsBindingObserver {
       if (_seenIds.add(event.id)) {
         final prefs = await SharedPreferences.getInstance();
         final alertsEnabled = prefs.getBool('vynk_pref_alerts') ?? true;
-        if (alertsEnabled) {
+        if (alertsEnabled && !_inQuietHours(prefs)) {
           await _showLocalNotification(event);
         }
         await _saveSeenIds();
@@ -151,7 +158,7 @@ class NotificationService with WidgetsBindingObserver {
       unreadTotal.value = feed.unreadCount;
       events.value = feed.events;
 
-      if (!alertsEnabled) {
+      if (!alertsEnabled || _inQuietHours(prefs)) {
         for (final e in feed.events) {
           _seenIds.add(e.id);
         }

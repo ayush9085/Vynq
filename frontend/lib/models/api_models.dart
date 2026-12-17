@@ -57,6 +57,16 @@ class MatchItem {
   final String? bio;
   final String? photoVersion;
   final List<String> photos;
+  final String? moodTag;
+  final String? anthem;
+  final String? locationTag;
+  final List<Map<String, String>> prompts;
+  final bool blindMode;
+  final int messageCount;
+  final bool isOnline;
+  final String? lastActiveAt;
+  final bool isSaved;
+  final bool isVerified;
 
   MatchItem({
     required this.matchUserId,
@@ -71,11 +81,24 @@ class MatchItem {
     this.bio,
     this.photoVersion,
     this.photos = const [],
+    this.moodTag,
+    this.anthem,
+    this.locationTag,
+    this.prompts = const [],
+    this.blindMode = false,
+    this.messageCount = 0,
+    this.isOnline = false,
+    this.lastActiveAt,
+    this.isSaved = false,
+    this.isVerified = false,
   });
+
+  bool get shouldBlurPhoto => blindMode && messageCount < 3;
 
   factory MatchItem.fromJson(Map<String, dynamic> json) {
     final pv = json['photo_version'] as String?;
     final rawPhotos = List<String>.from((json['photos'] as List?) ?? const []);
+    final rawPrompts = (json['prompts'] as List?) ?? const [];
     return MatchItem(
       matchUserId: json['match_user_id'] as String,
       name: json['name'] as String,
@@ -89,6 +112,19 @@ class MatchItem {
       bio: json['bio'] as String?,
       photoVersion: pv,
       photos: rawPhotos.isNotEmpty ? rawPhotos : (pv != null ? [pv] : const []),
+      moodTag: json['mood_tag'] as String?,
+      anthem: json['anthem'] as String?,
+      locationTag: json['location_tag'] as String?,
+      prompts: rawPrompts
+          .whereType<Map>()
+          .map((e) => e.map((k, v) => MapEntry(k.toString(), v.toString())))
+          .toList(),
+      blindMode: (json['blind_mode'] as bool?) ?? false,
+      messageCount: (json['message_count'] as int?) ?? 0,
+      isOnline: (json['is_online'] as bool?) ?? false,
+      lastActiveAt: json['last_active_at'] as String?,
+      isSaved: (json['is_saved'] as bool?) ?? false,
+      isVerified: (json['is_verified'] as bool?) ?? false,
     );
   }
 }
@@ -110,6 +146,14 @@ class UserProfile {
   final int minAge;
   final int maxAge;
   final bool onlyRealPhotos;
+  final String? moodTag;
+  final String? anthem;
+  final String? locationTag;
+  final List<Map<String, String>> prompts;
+  final bool blindMode;
+  final bool isPaused;
+  final bool isVerified;
+  final String? lastActiveAt;
 
   UserProfile({
     required this.id,
@@ -128,11 +172,20 @@ class UserProfile {
     this.minAge = 18,
     this.maxAge = 99,
     this.onlyRealPhotos = false,
+    this.moodTag,
+    this.anthem,
+    this.locationTag,
+    this.prompts = const [],
+    this.blindMode = false,
+    this.isPaused = false,
+    this.isVerified = false,
+    this.lastActiveAt,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final pv = json['photo_version'] as String?;
     final rawPhotos = List<String>.from((json['photos'] as List?) ?? const []);
+    final rawPrompts = (json['prompts'] as List?) ?? const [];
     return UserProfile(
       id: json['id'] as String,
       firstName: json['first_name'] as String,
@@ -150,6 +203,17 @@ class UserProfile {
       minAge: (json['min_age'] as int?) ?? 18,
       maxAge: (json['max_age'] as int?) ?? 99,
       onlyRealPhotos: (json['only_real_photos'] as bool?) ?? false,
+      moodTag: json['mood_tag'] as String?,
+      anthem: json['anthem'] as String?,
+      locationTag: json['location_tag'] as String?,
+      prompts: rawPrompts
+          .whereType<Map>()
+          .map((e) => e.map((k, v) => MapEntry(k.toString(), v.toString())))
+          .toList(),
+      blindMode: (json['blind_mode'] as bool?) ?? false,
+      isPaused: (json['is_paused'] as bool?) ?? false,
+      isVerified: (json['is_verified'] as bool?) ?? false,
+      lastActiveAt: json['last_active_at'] as String?,
     );
   }
 }
@@ -167,6 +231,11 @@ class ChatMessage {
   final String? imageId;
   final Map<String, dynamic>? replyTo;
   final List<Map<String, String>> reactions;
+  final bool edited;
+  final bool pinned;
+  final bool viewOnce;
+  final bool viewedOnce;
+  final Map<String, dynamic>? meta;
 
   ChatMessage({
     required this.id,
@@ -179,6 +248,11 @@ class ChatMessage {
     this.imageId,
     this.replyTo,
     this.reactions = const [],
+    this.edited = false,
+    this.pinned = false,
+    this.viewOnce = false,
+    this.viewedOnce = false,
+    this.meta,
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -197,6 +271,11 @@ class ChatMessage {
           .whereType<Map>()
           .map((e) => e.map((k, v) => MapEntry(k.toString(), v.toString())))
           .toList(),
+      edited: (json['edited'] as bool?) ?? false,
+      pinned: (json['pinned'] as bool?) ?? false,
+      viewOnce: (json['view_once'] as bool?) ?? false,
+      viewedOnce: (json['viewed_once'] as bool?) ?? false,
+      meta: json['meta'] as Map<String, dynamic>?,
     );
   }
 }
@@ -211,6 +290,8 @@ class Conversation {
   final String timestamp;
   final bool isSender;
   final int unreadCount;
+  final bool isOnline;
+  final String? lastActiveAt;
 
   Conversation({
     required this.userId,
@@ -222,6 +303,8 @@ class Conversation {
     required this.timestamp,
     required this.isSender,
     this.unreadCount = 0,
+    this.isOnline = false,
+    this.lastActiveAt,
   });
 
   factory Conversation.fromJson(Map<String, dynamic> json) {
@@ -235,6 +318,8 @@ class Conversation {
       timestamp: json['timestamp'] as String,
       isSender: (json['is_sender'] as bool?) ?? false,
       unreadCount: (json['unread_count'] as int?) ?? 0,
+      isOnline: (json['is_online'] as bool?) ?? false,
+      lastActiveAt: json['last_active_at'] as String?,
     );
   }
 }

@@ -31,6 +31,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _showMbtiOnCard = true;
   bool _discoveryVisible = true;
   bool _matchAlerts = true;
+  bool _quietHours = false;
+  bool _verifying = false;
 
   // Local optimistic edits applied on top of fetched profile.
   UserProfile? _editedProfile;
@@ -42,6 +44,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _prefGenderOverride;
   RangeValues? _prefAgeRangeOverride;
   bool? _prefOnlyRealPhotosOverride;
+  bool? _blindModeOverride;
+  bool? _isPausedOverride;
+  bool? _verifiedOverride;
+  List<Map<String, String>>? _promptsOverride;
 
   @override
   void initState() {
@@ -59,6 +65,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _showMbtiOnCard = prefs.getBool('vynk_pref_show_mbti') ?? true;
         _discoveryVisible = prefs.getBool('vynk_pref_discovery') ?? true;
         _matchAlerts = prefs.getBool('vynk_pref_alerts') ?? true;
+        _quietHours = prefs.getBool('vynk_pref_quiet_hours') ?? false;
         _avatarSeedOverride = prefs.getString('vynk_avatar_seed');
       });
     } catch (_) {}
@@ -254,7 +261,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
               maxAge: _prefAgeRangeOverride?.end.round() ?? fetched.maxAge,
               onlyRealPhotos:
                   _prefOnlyRealPhotosOverride ?? fetched.onlyRealPhotos,
+              moodTag: _editedProfile?.moodTag ?? fetched.moodTag,
+              anthem: _editedProfile?.anthem ?? fetched.anthem,
+              locationTag: _editedProfile?.locationTag ?? fetched.locationTag,
+              prompts: _promptsOverride ??
+                  (_editedProfile != null
+                      ? _editedProfile!.prompts
+                      : fetched.prompts),
+              blindMode: _blindModeOverride ?? fetched.blindMode,
+              isPaused: _isPausedOverride ?? fetched.isPaused,
+              isVerified: _verifiedOverride ?? fetched.isVerified,
+              lastActiveAt: fetched.lastActiveAt,
             );
+            final isVerified = user.isVerified || _verified;
             final completion = _completion(user);
             final avatarSeed =
                 _avatarSeedOverride ?? '${user.firstName} ${user.lastName}';
@@ -377,20 +396,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 8),
+                      if ((user.locationTag ?? '').trim().isNotEmpty ||
+                          (user.moodTag ?? '').trim().isNotEmpty ||
+                          (user.anthem ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if ((user.locationTag ?? '').trim().isNotEmpty)
+                              _HeaderMiniTag(
+                                icon: Icons.location_on_outlined,
+                                label: user.locationTag!.trim(),
+                              ),
+                            if ((user.moodTag ?? '').trim().isNotEmpty)
+                              _HeaderMiniTag(
+                                icon: Icons.auto_awesome_rounded,
+                                label: user.moodTag!.trim(),
+                              ),
+                            if ((user.anthem ?? '').trim().isNotEmpty)
+                              _HeaderMiniTag(
+                                icon: Icons.music_note_rounded,
+                                label: user.anthem!.trim(),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 10),
                       Semantics(
                         button: true,
-                        toggled: _verified,
-                        label: _verified
+                        toggled: isVerified,
+                        label: isVerified
                             ? 'Verified member'
                             : 'Tap to verify profile',
                         child: VynkScaleTap(
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            final next = !_verified;
-                            setState(() => _verified = next);
-                            _setBoolPref('vynk_verified', next);
-                          },
+                          onTap: _verifying
+                              ? null
+                              : () async {
+                                  if (isVerified) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Your profile is already verified.'),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  HapticFeedback.lightImpact();
+                                  setState(() => _verifying = true);
+                                  try {
+                                    final updated = await _api.verifyProfile();
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _verified = updated.isVerified;
+                                      _verifiedOverride = updated.isVerified;
+                                      _verifying = false;
+                                    });
+                                    await _setBoolPref(
+                                      'vynk_verified',
+                                      updated.isVerified,
+                                    );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Profile verified! Checkmark added.'),
+                                      ),
+                                    );
+                                  } catch (e) {
+                                    if (!mounted) return;
+                                    setState(() => _verifying = false);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          e.toString().replaceFirst('Exception: ', ''),
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
                           child: AnimatedContainer(
                             duration: VynkMotion.resolve(context, VynkMotion.normal),
                             curve: VynkMotion.easeOut,
@@ -399,12 +482,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: _verified
+                              color: isVerified
                                   ? VynkColors.success.withValues(alpha: 0.16)
                                   : VynkColors.surfaceLight,
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(
-                                color: _verified
+                                color: isVerified
                                     ? VynkColors.success.withValues(alpha: 0.45)
                                     : VynkColors.borderSubtle,
                               ),
@@ -412,20 +495,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                VynkMorphIcon(
-                                  icon: _verified
-                                      ? Icons.verified_rounded
-                                      : Icons.verified_outlined,
-                                  color: _verified
-                                      ? VynkColors.success
-                                      : VynkColors.textMuted,
-                                  size: 16,
-                                ),
+                                if (_verifying)
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: VynkColors.primaryLight,
+                                    ),
+                                  )
+                                else
+                                  VynkMorphIcon(
+                                    icon: isVerified
+                                        ? Icons.verified_rounded
+                                        : Icons.verified_outlined,
+                                    color: isVerified
+                                        ? VynkColors.success
+                                        : VynkColors.textMuted,
+                                    size: 16,
+                                  ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  _verified ? 'Verified Member' : 'Verify Profile',
+                                  isVerified ? 'Verified Member' : 'Verify Profile',
                                   style: GoogleFonts.outfit(
-                                    color: _verified
+                                    color: isVerified
                                         ? VynkColors.success
                                         : VynkColors.textMuted,
                                     fontWeight: FontWeight.w600,
@@ -651,6 +744,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           } catch (_) {}
                         },
                       ),
+                      const Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Blind Vibe Mode',
+                        subtitle: 'Blur photos until 3+ messages are exchanged',
+                        value: user.blindMode,
+                        onChanged: (v) async {
+                          setState(() => _blindModeOverride = v);
+                          try {
+                            await _api.updateProfile(blindMode: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      const Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Pause Discovery (Incognito)',
+                        subtitle: 'Hide your card from Discover temporarily',
+                        value: user.isPaused,
+                        onChanged: (v) async {
+                          setState(() => _isPausedOverride = v);
+                          try {
+                            await _api.updateProfile(isPaused: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      const Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Quiet Hours (11 PM – 8 AM)',
+                        subtitle: 'Mute incoming alert sounds overnight',
+                        value: _quietHours,
+                        onChanged: (v) {
+                          setState(() => _quietHours = v);
+                          _setBoolPref('vynk_pref_quiet_hours', v);
+                        },
+                      ),
                       const Divider(color: VynkColors.borderSubtle, height: 18),
                       Text(
                         'Interested In',
@@ -757,16 +884,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 20),
 
                 // Profile prompts
-                Text(
-                  'Profile Prompts',
-                  style: GoogleFonts.outfit(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: VynkColors.textPrimary,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Profile Prompts',
+                      style: GoogleFonts.outfit(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: VynkColors.textPrimary,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _openEditPromptsSheet(user),
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text('Edit'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                ..._promptEntries(user).map(
+                const SizedBox(height: 8),
+                ...(user.prompts.isNotEmpty
+                        ? user.prompts
+                            .map((p) => (p['question'] ?? '', p['answer'] ?? ''))
+                            .toList()
+                        : _promptEntries(user))
+                    .map(
                   (entry) => Container(
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(16),
@@ -862,6 +1004,93 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 20),
+                VynkGlassCard(
+                  padding: const EdgeInsets.all(16),
+                  borderRadius: 20,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Discovery & Security',
+                        style: GoogleFonts.outfit(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: VynkColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.replay_rounded,
+                          color: VynkColors.primaryLight,
+                        ),
+                        title: Text(
+                          'Second Look',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Review profiles you previously passed',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openSecondLookSheet,
+                      ),
+                      const Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.lock_reset_rounded,
+                          color: VynkColors.accentLight,
+                        ),
+                        title: Text(
+                          'Change Password',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Update your account credentials',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openChangePasswordSheet,
+                      ),
+                      const Divider(color: VynkColors.borderSubtle, height: 14),
+                      Text(
+                        'Danger Zone — Press and hold to permanently delete your account.',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          color: VynkColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      VynkHoldConfirmButton(
+                        label: 'Hold to Delete Account',
+                        holdingLabel: 'Keep holding to delete...',
+                        confirmedLabel: 'Deleting account...',
+                        onConfirmed: _handleDeleteAccount,
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 32),
               ],
             );
@@ -912,6 +1141,57 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _photoRemoved = res.photos.isEmpty && res.photoVersion == null;
         _photoVersionOverride = res.photoVersion;
       });
+    }
+  }
+
+  Future<void> _openEditPromptsSheet(UserProfile user) async {
+    final defaults = user.prompts.isNotEmpty
+        ? user.prompts
+        : _promptEntries(user)
+            .map((e) => {'question': e.$1, 'answer': e.$2})
+            .toList();
+    final updated = await showModalBottomSheet<List<Map<String, String>>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _EditPromptsSheet(initialPrompts: defaults),
+    );
+    if (updated != null && mounted) {
+      setState(() => _promptsOverride = updated);
+    }
+  }
+
+  Future<void> _openSecondLookSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _SecondLookSheet(),
+    );
+  }
+
+  Future<void> _openChangePasswordSheet() async {
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _ChangePasswordSheet(),
+    );
+    if (changed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password updated.')),
+      );
+    }
+  }
+
+  Future<void> _handleDeleteAccount() async {
+    try {
+      NotificationService.instance.stopPolling(clearCounts: true);
+      await _api.deleteAccount();
+      if (!mounted) return;
+      context.go('/auth/login');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
     }
   }
 
@@ -1136,7 +1416,10 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   late final TextEditingController _usernameController;
   late final TextEditingController _bioController;
   late final TextEditingController _ageController;
+  late final TextEditingController _locationController;
+  late final TextEditingController _anthemController;
   late String _gender;
+  String? _moodTag;
   late List<String> _interests;
 
   bool _saving = false;
@@ -1170,7 +1453,11 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
         TextEditingController(text: widget.user.username ?? '');
     _bioController = TextEditingController(text: widget.user.bio ?? '');
     _ageController = TextEditingController(text: '${widget.user.age ?? 22}');
+    _locationController =
+        TextEditingController(text: widget.user.locationTag ?? '');
+    _anthemController = TextEditingController(text: widget.user.anthem ?? '');
     _gender = widget.user.gender ?? 'Prefer not to say';
+    _moodTag = widget.user.moodTag;
     _interests = List<String>.from(
       widget.user.interests.isNotEmpty
           ? widget.user.interests
@@ -1186,6 +1473,8 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     _usernameController.dispose();
     _bioController.dispose();
     _ageController.dispose();
+    _locationController.dispose();
+    _anthemController.dispose();
     super.dispose();
   }
 
@@ -1279,6 +1568,9 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
         gender: _gender,
         bio: bio,
         interests: _interests,
+        locationTag: _locationController.text.trim(),
+        anthem: _anthemController.text.trim(),
+        moodTag: _moodTag ?? '',
       );
       if (!mounted) return;
       setState(() {
@@ -1419,6 +1711,58 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                 ),
               ),
               const SizedBox(height: 10),
+              TextField(
+                controller: _locationController,
+                maxLength: 48,
+                style: const TextStyle(color: VynkColors.textPrimary),
+                decoration: const InputDecoration(
+                  labelText: 'City / Campus',
+                  hintText: 'e.g. Indiranagar, Bengaluru',
+                  prefixIcon: Icon(Icons.location_on_outlined),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _anthemController,
+                maxLength: 64,
+                style: const TextStyle(color: VynkColors.textPrimary),
+                decoration: const InputDecoration(
+                  labelText: 'Favorite Anthem',
+                  hintText: 'Song & artist on repeat',
+                  prefixIcon: Icon(Icons.music_note_rounded),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Current Vibe',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: const [
+                  'Coffee Run',
+                  'Deep Talk',
+                  'Chill',
+                  'Spontaneous',
+                  'Late Night',
+                ].map((mood) {
+                  final active = _moodTag == mood;
+                  return ChoiceChip(
+                    label: Text(mood),
+                    selected: active,
+                    onSelected: (sel) {
+                      setState(() => _moodTag = sel ? mood : null);
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
               TextField(
                 controller: _ageController,
                 keyboardType: TextInputType.number,
@@ -1949,6 +2293,452 @@ class _StatCard extends StatelessWidget {
                 fontSize: 11,
                 color: VynkColors.textMuted,
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderMiniTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _HeaderMiniTag({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: VynkColors.surfaceLight,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: VynkColors.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: VynkColors.textMuted),
+          const SizedBox(width: 5),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 160),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.outfit(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: VynkColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditPromptsSheet extends StatefulWidget {
+  final List<Map<String, String>> initialPrompts;
+
+  const _EditPromptsSheet({required this.initialPrompts});
+
+  @override
+  State<_EditPromptsSheet> createState() => _EditPromptsSheetState();
+}
+
+class _EditPromptsSheetState extends State<_EditPromptsSheet> {
+  final _api = ApiService();
+  late final List<TextEditingController> _questionCtrls;
+  late final List<TextEditingController> _answerCtrls;
+  bool _saving = false;
+  String? _error;
+
+  static const _bank = [
+    'My ideal first date',
+    'I will instantly vibe with',
+    'Current life mood',
+    'A green flag I always notice',
+    'Two truths and a lie',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _questionCtrls = List.generate(3, (i) {
+      final q = i < widget.initialPrompts.length
+          ? (widget.initialPrompts[i]['question'] ?? _bank[i])
+          : _bank[i];
+      return TextEditingController(text: q);
+    });
+    _answerCtrls = List.generate(3, (i) {
+      final a = i < widget.initialPrompts.length
+          ? (widget.initialPrompts[i]['answer'] ?? '')
+          : '';
+      return TextEditingController(text: a);
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final c in _questionCtrls) {
+      c.dispose();
+    }
+    for (final c in _answerCtrls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final prompts = <Map<String, String>>[];
+    for (var i = 0; i < 3; i++) {
+      final q = _questionCtrls[i].text.trim();
+      final a = _answerCtrls[i].text.trim();
+      if (q.isNotEmpty && a.isNotEmpty) {
+        prompts.add({'question': q, 'answer': a});
+      }
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await _api.updateProfile(prompts: prompts);
+      if (!mounted) return;
+      Navigator.of(context).pop(prompts);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: VynkColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Edit Profile Prompts',
+                style: GoogleFonts.outfit(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: VynkColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Share up to 3 conversation starters on your profile.',
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  color: VynkColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 14),
+              for (var i = 0; i < 3; i++) ...[
+                TextField(
+                  controller: _questionCtrls[i],
+                  maxLength: 70,
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.primaryLight,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Prompt ${i + 1}',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _answerCtrls[i],
+                  maxLines: 2,
+                  maxLength: 180,
+                  style: const TextStyle(color: VynkColors.textPrimary),
+                  decoration: const InputDecoration(
+                    hintText: 'Write your answer...',
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_error != null) ...[
+                Text(
+                  _error!,
+                  style: GoogleFonts.outfit(color: VynkColors.nope, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+              ],
+              VynkButton(
+                label: 'Save Prompts',
+                loading: _saving,
+                onPressed: _save,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SecondLookSheet extends StatefulWidget {
+  const _SecondLookSheet();
+
+  @override
+  State<_SecondLookSheet> createState() => _SecondLookSheetState();
+}
+
+class _SecondLookSheetState extends State<_SecondLookSheet> {
+  final _api = ApiService();
+  late Future<List<MatchItem>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _api.getPassedProfiles();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: VynkColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Second Look',
+            style: GoogleFonts.outfit(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: VynkColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Changed your mind? Revisit people you passed earlier.',
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              color: VynkColors.textMuted,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: FutureBuilder<List<MatchItem>>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final items = snapshot.data ?? [];
+                if (items.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'No passed profiles right now.',
+                      style: GoogleFonts.outfit(color: VynkColors.textMuted),
+                    ),
+                  );
+                }
+                return ListView.separated(
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (ctx, idx) {
+                    final m = items[idx];
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: VynkColors.card,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: VynkColors.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor: VynkColors.surfaceLight,
+                            backgroundImage: CachedNetworkImageProvider(
+                              VynkImages.userPhoto(
+                                userId: m.matchUserId,
+                                photoVersion: m.photoVersion,
+                                fallbackSeed: m.name,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${m.name}${m.age != null ? ', ${m.age}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.outfit(
+                                    fontWeight: FontWeight.w700,
+                                    color: VynkColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '${m.mbti} · ${m.compatibilityScore.toStringAsFixed(0)}% Chemistry',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 12,
+                                    color: VynkColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Like now',
+                            icon: const Icon(
+                              Icons.favorite_rounded,
+                              color: VynkColors.primary,
+                            ),
+                            onPressed: () async {
+                              await _api.recordSwipe(
+                                targetUserId: m.matchUserId,
+                                action: 'like',
+                              );
+                              if (!context.mounted) return;
+                              setState(() {
+                                _future = _api.getPassedProfiles();
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChangePasswordSheet extends StatefulWidget {
+  const _ChangePasswordSheet();
+
+  @override
+  State<_ChangePasswordSheet> createState() => _ChangePasswordSheetState();
+}
+
+class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
+  final _api = ApiService();
+  final _currentCtrl = TextEditingController();
+  final _nextCtrl = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _currentCtrl.dispose();
+    _nextCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final cur = _currentCtrl.text;
+    final nxt = _nextCtrl.text;
+    if (cur.isEmpty || nxt.length < 6) {
+      setState(() => _error = 'New password must be at least 6 characters.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await _api.changePassword(currentPassword: cur, newPassword: nxt);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: VynkColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Change Password',
+              style: GoogleFonts.outfit(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: VynkColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _currentCtrl,
+              obscureText: true,
+              style: const TextStyle(color: VynkColors.textPrimary),
+              decoration: const InputDecoration(
+                labelText: 'Current Password',
+                prefixIcon: Icon(Icons.lock_outline_rounded),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _nextCtrl,
+              obscureText: true,
+              style: const TextStyle(color: VynkColors.textPrimary),
+              decoration: const InputDecoration(
+                labelText: 'New Password (6+ chars)',
+                prefixIcon: Icon(Icons.lock_reset_rounded),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: GoogleFonts.outfit(color: VynkColors.nope, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 16),
+            VynkButton(
+              label: 'Update Password',
+              loading: _saving,
+              onPressed: _submit,
             ),
           ],
         ),

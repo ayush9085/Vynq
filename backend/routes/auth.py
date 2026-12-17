@@ -1,26 +1,30 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import (
         AuthResponse,
+        ChangePasswordRequest,
         LoginRequest,
         RegisterRequest,
         normalize_username,
         validate_username,
     )
     from ..security import create_access_token, hash_password, verify_password
+    from .user import get_current_user_id
 else:
     from database.connection import get_db
     from database.models import (
         AuthResponse,
+        ChangePasswordRequest,
         LoginRequest,
         RegisterRequest,
         normalize_username,
         validate_username,
     )
     from security import create_access_token, hash_password, verify_password
+    from routes.user import get_current_user_id
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -78,3 +82,24 @@ async def login(payload: LoginRequest):
 
     user_id = str(user["_id"])
     return AuthResponse(access_token=create_access_token(user_id), user_id=user_id)
+
+
+@router.post("/change-password")
+async def change_password(
+    payload: ChangePasswordRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    from bson import ObjectId
+
+    db = get_db()
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not verify_password(payload.current_password, user["password_hash"]):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"password_hash": hash_password(payload.new_password)}},
+    )
+    return {"status": "password_updated"}

@@ -203,6 +203,12 @@ class ApiService {
     int? minAge,
     int? maxAge,
     bool? onlyRealPhotos,
+    String? moodTag,
+    String? anthem,
+    String? locationTag,
+    List<Map<String, String>>? prompts,
+    bool? blindMode,
+    bool? isPaused,
   }) async {
     final headers = await _authHeaders();
     final body = <String, dynamic>{
@@ -217,6 +223,12 @@ class ApiService {
       'min_age': ?minAge,
       'max_age': ?maxAge,
       'only_real_photos': ?onlyRealPhotos,
+      'mood_tag': ?moodTag,
+      'anthem': ?anthem,
+      'location_tag': ?locationTag,
+      'prompts': ?prompts,
+      'blind_mode': ?blindMode,
+      'is_paused': ?isPaused,
     };
 
     final response = await http.patch(
@@ -228,6 +240,65 @@ class ApiService {
       throw Exception(_errorFromResponse(response));
     }
     return UserProfile.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<UserProfile> verifyProfile() async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/users/me/verify'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return UserProfile.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/auth/change-password'),
+      headers: headers,
+      body: jsonEncode({
+        'current_password': currentPassword,
+        'new_password': newPassword,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    final headers = await _authHeaders();
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/users/me'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    await logout();
+  }
+
+  Future<MatchItem> getUserByUsername(String username) async {
+    final clean = username.trim().replaceFirst(RegExp(r'^@+'), '');
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/users/by-username/${Uri.encodeComponent(clean)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return MatchItem.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
   }
@@ -325,13 +396,24 @@ class ApiService {
 
   // ── Matches ──
 
-  Future<List<MatchItem>> findMatches() async {
+  Future<List<MatchItem>> findMatches({
+    String? interest,
+    String? mbtiGroup,
+    String? mood,
+    bool activeOnly = false,
+  }) async {
     final headers = await _authHeaders();
 
-    final response = await http.get(
-      Uri.parse('$baseUrl/api/matches/find?limit=20'),
-      headers: headers,
+    final uri = Uri.parse('$baseUrl/api/matches/find').replace(
+      queryParameters: {
+        'limit': '25',
+        if (interest != null && interest.isNotEmpty) 'interest': interest,
+        if (mbtiGroup != null && mbtiGroup.isNotEmpty) 'mbti_group': mbtiGroup,
+        if (mood != null && mood.isNotEmpty) 'mood': mood,
+        if (activeOnly) 'active_only': 'true',
+      },
     );
+    final response = await http.get(uri, headers: headers);
 
     if (response.statusCode != 200) {
       throw Exception(_errorFromResponse(response));
@@ -341,6 +423,32 @@ class ApiService {
     return list
         .map((e) => MatchItem.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<List<MatchItem>> getMutualMatches() async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/matches/mutual'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final list = jsonDecode(response.body) as List<dynamic>;
+    return list
+        .map((e) => MatchItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> unmatchUser(String otherUserId) async {
+    final headers = await _authHeaders();
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/matches/${Uri.encodeComponent(otherUserId)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
   }
 
   Future<MatchItem> getMatchDetail(String matchUserId) async {
@@ -384,6 +492,8 @@ class ApiService {
     String content = '',
     String? imageId,
     String? replyToId,
+    bool viewOnce = false,
+    Map<String, dynamic>? meta,
   }) async {
     final headers = await _authHeaders();
 
@@ -395,6 +505,8 @@ class ApiService {
         'content': content,
         'image_id': ?imageId,
         'reply_to_id': ?replyToId,
+        if (viewOnce) 'view_once': true,
+        'meta': ?meta,
       }),
     );
 
@@ -405,6 +517,67 @@ class ApiService {
     return ChatMessage.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
+  }
+
+  Future<void> editMessage(String messageId, String content) async {
+    final headers = await _authHeaders();
+    final response = await http.patch(
+      Uri.parse('$baseUrl/api/chat/message/${Uri.encodeComponent(messageId)}'),
+      headers: headers,
+      body: jsonEncode({'content': content}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> deleteMessage(String messageId) async {
+    final headers = await _authHeaders();
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/chat/message/${Uri.encodeComponent(messageId)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<bool> togglePinMessage(String messageId) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/chat/pin/${Uri.encodeComponent(messageId)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (data['pinned'] as bool?) ?? false;
+  }
+
+  Future<void> markViewOnceOpened(String messageId) async {
+    final headers = await _authHeaders();
+    await http.post(
+      Uri.parse('$baseUrl/api/chat/view-once/${Uri.encodeComponent(messageId)}'),
+      headers: headers,
+    );
+  }
+
+  Future<Map<String, dynamic>> voteChatGame(
+    String messageId,
+    String choice,
+  ) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/chat/game-vote/${Uri.encodeComponent(messageId)}'),
+      headers: headers,
+      body: jsonEncode({'choice': choice}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (data['meta'] as Map<String, dynamic>?) ?? {};
   }
 
   Future<List<Map<String, String>>> reactToMessage(
@@ -602,6 +775,58 @@ class ApiService {
       Uri.parse('$baseUrl/api/extras/block/$targetUserId'),
       headers: headers,
     );
+  }
+
+  Future<void> saveProfile(String targetUserId) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/extras/save/${Uri.encodeComponent(targetUserId)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> unsaveProfile(String targetUserId) async {
+    final headers = await _authHeaders();
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/extras/save/${Uri.encodeComponent(targetUserId)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<List<MatchItem>> getSavedProfiles() async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/extras/saved'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final list = jsonDecode(response.body) as List<dynamic>;
+    return list
+        .map((e) => MatchItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<MatchItem>> getPassedProfiles() async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/extras/passed'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final list = jsonDecode(response.body) as List<dynamic>;
+    return list
+        .map((e) => MatchItem.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   // ── Compatibility Matrix ──

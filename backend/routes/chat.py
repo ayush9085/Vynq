@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import (
+        ChatEditRequest,
+        ChatGameVoteRequest,
         ChatMessageRequest,
         ChatMessageResponse,
         ChatReactionRequest,
@@ -21,6 +23,8 @@ if __package__ and __package__.startswith("backend"):
 else:
     from database.connection import get_db
     from database.models import (
+        ChatEditRequest,
+        ChatGameVoteRequest,
         ChatMessageRequest,
         ChatMessageResponse,
         ChatReactionRequest,
@@ -93,7 +97,7 @@ async def send_message(
     db = get_db()
 
     content = payload.content.strip()
-    if not content and not payload.image_id:
+    if not content and not payload.image_id and not payload.meta:
         raise HTTPException(status_code=400, detail="Message content or image is required")
 
     sender = await db.users.find_one({"_id": ObjectId(user_id)})
@@ -142,6 +146,11 @@ async def send_message(
         "image_id": payload.image_id,
         "reply_to": reply_to,
         "reactions": [],
+        "edited": False,
+        "pinned": False,
+        "view_once": bool(payload.view_once),
+        "viewed_once": False,
+        "meta": payload.meta,
     }
     result = await db.messages.insert_one(doc)
     msg_id = str(result.inserted_id)
@@ -160,10 +169,15 @@ async def send_message(
         image_id=payload.image_id,
         reply_to=reply_to,
         reactions=[],
+        edited=False,
+        pinned=False,
+        view_once=bool(payload.view_once),
+        viewed_once=False,
+        meta=payload.meta,
     )
 
     if payload.receiver_id != user_id:
-        preview = content if content else "📷 Sent a photo"
+        preview = content if content else ("⏱ View-once photo" if payload.view_once else "📷 Sent a photo")
         if len(preview) > 100:
             preview = preview[:97] + "..."
         notif_doc = {
@@ -180,10 +194,7 @@ async def send_message(
 
         await ws_manager.send_to_user(
             payload.receiver_id,
-            {
-                "type": "message",
-                "data": response_obj.model_dump(),
-            },
+            {"type": "message", "data": response_obj.model_dump()},
         )
         await ws_manager.send_to_user(
             payload.receiver_id,
@@ -207,6 +218,148 @@ async def send_message(
         )
 
     return response_obj
+
+
+@router.patch("/message/{message_id}")
+async def edit_message(
+    message_id: str,
+    payload: ChatEditRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    if not ObjectId.is_valid(message_id):
+        raise HTTPException(status_code=404, detail="Message not found")
+    db = get_db()
+    msg = await db.messages.find_one({"_id": ObjectId(message_id)})
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if msg.get("sender_id") != user_id:
+        raise HTTPException(status_code=403, detail="Only the sender can edit a message")
+
+    cleaned = payload.content.strip()
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Content cannot be empty")
+
+    await db.messages.update_one(
+        {"_id": ObjectId(message_id)},
+        {"$set": {"content": cleaned, "edited": True}},
+    )
+    await ws_manager.send_to_user(
+        msg["receiver_id"],
+        {"type": "message_edited", "message_id": message_id, "content": cleaned},
+    )
+    return {"message_id": message_id, "content": cleaned, "edited": True}
+
+
+@router.delete("/message/{message_id}")
+async def delete_message(
+    message_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    if not ObjectId.is_valid(message_id):
+        raise HTTPException(status_code=404, detail="Message not found")
+    db = get_db()
+    msg = await db.messages.find_one({"_id": ObjectId(message_id)})
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if msg.get("sender_id") != user_id:
+        raise HTTPException(status_code=403, detail="Only the sender can unsend a message")
+
+    await db.messages.delete_one({"_id": ObjectId(message_id)})
+    await ws_manager.send_to_user(
+        msg["receiver_id"],
+        {"type": "message_deleted", "message_id": message_id},
+    )
+    return {"status": "deleted", "message_id": message_id}
+
+
+@router.post("/pin/{message_id}")
+async def toggle_pin_message(
+    message_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    if not ObjectId.is_valid(message_id):
+        raise HTTPException(status_code=404, detail="Message not found")
+    db = get_db()
+    msg = await db.messages.find_one({"_id": ObjectId(message_id)})
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if user_id not in (msg.get("sender_id"), msg.get("receiver_id")):
+        raise HTTPException(status_code=403, detail="Not part of this conversation")
+
+    new_pinned = not bool(msg.get("pinned", False))
+    await db.messages.update_one(
+        {"_id": ObjectId(message_id)},
+        {"$set": {"pinned": new_pinned}},
+    )
+    other_id = msg["receiver_id"] if msg["sender_id"] == user_id else msg["sender_id"]
+    await ws_manager.send_to_user(
+        other_id,
+        {"type": "message_pinned", "message_id": message_id, "pinned": new_pinned},
+    )
+    return {"message_id": message_id, "pinned": new_pinned}
+
+
+@router.post("/view-once/{message_id}")
+async def mark_view_once_opened(
+    message_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    if not ObjectId.is_valid(message_id):
+        raise HTTPException(status_code=404, detail="Message not found")
+    db = get_db()
+    msg = await db.messages.find_one({"_id": ObjectId(message_id)})
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if user_id not in (msg.get("sender_id"), msg.get("receiver_id")):
+        raise HTTPException(status_code=403, detail="Not part of this conversation")
+
+    await db.messages.update_one(
+        {"_id": ObjectId(message_id)},
+        {"$set": {"viewed_once": True}},
+    )
+    if msg.get("image_id"):
+        await db.chat_images.delete_one({"image_id": msg["image_id"]})
+
+    other_id = msg["receiver_id"] if msg["sender_id"] == user_id else msg["sender_id"]
+    await ws_manager.send_to_user(
+        other_id,
+        {"type": "message_viewed_once", "message_id": message_id},
+    )
+    return {"message_id": message_id, "viewed_once": True}
+
+
+@router.post("/game-vote/{message_id}")
+async def vote_chat_game(
+    message_id: str,
+    payload: ChatGameVoteRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    if not ObjectId.is_valid(message_id):
+        raise HTTPException(status_code=404, detail="Message not found")
+    db = get_db()
+    msg = await db.messages.find_one({"_id": ObjectId(message_id)})
+    if not msg or not isinstance(msg.get("meta"), dict):
+        raise HTTPException(status_code=404, detail="Interactive message not found")
+    if user_id not in (msg.get("sender_id"), msg.get("receiver_id")):
+        raise HTTPException(status_code=403, detail="Not part of this conversation")
+
+    meta = dict(msg["meta"])
+    votes = dict(meta.get("votes") or {})
+    votes[user_id] = payload.choice
+    meta["votes"] = votes
+    if meta.get("type") == "date_invite":
+        meta["status"] = payload.choice
+
+    await db.messages.update_one(
+        {"_id": ObjectId(message_id)},
+        {"$set": {"meta": meta}},
+    )
+    other_id = msg["receiver_id"] if msg["sender_id"] == user_id else msg["sender_id"]
+    await ws_manager.send_to_user(
+        other_id,
+        {"type": "message_meta_updated", "message_id": message_id, "meta": meta},
+    )
+    return {"message_id": message_id, "meta": meta}
 
 
 @router.post("/react/{message_id}")
@@ -272,7 +425,6 @@ async def get_conversation(
 
     messages = await cursor.to_list(length=200)
 
-    # Mark incoming messages and notifications from this user as read.
     read_update = await db.messages.update_many(
         {"sender_id": other_user_id, "receiver_id": user_id, "read": {"$ne": True}},
         {"$set": {"read": True}},
@@ -322,6 +474,11 @@ async def get_conversation(
                 image_id=msg.get("image_id"),
                 reply_to=msg.get("reply_to"),
                 reactions=list(msg.get("reactions") or []),
+                edited=bool(msg.get("edited", False)),
+                pinned=bool(msg.get("pinned", False)),
+                view_once=bool(msg.get("view_once", False)),
+                viewed_once=bool(msg.get("viewed_once", False)),
+                meta=msg.get("meta"),
             )
         )
 
@@ -350,7 +507,14 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
     if other_oids:
         user_docs = await db.users.find(
             {"_id": {"$in": other_oids}},
-            {"first_name": 1, "last_name": 1, "username": 1, "mbti": 1, "photo_version": 1},
+            {
+                "first_name": 1,
+                "last_name": 1,
+                "username": 1,
+                "mbti": 1,
+                "photo_version": 1,
+                "last_active_at": 1,
+            },
         ).to_list(length=len(other_oids))
         users_by_id = {str(u["_id"]): u for u in user_docs}
 
@@ -371,13 +535,19 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
         mbti = ""
         username = None
         photo_version = None
+        last_active_at = None
         if other:
             name = f"{other.get('first_name', '')} {other.get('last_name', '')}".strip() or "Vynk Member"
             mbti = other.get("mbti") or ""
             username = other.get("username")
             photo_version = other.get("photo_version")
+            last_active_at = other.get("last_active_at")
 
-        preview = msg.get("content") or ("📷 Sent a photo" if msg.get("image_id") else "")
+        preview = msg.get("content") or (
+            "⏱ View-once photo"
+            if msg.get("view_once")
+            else ("📷 Sent a photo" if msg.get("image_id") else "")
+        )
         conversations.append(
             {
                 "user_id": other_id,
@@ -389,6 +559,8 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
                 "timestamp": msg["timestamp"],
                 "is_sender": msg["sender_id"] == user_id,
                 "unread_count": unread_counts.get(other_id, 0),
+                "is_online": ws_manager.is_online(other_id),
+                "last_active_at": last_active_at,
             }
         )
 

@@ -14,7 +14,7 @@ if __package__ and __package__.startswith("backend"):
         SwipeStats,
         now_utc,
     )
-    from .user import get_current_user_id
+    from .user import build_match_result, get_current_user_id
     from .ws import ws_manager
     from ..services.compatibility import get_mbti_compatibility, get_top_matches_for_type, get_full_matrix
     from ..services.matching import compute_match
@@ -28,7 +28,7 @@ else:
         SwipeStats,
         now_utc,
     )
-    from routes.user import get_current_user_id
+    from routes.user import build_match_result, get_current_user_id
     from routes.ws import ws_manager
     from services.compatibility import get_mbti_compatibility, get_top_matches_for_type, get_full_matrix
     from services.matching import compute_match
@@ -325,10 +325,6 @@ async def likes_received(user_id: str = Depends(get_current_user_id)):
     senders = await db.users.find({"_id": {"$in": sender_oids}}).to_list(length=len(sender_oids))
     senders_by_id = {str(u["_id"]): u for u in senders}
 
-    me_for_match = dict(me)
-    if not me_for_match.get("mbti"):
-        me_for_match["mbti"] = "ENFP"
-
     results = []
     for sid, swipe in latest_by_sender.items():
         if my_latest_action.get(sid) == "pass":
@@ -336,37 +332,76 @@ async def likes_received(user_id: str = Depends(get_current_user_id)):
         other = senders_by_id.get(sid)
         if not other:
             continue
-        other_for_match = dict(other)
-        if not other_for_match.get("mbti"):
-            other_for_match["mbti"] = "ENFP"
-
-        res = compute_match(me_for_match, other_for_match)
-        name = f"{other.get('first_name', '')} {other.get('last_name', '')}".strip()
-        is_match = my_latest_action.get(sid) in ("like", "super")
-        other_photos = list(other.get("photos") or [])
-        if not other_photos and other.get("photo_version"):
-            other_photos = [other["photo_version"]]
-        results.append(
-            {
-                "match_user_id": sid,
-                "name": name or (other.get("username") or "Vynk Member"),
-                "username": other.get("username"),
-                "age": other.get("age"),
-                "mbti": other.get("mbti") or "----",
-                "compatibility_score": res["compatibility_score"],
-                "shared_interests": res["shared_interests"],
-                "explanation": res["explanation"],
-                "reasons": res["reasons"],
-                "bio": other.get("bio"),
-                "photo_version": other.get("photo_version") or (other_photos[0] if other_photos else None),
-                "photos": other_photos,
-                "action": swipe.get("action", "like"),
-                "timestamp": swipe.get("timestamp", ""),
-                "is_match": is_match,
-            }
-        )
+        built = build_match_result(me, other).model_dump()
+        built["action"] = swipe.get("action", "like")
+        built["timestamp"] = swipe.get("timestamp", "")
+        built["is_match"] = my_latest_action.get(sid) in ("like", "super")
+        results.append(built)
 
     return results
+
+
+@router.post("/save/{target_user_id}")
+async def save_profile(
+    target_user_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$addToSet": {"saved_profiles": target_user_id}},
+    )
+    return {"status": "saved"}
+
+
+@router.delete("/save/{target_user_id}")
+async def unsave_profile(
+    target_user_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$pull": {"saved_profiles": target_user_id}},
+    )
+    return {"status": "unsaved"}
+
+
+@router.get("/saved")
+async def list_saved_profiles(user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    me = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not me:
+        raise HTTPException(status_code=404, detail="User not found")
+    saved_ids = [sid for sid in me.get("saved_profiles", []) if ObjectId.is_valid(sid)]
+    if not saved_ids:
+        return []
+    docs = await db.users.find(
+        {"_id": {"$in": [ObjectId(s) for s in saved_ids]}}
+    ).to_list(length=len(saved_ids))
+    return [build_match_result(me, u).model_dump() for u in docs]
+
+
+@router.get("/passed")
+async def list_passed_profiles(user_id: str = Depends(get_current_user_id)):
+    """Return profiles the user previously passed on (latest swipe was 'pass')."""
+    db = get_db()
+    me = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not me:
+        raise HTTPException(status_code=404, detail="User not found")
+    swipes = await db.swipe_actions.find({"user_id": user_id}).sort("_id", -1).to_list(length=300)
+    latest_action: dict[str, str] = {}
+    for s in swipes:
+        tid = s.get("target_user_id", "")
+        if tid and tid not in latest_action:
+            latest_action[tid] = s.get("action", "")
+    passed_ids = [tid for tid, act in latest_action.items() if act == "pass" and ObjectId.is_valid(tid)]
+    if not passed_ids:
+        return []
+    docs = await db.users.find(
+        {"_id": {"$in": [ObjectId(pid) for pid in passed_ids[:40]]}}
+    ).to_list(length=40)
+    return [build_match_result(me, u).model_dump() for u in docs]
 
 
 @router.get("/analytics", response_model=SwipeStats)
