@@ -10,6 +10,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../models/api_models.dart';
 import '../../motion.dart';
 import '../../services/api_service.dart';
+import '../../services/notification_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../widgets/vynk_components.dart';
@@ -35,6 +36,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
   final FocusNode _searchFocus = FocusNode();
   String _query = '';
   Timer? _pollTimer;
+  Timer? _searchDebounce;
+  List<MatchItem> _peopleSearchResults = [];
+  bool _searchingPeople = false;
 
   @override
   void initState() {
@@ -48,6 +52,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -96,13 +101,45 @@ class _ChatListScreenState extends State<ChatListScreen> {
     setState(() {
       _searchOpen = !_searchOpen;
       if (!_searchOpen) {
+        _searchDebounce?.cancel();
         _searchController.clear();
         _query = '';
+        _peopleSearchResults = [];
+        _searchingPeople = false;
         _searchFocus.unfocus();
       } else {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _searchFocus.requestFocus();
         });
+      }
+    });
+  }
+
+  void _onSearchQueryChanged(String v) {
+    _searchDebounce?.cancel();
+    final trimmed = v.trim();
+    setState(() {
+      _query = v;
+      if (trimmed.isEmpty) {
+        _peopleSearchResults = [];
+        _searchingPeople = false;
+      } else {
+        _searchingPeople = true;
+      }
+    });
+    if (trimmed.isEmpty) return;
+
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () async {
+      try {
+        final people = await _api.searchUsers(trimmed, limit: 15);
+        if (!mounted || _searchController.text.trim() != trimmed) return;
+        setState(() {
+          _peopleSearchResults = people;
+          _searchingPeople = false;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _searchingPeople = false);
       }
     });
   }
@@ -134,13 +171,18 @@ class _ChatListScreenState extends State<ChatListScreen> {
     required String userId,
     required String name,
     required String mbti,
+    String? username,
+    String? photoVersion,
   }) async {
     await context.push('/chat/$userId', extra: {
       'name': name,
       'mbti': mbti,
+      'username': ?username,
+      'photoVersion': ?photoVersion,
     });
     if (mounted) {
       _loadData(silent: true);
+      NotificationService.instance.refreshNow();
     }
   }
 
@@ -159,28 +201,41 @@ class _ChatListScreenState extends State<ChatListScreen> {
   @override
   Widget build(BuildContext context) {
     final reduce = VynkMotion.reduceMotion(context);
+    final canPop = Navigator.of(context).canPop();
+    final qNormalized = _query.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
     final visible = _conversations
         .where((c) => !_archivedIds.contains(c.userId))
         .where((c) {
-      if (_query.trim().isEmpty) return true;
-      final q = _query.trim().toLowerCase();
-      return c.name.toLowerCase().contains(q) ||
-          c.mbti.toLowerCase().contains(q) ||
-          c.lastMessage.toLowerCase().contains(q);
+      if (qNormalized.isEmpty) return true;
+      return c.name.toLowerCase().contains(qNormalized) ||
+          (c.username ?? '').toLowerCase().contains(qNormalized) ||
+          c.mbti.toLowerCase().contains(qNormalized) ||
+          c.lastMessage.toLowerCase().contains(qNormalized);
     }).toList();
+
+    final existingIds = _conversations.map((c) => c.userId).toSet();
+    final extraPeople = qNormalized.isEmpty
+        ? const <MatchItem>[]
+        : _peopleSearchResults
+            .where((p) => !existingIds.contains(p.matchUserId))
+            .toList();
 
     return Scaffold(
       backgroundColor: VynkColors.background,
       appBar: AppBar(
         backgroundColor: VynkColors.background,
         elevation: 0,
-        leadingWidth: 64,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 12),
-          child: VynkBackButton(
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-        ),
+        automaticallyImplyLeading: false,
+        titleSpacing: canPop ? 8 : 20,
+        leadingWidth: canPop ? 64 : 0,
+        leading: canPop
+            ? Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: VynkBackButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+              )
+            : null,
         title: AnimatedSwitcher(
           duration: VynkMotion.resolve(context, VynkMotion.normal),
           switchInCurve: VynkMotion.easeOut,
@@ -202,13 +257,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   key: const ValueKey('search_field'),
                   controller: _searchController,
                   focusNode: _searchFocus,
-                  onChanged: (v) => setState(() => _query = v),
+                  onChanged: _onSearchQueryChanged,
                   style: GoogleFonts.outfit(
                     color: VynkColors.textPrimary,
                     fontSize: 15,
                   ),
                   decoration: InputDecoration(
-                    hintText: 'Search name, MBTI, message...',
+                    hintText: 'Search name or @username...',
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -273,9 +328,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     color: VynkColors.primary,
                     backgroundColor: VynkColors.surface,
                     onRefresh: () => _loadData(silent: true),
-                    child: visible.isEmpty
+                    child: (visible.isEmpty &&
+                            extraPeople.isEmpty &&
+                            !_searchingPeople)
                         ? _buildEmptyOrSuggestions()
-                        : _buildConversationList(visible, reduce),
+                        : _buildConversationList(visible, extraPeople, reduce),
                   ),
       ),
     );
@@ -421,6 +478,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   userId: m.matchUserId,
                   name: m.name,
                   mbti: m.mbti,
+                  username: m.username,
+                  photoVersion: m.photoVersion,
                 ),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -436,7 +495,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         radius: 22,
                         backgroundColor: VynkColors.surfaceLight,
                         backgroundImage: CachedNetworkImageProvider(
-                          VynkImages.profileThumb(m.name),
+                          VynkImages.userPhoto(
+                            userId: m.matchUserId,
+                            photoVersion: m.photoVersion,
+                            fallbackSeed: m.name,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -494,14 +557,125 @@ class _ChatListScreenState extends State<ChatListScreen> {
     );
   }
 
-  Widget _buildConversationList(List<Conversation> visible, bool reduce) {
+  Widget _buildConversationList(
+    List<Conversation> visible,
+    List<MatchItem> extraPeople,
+    bool reduce,
+  ) {
+    final showPeopleSection = extraPeople.isNotEmpty || _searchingPeople;
+    final totalCount = visible.length + (showPeopleSection ? 1 + extraPeople.length : 0);
+
     return ListView.builder(
       key: const ValueKey('chat_list_items'),
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      itemCount: visible.length,
+      itemCount: totalCount,
       itemBuilder: (context, index) {
+        if (index >= visible.length) {
+          final sectionIndex = index - visible.length;
+          if (sectionIndex == 0) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+              child: Row(
+                children: [
+                  Text(
+                    'People on Vynk',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textSecondary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (_searchingPeople) ...[
+                    const SizedBox(width: 8),
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }
+          final person = extraPeople[sectionIndex - 1];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: VynkScaleTap(
+              onTap: () => _openChat(
+                userId: person.matchUserId,
+                name: person.name,
+                mbti: person.mbti,
+                username: person.username,
+                photoVersion: person.photoVersion,
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: VynkColors.surface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: VynkColors.borderSubtle),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: VynkColors.surfaceLight,
+                      backgroundImage: CachedNetworkImageProvider(
+                        VynkImages.userPhoto(
+                          userId: person.matchUserId,
+                          photoVersion: person.photoVersion,
+                          fallbackSeed: person.name,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            person.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            person.username != null && person.username!.isNotEmpty
+                                ? '@${person.username}'
+                                : '${person.compatibilityScore.toInt()}% match',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.primaryLight,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (person.mbti != '----') ...[
+                      VynkPersonalityBadge(mbti: person.mbti, fontSize: 10),
+                      const SizedBox(width: 8),
+                    ],
+                    const Icon(
+                      Icons.send_rounded,
+                      color: VynkColors.primary,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
         final chat = visible[index];
         final preview =
             chat.isSender ? 'You: ${chat.lastMessage}' : chat.lastMessage;
@@ -550,6 +724,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
               userId: chat.userId,
               name: chat.name,
               mbti: chat.mbti,
+              username: chat.username,
+              photoVersion: chat.photoVersion,
             ),
             child: Container(
               margin: const EdgeInsets.only(bottom: 10),
@@ -557,7 +733,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 color: VynkColors.surface,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.06),
+                  color: chat.unreadCount > 0
+                      ? VynkColors.primary.withValues(alpha: 0.45)
+                      : Colors.white.withValues(alpha: 0.06),
                 ),
                 boxShadow: VynkColors.surfaceShadow(
                   opacity: 0.22,
@@ -574,7 +752,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       radius: 26,
                       backgroundColor: VynkColors.surfaceLight,
                       backgroundImage: CachedNetworkImageProvider(
-                        VynkImages.profileThumb(chat.name),
+                        VynkImages.userPhoto(
+                          userId: chat.userId,
+                          photoVersion: chat.photoVersion,
+                          fallbackSeed: chat.name,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -585,15 +767,36 @@ class _ChatListScreenState extends State<ChatListScreen> {
                           Row(
                             children: [
                               Expanded(
-                                child: Text(
-                                  chat.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.outfit(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 16,
-                                  ),
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        chat.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.outfit(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                    ),
+                                    if (chat.username != null &&
+                                        chat.username!.isNotEmpty) ...[
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          '@${chat.username}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.outfit(
+                                            color: VynkColors.textMuted,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                               if (chat.mbti.isNotEmpty) ...[
@@ -614,12 +817,38 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.outfit(
-                                    color: VynkColors.textSecondary,
+                                    color: chat.unreadCount > 0
+                                        ? Colors.white
+                                        : VynkColors.textSecondary,
+                                    fontWeight: chat.unreadCount > 0
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
                                     fontSize: 13,
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 8),
+                              if (chat.unreadCount > 0) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    gradient: VynkColors.heroGradient,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${chat.unreadCount}',
+                                    style: GoogleFonts.outfit(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
                               Text(
                                 _formatTimestamp(chat.timestamp),
                                 style: GoogleFonts.outfit(

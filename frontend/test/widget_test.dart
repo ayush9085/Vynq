@@ -232,9 +232,9 @@ void main() {
     expect(find.text('2'), findsOneWidget);
 
     await tester.pumpWidget(_wrapScreen(const LikesScreen()));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
     expect(find.text('Likes You'), findsOneWidget);
-    expect(find.text('4'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
 
     await tester.pumpWidget(_wrapScreen(const AnalyticsDashboardScreen()));
     await tester.pumpAndSettle();
@@ -283,11 +283,19 @@ void main() {
     expect(find.text('The Campaigner'), findsOneWidget);
   });
 
-  testWidgets('MatchesScreen renders cleanly with token & handles offline error',
+  testWidgets('MatchesScreen renders cleanly with token & opens search bar',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({'vynk_token': 'test_token'});
     await tester.pumpWidget(_wrapScreen(const MatchesScreen()));
     await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Discover'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Search people'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close search'));
     await tester.pumpAndSettle();
     expect(find.text('Discover'), findsOneWidget);
   });

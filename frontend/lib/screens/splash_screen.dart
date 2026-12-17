@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../motion.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import '../theme.dart';
 import '../widgets/vynk_components.dart';
 
@@ -37,6 +38,9 @@ class _SplashScreenState extends State<SplashScreen> {
       if (!mounted) return;
       try {
         final isAuthed = await _api.isAuthenticated();
+        if (isAuthed) {
+          NotificationService.instance.startPolling();
+        }
         if (!mounted) return;
         context.go(isAuthed ? '/home' : '/auth/login');
       } catch (_) {

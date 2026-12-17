@@ -27,7 +27,11 @@ async def connect_to_db() -> None:
         
         # Create indexes
         await _db.users.create_index("email", unique=True)
+        await _db.users.create_index("username", unique=True, sparse=True)
         await _db.users.create_index("mbti")
+        await _db.profile_photos.create_index("user_id", unique=True)
+        await _db.notifications.create_index([("user_id", 1), ("created_at", -1)])
+        await _db.swipe_actions.create_index([("target_user_id", 1), ("action", 1)])
         print("✓ Database connected successfully")
     except Exception as e:
         print(f"✗ Database connection failed: {e}")

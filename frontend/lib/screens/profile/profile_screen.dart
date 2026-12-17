@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/api_models.dart';
 import '../../motion.dart';
 import '../../services/api_service.dart';
+import '../../services/notification_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../widgets/vynk_components.dart';
@@ -29,9 +33,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _matchAlerts = true;
 
   // Local optimistic edits applied on top of fetched profile.
-  int? _editedAge;
-  String? _editedGender;
-  List<String>? _editedInterests;
+  UserProfile? _editedProfile;
+  String? _photoVersionOverride;
+  bool _photoRemoved = false;
   String? _avatarSeedOverride;
 
   @override
@@ -217,20 +221,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             );
           } else {
-            final fetched = snapshot.data!;
+            final fetched = _editedProfile ?? snapshot.data!;
+            final effectivePhotoVersion = _photoRemoved
+                ? null
+                : (_photoVersionOverride ?? fetched.photoVersion);
             final user = UserProfile(
               id: fetched.id,
               firstName: fetched.firstName,
               lastName: fetched.lastName,
-              age: _editedAge ?? fetched.age,
-              gender: _editedGender ?? fetched.gender,
-              interests: _editedInterests ?? fetched.interests,
+              username: fetched.username,
+              age: fetched.age,
+              gender: fetched.gender,
+              bio: fetched.bio,
+              interests: fetched.interests,
               mbti: fetched.mbti,
               confidence: fetched.confidence,
+              photoVersion: effectivePhotoVersion,
             );
             final completion = _completion(user);
             final avatarSeed =
                 _avatarSeedOverride ?? '${user.firstName} ${user.lastName}';
+            final photoUrl = VynkImages.userPhoto(
+              userId: user.id,
+              photoVersion: user.photoVersion,
+              fallbackSeed: avatarSeed,
+            );
 
             bodyChild = ListView(
               key: const ValueKey('profile_loaded'),
@@ -240,19 +255,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Center(
                   child: Column(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: VynkColors.heroGradient,
-                          boxShadow: VynkColors.primaryGlow(opacity: 0.28),
-                        ),
-                        child: CircleAvatar(
-                          radius: 54,
-                          backgroundColor: VynkColors.surfaceLight,
-                          backgroundImage: CachedNetworkImageProvider(
-                            VynkImages.profilePortrait(avatarSeed),
-                          ),
+                      VynkScaleTap(
+                        semanticLabel: 'Change profile photo',
+                        onTap: () => _openPhotoStyleSheet(user, avatarSeed),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: VynkColors.heroGradient,
+                                boxShadow: VynkColors.primaryGlow(opacity: 0.28),
+                              ),
+                              child: CircleAvatar(
+                                radius: 54,
+                                backgroundColor: VynkColors.surfaceLight,
+                                backgroundImage: CachedNetworkImageProvider(
+                                  photoUrl,
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              right: 0,
+                              bottom: 2,
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  gradient: VynkColors.heroGradient,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: VynkColors.background,
+                                    width: 2.5,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.camera_alt_rounded,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -265,6 +310,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           color: VynkColors.textPrimary,
                         ),
                       ),
+                      const SizedBox(height: 4),
+                      if (user.username != null && user.username!.isNotEmpty)
+                        Text(
+                          '@${user.username}',
+                          style: GoogleFonts.outfit(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: VynkColors.primaryLight,
+                          ),
+                        )
+                      else
+                        VynkScaleTap(
+                          onTap: () => _openEditProfileSheet(user),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: VynkColors.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: VynkColors.primary.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              '+ Set @username',
+                              style: GoogleFonts.outfit(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: VynkColors.primaryLight,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (user.bio != null && user.bio!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            user.bio!,
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.outfit(
+                              fontSize: 13,
+                              color: VynkColors.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       Semantics(
                         button: true,
@@ -633,7 +728,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       child: VynkButton(
                         label: 'Add Photos',
                         icon: Icons.camera_alt_rounded,
-                        onPressed: () => _openPhotoStyleSheet(avatarSeed),
+                        onPressed: () => _openPhotoStyleSheet(user, avatarSeed),
                       ),
                     ),
                   ],
@@ -655,32 +750,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _openEditProfileSheet(UserProfile user) async {
-    final result = await showModalBottomSheet<
-        ({int age, String gender, List<String> interests})>(
+    final updated = await showModalBottomSheet<UserProfile>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => _EditProfileSheet(user: user),
     );
-    if (result != null && mounted) {
+    if (updated != null && mounted) {
       setState(() {
-        _editedAge = result.age;
-        _editedGender = result.gender;
-        _editedInterests = result.interests;
+        _editedProfile = updated;
       });
     }
   }
 
-  Future<void> _openPhotoStyleSheet(String currentSeed) async {
-    final selectedSeed = await showModalBottomSheet<String>(
+  Future<void> _openPhotoStyleSheet(
+    UserProfile user,
+    String currentSeed,
+  ) async {
+    final res = await showModalBottomSheet<({String? photoVersion, bool removed})>(
       context: context,
-      builder: (ctx) => _PhotoPickerSheet(currentSeed: currentSeed),
+      isScrollControlled: true,
+      builder: (ctx) => _PhotoPickerSheet(
+        userId: user.id,
+        currentPhotoVersion: user.photoVersion,
+        currentSeed: currentSeed,
+      ),
     );
-    if (selectedSeed != null && mounted) {
-      setState(() => _avatarSeedOverride = selectedSeed);
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('vynk_avatar_seed', selectedSeed);
-      } catch (_) {}
+    if (res != null && mounted) {
+      setState(() {
+        if (res.removed) {
+          _photoRemoved = true;
+          _photoVersionOverride = null;
+        } else if (res.photoVersion != null) {
+          _photoRemoved = false;
+          _photoVersionOverride = res.photoVersion;
+        }
+      });
     }
   }
 
@@ -713,8 +817,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   double _completion(UserProfile user) {
     var filled = 0;
-    const total = 6;
+    const total = 8;
     if (user.firstName.trim().isNotEmpty) filled++;
+    if ((user.username ?? '').trim().isNotEmpty) filled++;
+    if ((user.photoVersion ?? '').isNotEmpty) filled++;
     if ((user.age ?? 0) > 0) filled++;
     if ((user.gender ?? '').trim().isNotEmpty) filled++;
     if (user.interests.isNotEmpty) filled++;
@@ -763,6 +869,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (confirm == true) {
+      NotificationService.instance.stopPolling(clearCounts: true);
       await _api.logout();
       if (context.mounted) {
         context.go('/auth/login');
@@ -896,12 +1003,23 @@ class _EditProfileSheet extends StatefulWidget {
 }
 
 class _EditProfileSheetState extends State<_EditProfileSheet> {
+  final _api = ApiService();
+  late final TextEditingController _firstNameController;
+  late final TextEditingController _lastNameController;
+  late final TextEditingController _usernameController;
+  late final TextEditingController _bioController;
   late final TextEditingController _ageController;
   late String _gender;
   late List<String> _interests;
+
   bool _saving = false;
   bool _saved = false;
   String? _error;
+
+  Timer? _usernameDebounce;
+  bool _checkingUsername = false;
+  bool? _usernameAvailable;
+  String? _usernameHint;
 
   static const _options = [
     'Music',
@@ -919,6 +1037,11 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   @override
   void initState() {
     super.initState();
+    _firstNameController = TextEditingController(text: widget.user.firstName);
+    _lastNameController = TextEditingController(text: widget.user.lastName);
+    _usernameController =
+        TextEditingController(text: widget.user.username ?? '');
+    _bioController = TextEditingController(text: widget.user.bio ?? '');
     _ageController = TextEditingController(text: '${widget.user.age ?? 22}');
     _gender = widget.user.gender ?? 'Prefer not to say';
     _interests = List<String>.from(
@@ -930,33 +1053,119 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
 
   @override
   void dispose() {
+    _usernameDebounce?.cancel();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
+    _usernameController.dispose();
+    _bioController.dispose();
     _ageController.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    final age = int.tryParse(_ageController.text.trim());
-    if (age == null || age < 18 || age > 100) {
-      setState(() => _error = 'Please enter a valid age (18–100).');
+  void _onUsernameChanged(String raw) {
+    _usernameDebounce?.cancel();
+    final cleaned = raw.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    if (cleaned.isEmpty) {
+      setState(() {
+        _checkingUsername = false;
+        _usernameAvailable = null;
+        _usernameHint = null;
+      });
       return;
     }
+    if (cleaned == (widget.user.username ?? '').toLowerCase()) {
+      setState(() {
+        _checkingUsername = false;
+        _usernameAvailable = true;
+        _usernameHint = 'Current username';
+      });
+      return;
+    }
+    if (cleaned.length < 3) {
+      setState(() {
+        _checkingUsername = false;
+        _usernameAvailable = false;
+        _usernameHint = 'At least 3 characters';
+      });
+      return;
+    }
+    setState(() {
+      _checkingUsername = true;
+      _usernameHint = 'Checking availability...';
+    });
+    _usernameDebounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final res = await _api.checkUsername(cleaned);
+        if (!mounted) return;
+        setState(() {
+          _checkingUsername = false;
+          _usernameAvailable = res.valid && res.available;
+          _usernameHint = res.valid
+              ? (res.available
+                  ? '@${res.username} is available'
+                  : (res.reason ?? 'Taken'))
+              : (res.reason ?? 'Invalid username');
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _checkingUsername = false;
+          _usernameAvailable = null;
+          _usernameHint = null;
+        });
+      }
+    });
+  }
+
+  Future<void> _save() async {
+    final first = _firstNameController.text.trim();
+    final last = _lastNameController.text.trim();
+    final uname =
+        _usernameController.text.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    final bio = _bioController.text.trim();
+    final age = int.tryParse(_ageController.text.trim());
+
+    if (first.isEmpty || last.isEmpty) {
+      setState(() => _error = 'First and last name cannot be empty.');
+      return;
+    }
+    if (uname.isNotEmpty && _usernameAvailable == false) {
+      setState(() => _error = _usernameHint ?? 'Please choose an available username.');
+      return;
+    }
+    if (age == null || age < 18 || age > 99) {
+      setState(() => _error = 'Please enter a valid age (18–99).');
+      return;
+    }
+
     setState(() {
       _saving = true;
       _error = null;
     });
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
-    setState(() {
-      _saving = false;
-      _saved = true;
-    });
-    await Future<void>.delayed(VynkMotion.confirmPause);
-    if (mounted) {
-      Navigator.of(context).pop((
+
+    try {
+      final updated = await _api.updateProfile(
+        firstName: first,
+        lastName: last,
+        username: uname.isNotEmpty ? uname : null,
         age: age,
         gender: _gender,
+        bio: bio,
         interests: _interests,
-      ));
+      );
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saved = true;
+      });
+      await Future<void>.delayed(VynkMotion.confirmPause);
+      if (mounted) Navigator.of(context).pop(updated);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.toString().replaceAll('Exception: ', '');
+      });
     }
   }
 
@@ -1002,6 +1211,87 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                 ),
                 const SizedBox(height: 10),
               ],
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _firstNameController,
+                      style: const TextStyle(color: VynkColors.textPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'First Name',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _lastNameController,
+                      style: const TextStyle(color: VynkColors.textPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'Last Name',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _usernameController,
+                autocorrect: false,
+                enableSuggestions: false,
+                onChanged: _onUsernameChanged,
+                style: const TextStyle(color: VynkColors.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'Username',
+                  hintText: 'e.g. aaradhya_01',
+                  prefixIcon: const Icon(Icons.alternate_email_rounded),
+                  suffixIcon: _checkingUsername
+                      ? const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : _usernameAvailable == true
+                          ? const Icon(Icons.check_circle_rounded,
+                              color: VynkColors.success, size: 20)
+                          : _usernameAvailable == false
+                              ? const Icon(Icons.cancel_rounded,
+                                  color: VynkColors.nope, size: 20)
+                              : null,
+                ),
+              ),
+              if (_usernameHint != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _usernameHint!,
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _usernameAvailable == true
+                        ? VynkColors.success
+                        : _usernameAvailable == false
+                            ? VynkColors.nope
+                            : VynkColors.textMuted,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              TextField(
+                controller: _bioController,
+                maxLines: 2,
+                maxLength: 180,
+                style: const TextStyle(color: VynkColors.textPrimary),
+                decoration: const InputDecoration(
+                  labelText: 'Bio',
+                  hintText: 'A quick line about your vibe...',
+                  prefixIcon: Icon(Icons.edit_note_rounded),
+                ),
+              ),
+              const SizedBox(height: 10),
               TextField(
                 controller: _ageController,
                 keyboardType: TextInputType.number,
@@ -1120,48 +1410,125 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
 }
 
 class _PhotoPickerSheet extends StatefulWidget {
+  final String userId;
+  final String? currentPhotoVersion;
   final String currentSeed;
 
-  const _PhotoPickerSheet({required this.currentSeed});
+  const _PhotoPickerSheet({
+    required this.userId,
+    this.currentPhotoVersion,
+    required this.currentSeed,
+  });
 
   @override
   State<_PhotoPickerSheet> createState() => _PhotoPickerSheetState();
 }
 
 class _PhotoPickerSheetState extends State<_PhotoPickerSheet> {
-  late String _selected;
+  final _api = ApiService();
+  final _picker = ImagePicker();
+
+  Uint8List? _previewBytes;
+  String _contentType = 'image/jpeg';
   bool _uploading = false;
   bool _done = false;
+  String? _error;
 
-  static const _seeds = [
-    'vynk_classic',
-    'vynk_sunny',
-    'vynk_midnight',
-    'vynk_studio',
-    'vynk_aura',
-    'vynk_spark',
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _selected = widget.currentSeed;
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 720,
+        maxHeight: 720,
+        imageQuality: 78,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.lengthInBytes > 1500000) {
+        setState(() => _error = 'Selected photo is too large (max 1.5 MB).');
+        return;
+      }
+      final nameLower = picked.name.toLowerCase();
+      final ct = nameLower.endsWith('.png')
+          ? 'image/png'
+          : nameLower.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+      setState(() {
+        _previewBytes = bytes;
+        _contentType = ct;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not access photo: $e');
+    }
   }
 
-  Future<void> _apply() async {
-    setState(() => _uploading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    if (!mounted) return;
+  Future<void> _upload() async {
+    final bytes = _previewBytes;
+    if (bytes == null) return;
     setState(() {
-      _uploading = false;
-      _done = true;
+      _uploading = true;
+      _error = null;
     });
-    await Future<void>.delayed(VynkMotion.confirmPause);
-    if (mounted) Navigator.of(context).pop(_selected);
+    try {
+      final version = await _api.uploadProfilePhoto(
+        bytes,
+        contentType: _contentType,
+      );
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _done = true;
+      });
+      await Future<void>.delayed(VynkMotion.confirmPause);
+      if (mounted) {
+        Navigator.of(context).pop((photoVersion: version, removed: false));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _error = e.toString().replaceAll('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _removePhoto() async {
+    setState(() {
+      _uploading = true;
+      _error = null;
+    });
+    try {
+      await _api.deleteProfilePhoto();
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _done = true;
+      });
+      await Future<void>.delayed(VynkMotion.confirmPause);
+      if (mounted) {
+        Navigator.of(context).pop((photoVersion: null, removed: true));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _error = e.toString().replaceAll('Exception: ', '');
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final currentUrl = VynkImages.userPhoto(
+      userId: widget.userId,
+      photoVersion: widget.currentPhotoVersion,
+      fallbackSeed: widget.currentSeed,
+    );
+
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
@@ -1181,7 +1548,7 @@ class _PhotoPickerSheetState extends State<_PhotoPickerSheet> {
             ),
             const SizedBox(height: 18),
             Text(
-              'Choose Profile Portrait',
+              'Profile Photo',
               style: GoogleFonts.outfit(
                 fontSize: 21,
                 fontWeight: FontWeight.w800,
@@ -1190,56 +1557,89 @@ class _PhotoPickerSheetState extends State<_PhotoPickerSheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Pick a fresh look for your Discover card.',
+              'Upload a real photo so matches recognize you on Discover and in chats.',
               style: GoogleFonts.outfit(
                 color: VynkColors.textSecondary,
                 fontSize: 13,
               ),
             ),
             const SizedBox(height: 18),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _seeds.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
+            Center(
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: VynkColors.heroGradient,
+                  boxShadow: VynkColors.primaryGlow(opacity: 0.24),
+                ),
+                child: CircleAvatar(
+                  radius: 56,
+                  backgroundColor: VynkColors.surfaceLight,
+                  backgroundImage: _previewBytes != null
+                      ? MemoryImage(_previewBytes!) as ImageProvider
+                      : CachedNetworkImageProvider(currentUrl),
+                ),
               ),
-              itemBuilder: (ctx, i) {
-                final seed = _seeds[i];
-                final active = _selected == seed;
-                return VynkScaleTap(
-                  onTap: () => setState(() => _selected = seed),
-                  child: AnimatedContainer(
-                    duration: VynkMotion.resolve(context, VynkMotion.fast),
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      gradient: active ? VynkColors.heroGradient : null,
-                      border: active
-                          ? null
-                          : Border.all(color: VynkColors.borderSubtle),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(17),
-                      child: CachedNetworkImage(
-                        imageUrl: VynkImages.profilePortrait(seed),
-                        fit: BoxFit.cover,
-                      ),
-                    ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                _error!,
+                style: GoogleFonts.outfit(
+                  color: VynkColors.nope,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: VynkButton(
+                    label: 'Gallery',
+                    icon: Icons.photo_library_rounded,
+                    height: 48,
+                    variant: VynkButtonVariant.secondary,
+                    onPressed: _uploading
+                        ? null
+                        : () => _pickImage(ImageSource.gallery),
                   ),
-                );
-              },
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: VynkButton(
+                    label: 'Camera',
+                    icon: Icons.camera_alt_rounded,
+                    height: 48,
+                    variant: VynkButtonVariant.secondary,
+                    onPressed: _uploading
+                        ? null
+                        : () => _pickImage(ImageSource.camera),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 22),
-            VynkButton(
-              label: 'Apply Portrait',
-              successLabel: 'Updated',
-              loading: _uploading,
-              success: _done,
-              onPressed: _apply,
-            ),
+            if (_previewBytes != null) ...[
+              const SizedBox(height: 12),
+              VynkButton(
+                label: 'Save Profile Photo',
+                successLabel: 'Photo Updated',
+                loading: _uploading,
+                success: _done,
+                onPressed: _upload,
+              ),
+            ] else if (widget.currentPhotoVersion != null) ...[
+              const SizedBox(height: 12),
+              VynkButton(
+                label: 'Remove Current Photo',
+                successLabel: 'Removed',
+                variant: VynkButtonVariant.text,
+                loading: _uploading,
+                success: _done,
+                onPressed: _removePhoto,
+              ),
+            ],
           ],
         ),
       ),

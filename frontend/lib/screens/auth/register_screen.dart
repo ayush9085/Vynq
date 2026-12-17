@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../motion.dart';
 import '../../services/api_service.dart';
+import '../../services/notification_service.dart';
 import '../../theme.dart';
 import '../../widgets/vynk_components.dart';
 
@@ -19,6 +22,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _email = TextEditingController();
   final _firstName = TextEditingController();
   final _lastName = TextEditingController();
+  final _username = TextEditingController();
   final _password = TextEditingController();
   final _api = ApiService();
   bool _loading = false;
@@ -26,23 +30,84 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _error;
   bool _obscure = true;
 
+  Timer? _usernameDebounce;
+  bool _checkingUsername = false;
+  bool? _usernameAvailable;
+  String? _usernameHint;
+
   @override
   void dispose() {
+    _usernameDebounce?.cancel();
     _email.dispose();
     _firstName.dispose();
     _lastName.dispose();
+    _username.dispose();
     _password.dispose();
     super.dispose();
+  }
+
+  void _onUsernameChanged(String raw) {
+    _usernameDebounce?.cancel();
+    final cleaned = raw.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    if (cleaned.isEmpty) {
+      setState(() {
+        _checkingUsername = false;
+        _usernameAvailable = null;
+        _usernameHint = null;
+      });
+      return;
+    }
+    if (cleaned.length < 3) {
+      setState(() {
+        _checkingUsername = false;
+        _usernameAvailable = false;
+        _usernameHint = 'At least 3 characters';
+      });
+      return;
+    }
+    setState(() {
+      _checkingUsername = true;
+      _usernameHint = 'Checking...';
+    });
+    _usernameDebounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final res = await _api.checkUsername(cleaned);
+        if (!mounted) return;
+        setState(() {
+          _checkingUsername = false;
+          _usernameAvailable = res.valid && res.available;
+          _usernameHint = res.valid
+              ? (res.available ? '@${res.username} is available' : (res.reason ?? 'Taken'))
+              : (res.reason ?? 'Invalid username');
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _checkingUsername = false;
+          _usernameAvailable = null;
+          _usernameHint = null;
+        });
+      }
+    });
   }
 
   Future<void> _submit() async {
     final email = _email.text.trim();
     final first = _firstName.text.trim();
     final last = _lastName.text.trim();
+    final uname = _username.text.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
     final pass = _password.text;
 
-    if (email.isEmpty || first.isEmpty || last.isEmpty || pass.isEmpty) {
+    if (email.isEmpty || first.isEmpty || last.isEmpty || uname.isEmpty || pass.isEmpty) {
       setState(() => _error = 'Please fill out all fields');
+      return;
+    }
+    if (uname.length < 3) {
+      setState(() => _error = 'Username must be at least 3 characters');
+      return;
+    }
+    if (_usernameAvailable == false) {
+      setState(() => _error = _usernameHint ?? 'Please choose an available username');
       return;
     }
     if (!email.contains('@')) {
@@ -64,8 +129,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: email,
         firstName: first,
         lastName: last,
+        username: uname,
         password: pass,
       );
+      NotificationService.instance.startPolling();
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -195,6 +262,53 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _username,
+            textInputAction: TextInputAction.next,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: _onUsernameChanged,
+            style: const TextStyle(color: VynkColors.textPrimary),
+            decoration: InputDecoration(
+              hintText: 'Choose @username (e.g. aaradhya_01)',
+              prefixIcon: const Icon(Icons.alternate_email_rounded),
+              suffixIcon: _checkingUsername
+                  ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : _usernameAvailable == true
+                      ? const Icon(Icons.check_circle_rounded,
+                          color: VynkColors.success, size: 20)
+                      : _usernameAvailable == false
+                          ? const Icon(Icons.cancel_rounded,
+                              color: VynkColors.nope, size: 20)
+                          : null,
+            ),
+          ),
+          if (_usernameHint != null) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: Text(
+                _usernameHint!,
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _usernameAvailable == true
+                      ? VynkColors.success
+                      : _usernameAvailable == false
+                          ? VynkColors.nope
+                          : VynkColors.textMuted,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           TextField(
             controller: _email,

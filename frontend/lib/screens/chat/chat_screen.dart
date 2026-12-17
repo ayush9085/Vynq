@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../models/api_models.dart';
 import '../../motion.dart';
 import '../../services/api_service.dart';
+import '../../services/notification_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../widgets/vynk_components.dart';
@@ -16,12 +17,16 @@ class ChatScreen extends StatefulWidget {
   final String otherUserId;
   final String otherUserName;
   final String otherUserMbti;
+  final String? otherUserUsername;
+  final String? otherUserPhotoVersion;
 
   const ChatScreen({
     super.key,
     required this.otherUserId,
     required this.otherUserName,
     required this.otherUserMbti,
+    this.otherUserUsername,
+    this.otherUserPhotoVersion,
   });
 
   @override
@@ -38,7 +43,10 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _loading = true;
   String? _loadError;
   String? _myUserId;
+  String? _resolvedUsername;
+  String? _resolvedPhotoVersion;
   Timer? _pollTimer;
+  int _loadGeneration = 0;
 
   List<_UiMessage> _messages = [];
   List<String> _icebreakers = const [
@@ -51,6 +59,9 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    _resolvedUsername = widget.otherUserUsername;
+    _resolvedPhotoVersion = widget.otherUserPhotoVersion;
+    NotificationService.instance.activeChatUserId = widget.otherUserId;
     _messageController.addListener(_onTextChanged);
     _initChat();
   }
@@ -64,6 +75,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    if (NotificationService.instance.activeChatUserId == widget.otherUserId) {
+      NotificationService.instance.activeChatUserId = null;
+    }
     _pollTimer?.cancel();
     _messageController.removeListener(_onTextChanged);
     _messageController.dispose();
@@ -76,9 +90,22 @@ class _ChatScreenState extends State<ChatScreen> {
     _myUserId = await _api.userId();
     await _loadMessages();
     _loadIcebreakers();
+    _loadOtherProfileMeta();
     _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       _loadMessages(silent: true);
     });
+  }
+
+  Future<void> _loadOtherProfileMeta() async {
+    if (_resolvedPhotoVersion != null && _resolvedUsername != null) return;
+    try {
+      final detail = await _api.getMatchDetail(widget.otherUserId);
+      if (!mounted) return;
+      setState(() {
+        _resolvedUsername ??= detail.username;
+        _resolvedPhotoVersion ??= detail.photoVersion;
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadIcebreakers() async {
@@ -98,9 +125,10 @@ class _ChatScreenState extends State<ChatScreen> {
       });
     }
 
+    final gen = ++_loadGeneration;
     try {
       final serverMsgs = await _api.getConversation(widget.otherUserId);
-      if (!mounted) return;
+      if (!mounted || gen != _loadGeneration) return;
 
       final mapped = serverMsgs.map((m) => _fromServer(m)).toList();
       final pendingOrFailed =
@@ -113,6 +141,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _loading = false;
         _loadError = null;
       });
+      NotificationService.instance.refreshNow();
 
       if (hadNew || !silent) {
         _scrollToBottom(immediate: !silent);
@@ -211,10 +240,14 @@ class _ChatScreenState extends State<ChatScreen> {
         content: text,
       );
       if (!mounted) return;
+      _loadGeneration++;
       setState(() {
         final idx = _messages.indexWhere((m) => m.id == localId);
+        final alreadySynced = _messages.any((m) => m.id == sent.id);
         final confirmed = _fromServer(sent);
-        if (idx != -1) {
+        if (alreadySynced) {
+          _messages.removeWhere((m) => m.id == localId);
+        } else if (idx != -1) {
           _messages[idx] = confirmed;
         } else {
           _messages.add(confirmed);
@@ -261,7 +294,11 @@ class _ChatScreenState extends State<ChatScreen> {
               radius: 18,
               backgroundColor: VynkColors.surfaceLight,
               backgroundImage: CachedNetworkImageProvider(
-                VynkImages.profileThumb(widget.otherUserName),
+                VynkImages.userPhoto(
+                  userId: widget.otherUserId,
+                  photoVersion: _resolvedPhotoVersion,
+                  fallbackSeed: widget.otherUserName,
+                ),
               ),
             ),
             const SizedBox(width: 10),
@@ -290,11 +327,18 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                       ),
                       const SizedBox(width: 5),
-                      Text(
-                        'Connected',
-                        style: GoogleFonts.outfit(
-                          color: VynkColors.textSecondary,
-                          fontSize: 11,
+                      Flexible(
+                        child: Text(
+                          _resolvedUsername != null &&
+                                  _resolvedUsername!.isNotEmpty
+                              ? '@$_resolvedUsername • Connected'
+                              : 'Connected',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.textSecondary,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     ],
@@ -643,7 +687,11 @@ class _ChatScreenState extends State<ChatScreen> {
               radius: 34,
               backgroundColor: VynkColors.surfaceLight,
               backgroundImage: CachedNetworkImageProvider(
-                VynkImages.profileThumb(widget.otherUserName),
+                VynkImages.userPhoto(
+                  userId: widget.otherUserId,
+                  photoVersion: _resolvedPhotoVersion,
+                  fallbackSeed: widget.otherUserName,
+                ),
               ),
             ),
             const SizedBox(height: 14),

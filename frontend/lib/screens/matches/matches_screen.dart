@@ -48,6 +48,16 @@ class _MatchesScreenState extends State<MatchesScreen>
   int _passed = 0;
   int _superLiked = 0;
 
+  // Name / @username search state
+  bool _searchOpen = false;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  Timer? _searchDebounce;
+  String _searchQuery = '';
+  bool _searchLoading = false;
+  String? _searchError;
+  List<MatchItem> _searchResults = [];
+
   @override
   void initState() {
     super.initState();
@@ -62,9 +72,67 @@ class _MatchesScreenState extends State<MatchesScreen>
   @override
   void dispose() {
     _boostTimer?.cancel();
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    _searchFocus.dispose();
     _cardAnimController.dispose();
     _dragOffset.dispose();
     super.dispose();
+  }
+
+  void _toggleSearch() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _searchOpen = !_searchOpen;
+      if (!_searchOpen) {
+        _searchDebounce?.cancel();
+        _searchController.clear();
+        _searchQuery = '';
+        _searchResults = [];
+        _searchError = null;
+        _searchLoading = false;
+        _searchFocus.unfocus();
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _searchFocus.requestFocus();
+        });
+      }
+    });
+  }
+
+  void _onSearchChanged(String raw) {
+    _searchDebounce?.cancel();
+    final trimmed = raw.trim();
+    setState(() {
+      _searchQuery = raw;
+      if (trimmed.isEmpty) {
+        _searchResults = [];
+        _searchLoading = false;
+        _searchError = null;
+      } else {
+        _searchLoading = true;
+        _searchError = null;
+      }
+    });
+    if (trimmed.isEmpty) return;
+
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () async {
+      try {
+        final results = await _api.searchUsers(trimmed);
+        if (!mounted || _searchController.text.trim() != trimmed) return;
+        setState(() {
+          _searchResults = results;
+          _searchLoading = false;
+          _searchError = null;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _searchLoading = false;
+          _searchError = e.toString().replaceAll('Exception: ', '');
+        });
+      }
+    });
   }
 
   void _onCardAnimTick() {
@@ -211,18 +279,25 @@ class _MatchesScreenState extends State<MatchesScreen>
     _dragOffset.value = Offset.zero;
     setState(() {});
 
-    // Persist swipe without blocking UI flow.
-    _api.recordSwipe(targetUserId: current.matchUserId, action: action).catchError((_) {});
+    // Persist swipe & check if it created a mutual match.
+    var dialogShown = false;
+    final highCompatMatch =
+        (action == 'like' || action == 'super') && current.compatibilityScore >= 84;
 
-    final isMatch = (action == 'like' || action == 'super') &&
-        current.compatibilityScore >= 84;
-
-    if (isMatch) {
+    if (highCompatMatch) {
+      dialogShown = true;
       ScaffoldMessenger.of(context).clearSnackBars();
       _showItsAMatchDialog(current, action == 'super');
     } else {
       _showActionSnack(current, action);
     }
+
+    _api.recordSwipe(targetUserId: current.matchUserId, action: action).then((mutualMatch) {
+      if (mutualMatch && !dialogShown && mounted) {
+        ScaffoldMessenger.of(context).clearSnackBars();
+        _showItsAMatchDialog(current, action == 'super');
+      }
+    }).catchError((_) {});
   }
 
   void _rewind() {
@@ -387,7 +462,11 @@ class _MatchesScreenState extends State<MatchesScreen>
                                   radius: 34,
                                   backgroundColor: VynkColors.surfaceLight,
                                   backgroundImage: CachedNetworkImageProvider(
-                                    VynkImages.profileThumb(match.name),
+                                    VynkImages.userPhoto(
+                                      userId: match.matchUserId,
+                                      photoVersion: match.photoVersion,
+                                      fallbackSeed: match.name,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -448,10 +527,21 @@ class _MatchesScreenState extends State<MatchesScreen>
                         const SizedBox(width: 12),
                         Expanded(
                           child: VynkButton(
-                            label: 'View Profile',
+                            label: 'Message',
+                            icon: Icons.chat_bubble_rounded,
                             onPressed: () {
                               Navigator.of(ctx).pop();
-                              context.push('/home/match-detail', extra: match);
+                              context.push(
+                                '/chat/${match.matchUserId}',
+                                extra: {
+                                  'name': match.name,
+                                  'mbti': match.mbti,
+                                  if (match.photoVersion != null)
+                                    'photoVersion': match.photoVersion!,
+                                  if (match.username != null)
+                                    'username': match.username!,
+                                },
+                              );
                             },
                             variant: VynkButtonVariant.primary,
                             height: 48,
@@ -540,74 +630,137 @@ class _MatchesScreenState extends State<MatchesScreen>
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 20,
-        title: Row(
-          children: [
-            const VynkAppIcon(
-              size: 28,
-              variant: VynkIconVariant.gradient,
-              borderRadius: 8,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              'Discover',
-              style: GoogleFonts.outfit(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-                fontSize: 22,
-                letterSpacing: -0.5,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          Semantics(
-            button: true,
-            toggled: _boosting,
-            label: _boosting ? 'Boost active ${_boostText()}' : 'Activate profile boost',
-            child: VynkScaleTap(
-              onTap: _toggleBoost,
-              child: AnimatedContainer(
-                duration: VynkMotion.resolve(context, VynkMotion.normal),
-                curve: VynkMotion.easeOut,
-                margin: const EdgeInsets.only(right: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  gradient: _boosting ? VynkColors.heroGradient : null,
-                  color: _boosting ? null : VynkColors.surfaceLight,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: _boosting
-                      ? VynkColors.primaryGlow(opacity: 0.25)
-                      : null,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.bolt_rounded,
-                      size: 16,
-                      color: _boosting ? Colors.white : VynkColors.gold,
+        title: AnimatedSwitcher(
+          duration: VynkMotion.resolve(context, VynkMotion.normal),
+          switchInCurve: VynkMotion.easeOut,
+          switchOutCurve: VynkMotion.easeIn,
+          child: _searchOpen
+              ? TextField(
+                  key: const ValueKey('discover_search_field'),
+                  controller: _searchController,
+                  focusNode: _searchFocus,
+                  onChanged: _onSearchChanged,
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.textPrimary,
+                    fontSize: 15,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Search name or @username...',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
                     ),
-                    const SizedBox(width: 4),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide:
+                          const BorderSide(color: VynkColors.borderSubtle),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      borderSide: const BorderSide(
+                        color: VynkColors.primary,
+                        width: 1.4,
+                      ),
+                    ),
+                  ),
+                )
+              : Row(
+                  key: const ValueKey('discover_title'),
+                  children: [
+                    const VynkAppIcon(
+                      size: 28,
+                      variant: VynkIconVariant.gradient,
+                      borderRadius: 8,
+                    ),
+                    const SizedBox(width: 10),
                     Text(
-                      _boostText(),
-                      maxLines: 1,
-                      softWrap: false,
+                      'Discover',
                       style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: _boosting
-                            ? Colors.white
-                            : VynkColors.textSecondary,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 22,
+                        letterSpacing: -0.5,
                       ),
                     ),
                   ],
                 ),
+        ),
+        actions: [
+          Semantics(
+            button: true,
+            label: _searchOpen ? 'Close search' : 'Search people',
+            child: IconButton(
+              onPressed: _toggleSearch,
+              tooltip: _searchOpen ? 'Close search' : 'Search people',
+              icon: VynkMorphIcon(
+                icon: _searchOpen ? Icons.close_rounded : Icons.search_rounded,
+                color: VynkColors.textPrimary,
+                size: 22,
               ),
             ),
           ),
+          if (!_searchOpen)
+            Semantics(
+              button: true,
+              toggled: _boosting,
+              label: _boosting
+                  ? 'Boost active ${_boostText()}'
+                  : 'Activate profile boost',
+              child: VynkScaleTap(
+                onTap: _toggleBoost,
+                child: AnimatedContainer(
+                  duration: VynkMotion.resolve(context, VynkMotion.normal),
+                  curve: VynkMotion.easeOut,
+                  margin: const EdgeInsets.only(right: 16),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    gradient: _boosting ? VynkColors.heroGradient : null,
+                    color: _boosting ? null : VynkColors.surfaceLight,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: _boosting
+                        ? VynkColors.primaryGlow(opacity: 0.25)
+                        : null,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.bolt_rounded,
+                        size: 16,
+                        color: _boosting ? Colors.white : VynkColors.gold,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _boostText(),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: GoogleFonts.outfit(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: _boosting
+                              ? Colors.white
+                              : VynkColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
+            const SizedBox(width: 8),
         ],
       ),
-      body: Column(
+      body: _searchOpen && _searchQuery.trim().isNotEmpty
+          ? _buildSearchBody()
+          : Column(
         children: [
           // Filter chips
           Padding(
@@ -785,6 +938,190 @@ class _MatchesScreenState extends State<MatchesScreen>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSearchBody() {
+    if (_searchLoading) {
+      return ListView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        itemCount: 4,
+        itemBuilder: (_, _) => Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: VynkColors.surface,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: const Row(
+            children: [
+              VynkSkeletonBox(width: 50, height: 50, borderRadius: 25),
+              SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    VynkSkeletonBox(width: 140, height: 15, borderRadius: 6),
+                    SizedBox(height: 8),
+                    VynkSkeletonBox(width: 90, height: 12, borderRadius: 6),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_searchError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Text(
+            _searchError!,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.outfit(color: VynkColors.textSecondary),
+          ),
+        ),
+      );
+    }
+
+    if (_searchResults.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.person_search_rounded,
+                size: 52,
+                color: VynkColors.textMuted,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'No people matched "${_searchQuery.trim()}"',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 17,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Try searching by first name, full name, or @username.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textMuted,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      itemCount: _searchResults.length,
+      itemBuilder: (context, index) {
+        final person = _searchResults[index];
+        final photoUrl = VynkImages.userPhoto(
+          userId: person.matchUserId,
+          photoVersion: person.photoVersion,
+          fallbackSeed: person.name,
+        );
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            color: VynkColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => context.push('/home/match-detail', extra: person),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 26,
+                    backgroundColor: VynkColors.surfaceLight,
+                    backgroundImage: CachedNetworkImageProvider(photoUrl),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                person.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.outfit(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                            if (person.mbti != '----') ...[
+                              const SizedBox(width: 6),
+                              VynkPersonalityBadge(
+                                mbti: person.mbti,
+                                fontSize: 10,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          person.username != null && person.username!.isNotEmpty
+                              ? '@${person.username} • ${person.compatibilityScore.toInt()}% match'
+                              : '${person.compatibilityScore.toInt()}% compatibility',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Message ${person.name}',
+                    icon: const Icon(
+                      Icons.chat_bubble_rounded,
+                      color: VynkColors.primaryLight,
+                      size: 20,
+                    ),
+                    onPressed: () => context.push(
+                      '/chat/${person.matchUserId}',
+                      extra: {
+                        'name': person.name,
+                        'mbti': person.mbti,
+                        if (person.photoVersion != null)
+                          'photoVersion': person.photoVersion!,
+                        if (person.username != null)
+                          'username': person.username!,
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1071,6 +1408,19 @@ class _SwipeCard extends StatelessWidget {
               ),
             ],
           ),
+          if (match.username != null && match.username!.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              '@${match.username}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.outfit(
+                color: VynkColors.primaryLight,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
           const SizedBox(height: 6),
           Row(
             children: [
@@ -1164,7 +1514,11 @@ class _SwipeCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 CachedNetworkImage(
-                  imageUrl: VynkImages.profilePortrait(match.name),
+                  imageUrl: VynkImages.userPhoto(
+                    userId: match.matchUserId,
+                    photoVersion: match.photoVersion,
+                    fallbackSeed: match.name,
+                  ),
                   fit: BoxFit.cover,
                   placeholder: (ctx, url) => Container(
                     color: VynkColors.surfaceLight,

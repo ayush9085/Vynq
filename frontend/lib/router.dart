@@ -121,6 +121,14 @@ final router = GoRouter(
         StatefulShellBranch(
           routes: [
             GoRoute(
+              path: '/home/chat',
+              builder: (context, state) => const ChatListScreen(),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
               path: '/home/likes',
               builder: (context, state) => const LikesScreen(),
             ),
@@ -166,6 +174,8 @@ final router = GoRouter(
             otherUserId: userId,
             otherUserName: extra?['name'] ?? 'User',
             otherUserMbti: extra?['mbti'] ?? '',
+            otherUserUsername: extra?['username'],
+            otherUserPhotoVersion: extra?['photoVersion'],
           ),
         );
       },

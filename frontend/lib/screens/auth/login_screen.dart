@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../motion.dart';
 import '../../services/api_service.dart';
+import '../../services/notification_service.dart';
 import '../../theme.dart';
 import '../../widgets/vynk_components.dart';
 
@@ -36,7 +37,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final passText = _password.text;
 
     if (emailText.isEmpty || passText.isEmpty) {
-      setState(() => _error = 'Please enter both email and password');
+      setState(() => _error = 'Please enter your email or @username and password');
       return;
     }
 
@@ -47,6 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       await _api.login(email: emailText, password: passText);
+      NotificationService.instance.startPolling();
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -168,9 +170,9 @@ class _LoginScreenState extends State<LoginScreen> {
             autofillHints: const [AutofillHints.email],
             style: const TextStyle(color: VynkColors.textPrimary),
             decoration: InputDecoration(
-              hintText: 'Email address',
+              hintText: 'Email or @username',
               prefixIcon: Icon(
-                Icons.email_outlined,
+                Icons.alternate_email_rounded,
                 color: VynkColors.textMuted.withValues(alpha: 0.8),
               ),
             ),

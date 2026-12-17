@@ -16,6 +16,7 @@ if __package__ and __package__.startswith("backend"):
     )
     from .user import get_current_user_id
     from ..services.compatibility import get_mbti_compatibility, get_top_matches_for_type, get_full_matrix
+    from ..services.matching import compute_match
 else:
     from database.connection import get_db
     from database.models import (
@@ -28,6 +29,7 @@ else:
     )
     from routes.user import get_current_user_id
     from services.compatibility import get_mbti_compatibility, get_top_matches_for_type, get_full_matrix
+    from services.matching import compute_match
 
 router = APIRouter(prefix="/api/extras", tags=["extras"])
 
@@ -116,14 +118,193 @@ async def record_swipe(
     user_id: str = Depends(get_current_user_id),
 ):
     db = get_db()
+    ts = now_utc().isoformat()
     doc = {
         "user_id": user_id,
         "target_user_id": payload.target_user_id,
         "action": payload.action,
-        "timestamp": now_utc().isoformat(),
+        "timestamp": ts,
     }
     await db.swipe_actions.insert_one(doc)
-    return {"status": "recorded"}
+
+    is_match = False
+    if payload.action in ("like", "super") and payload.target_user_id != user_id:
+        me = (
+            await db.users.find_one(
+                {"_id": ObjectId(user_id)},
+                {"first_name": 1, "last_name": 1, "username": 1},
+            )
+            if ObjectId.is_valid(user_id)
+            else None
+        )
+        target = (
+            await db.users.find_one(
+                {"_id": ObjectId(payload.target_user_id)},
+                {"first_name": 1, "last_name": 1, "username": 1},
+            )
+            if ObjectId.is_valid(payload.target_user_id)
+            else None
+        )
+        me_name = (
+            f"{me.get('first_name', '')} {me.get('last_name', '')}".strip()
+            if me
+            else ""
+        ) or (me.get("username") if me else None) or "Someone"
+        target_name = (
+            f"{target.get('first_name', '')} {target.get('last_name', '')}".strip()
+            if target
+            else ""
+        ) or (target.get("username") if target else None) or "Someone"
+
+        reverse_like = await db.swipe_actions.find_one(
+            {
+                "user_id": payload.target_user_id,
+                "target_user_id": user_id,
+                "action": {"$in": ["like", "super"]},
+            }
+        )
+        if reverse_like:
+            is_match = True
+            pair = sorted([user_id, payload.target_user_id])
+            await db.matches.update_one(
+                {"users": pair},
+                {"$setOnInsert": {"users": pair, "created_at": ts}},
+                upsert=True,
+            )
+            await db.notifications.insert_many(
+                [
+                    {
+                        "user_id": payload.target_user_id,
+                        "type": "match",
+                        "title": "It's a Match!",
+                        "body": f"You and {me_name} liked each other.",
+                        "actor_id": user_id,
+                        "ref_id": user_id,
+                        "created_at": ts,
+                        "read": False,
+                    },
+                    {
+                        "user_id": user_id,
+                        "type": "match",
+                        "title": "It's a Match!",
+                        "body": f"You and {target_name} liked each other.",
+                        "actor_id": payload.target_user_id,
+                        "ref_id": payload.target_user_id,
+                        "created_at": ts,
+                        "read": False,
+                    },
+                ]
+            )
+        else:
+            notif_type = "super_like" if payload.action == "super" else "like"
+            existing_unread = await db.notifications.find_one(
+                {
+                    "user_id": payload.target_user_id,
+                    "type": notif_type,
+                    "actor_id": user_id,
+                    "read": False,
+                },
+                {"_id": 1},
+            )
+            if not existing_unread:
+                await db.notifications.insert_one(
+                    {
+                        "user_id": payload.target_user_id,
+                        "type": notif_type,
+                        "title": "New Super Like!" if payload.action == "super" else "Someone Likes You",
+                        "body": (
+                            f"{me_name} super-liked your profile."
+                            if payload.action == "super"
+                            else f"{me_name} liked your profile."
+                        ),
+                        "actor_id": user_id,
+                        "ref_id": user_id,
+                        "created_at": ts,
+                        "read": False,
+                    }
+                )
+
+    return {"status": "recorded", "matched": is_match}
+
+
+@router.get("/likes-received", response_model=list[dict])
+async def likes_received(user_id: str = Depends(get_current_user_id)):
+    """Return real users who liked or super-liked the current user."""
+    db = get_db()
+    me = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not me:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    blocked_ids = set(me.get("blocked_users", []))
+
+    # Incoming likes newest first
+    incoming_cursor = db.swipe_actions.find(
+        {"target_user_id": user_id, "action": {"$in": ["like", "super"]}}
+    ).sort("_id", -1)
+    incoming_swipes = await incoming_cursor.to_list(length=200)
+
+    latest_by_sender: dict[str, dict] = {}
+    for s in incoming_swipes:
+        sid = s.get("user_id", "")
+        if sid and sid != user_id and sid not in blocked_ids and sid not in latest_by_sender:
+            latest_by_sender[sid] = s
+
+    if not latest_by_sender:
+        return []
+
+    # Check my own swipes so we know who I already liked back (mutual match) or passed
+    my_swipes_cursor = db.swipe_actions.find(
+        {"user_id": user_id, "target_user_id": {"$in": list(latest_by_sender.keys())}}
+    ).sort("_id", -1)
+    my_swipes = await my_swipes_cursor.to_list(length=200)
+    my_latest_action: dict[str, str] = {}
+    for s in my_swipes:
+        tid = s.get("target_user_id", "")
+        if tid and tid not in my_latest_action:
+            my_latest_action[tid] = s.get("action", "")
+
+    sender_oids = [ObjectId(sid) for sid in latest_by_sender if ObjectId.is_valid(sid)]
+    senders = await db.users.find({"_id": {"$in": sender_oids}}).to_list(length=len(sender_oids))
+    senders_by_id = {str(u["_id"]): u for u in senders}
+
+    me_for_match = dict(me)
+    if not me_for_match.get("mbti"):
+        me_for_match["mbti"] = "ENFP"
+
+    results = []
+    for sid, swipe in latest_by_sender.items():
+        if my_latest_action.get(sid) == "pass":
+            continue
+        other = senders_by_id.get(sid)
+        if not other:
+            continue
+        other_for_match = dict(other)
+        if not other_for_match.get("mbti"):
+            other_for_match["mbti"] = "ENFP"
+
+        res = compute_match(me_for_match, other_for_match)
+        name = f"{other.get('first_name', '')} {other.get('last_name', '')}".strip()
+        is_match = my_latest_action.get(sid) in ("like", "super")
+        results.append(
+            {
+                "match_user_id": sid,
+                "name": name or (other.get("username") or "Vynk Member"),
+                "username": other.get("username"),
+                "age": other.get("age"),
+                "mbti": other.get("mbti") or "----",
+                "compatibility_score": res["compatibility_score"],
+                "shared_interests": res["shared_interests"],
+                "explanation": res["explanation"],
+                "reasons": res["reasons"],
+                "bio": other.get("bio"),
+                "photo_version": other.get("photo_version"),
+                "action": swipe.get("action", "like"),
+                "timestamp": swipe.get("timestamp", ""),
+                "is_match": is_match,
+            }
+        )
+
+    return results
 
 
 @router.get("/analytics", response_model=SwipeStats)

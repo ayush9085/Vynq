@@ -1,0 +1,237 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/api_models.dart';
+import '../router.dart';
+import 'api_service.dart';
+
+/// Manages real-time notification polling, Android system notifications,
+/// unread tab badges, and notification tap routing.
+class NotificationService with WidgetsBindingObserver {
+  NotificationService._();
+  static final NotificationService instance = NotificationService._();
+
+  static const _seenIdsKey = 'vynk_seen_notif_ids';
+  static const _channelId = 'vynk_alerts_v1';
+  static const _channelName = 'Vynk Alerts';
+  static const _channelDesc = 'Notifications for messages, likes, and matches';
+
+  final ApiService _api = ApiService();
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+
+  final ValueNotifier<int> unreadMessages = ValueNotifier<int>(0);
+  final ValueNotifier<int> unreadLikes = ValueNotifier<int>(0);
+  final ValueNotifier<int> unreadTotal = ValueNotifier<int>(0);
+  final ValueNotifier<List<NotificationEventModel>> events =
+      ValueNotifier<List<NotificationEventModel>>(const []);
+
+  bool _initialized = false;
+  bool _running = false;
+  Timer? _pollTimer;
+  String? activeChatUserId;
+  final Set<String> _seenIds = {};
+
+  Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
+    WidgetsBinding.instance.addObserver(this);
+
+    await _loadSeenIds();
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        const androidInit =
+            AndroidInitializationSettings('@mipmap/ic_launcher');
+        const initSettings = InitializationSettings(android: androidInit);
+        await _plugin.initialize(
+          initSettings,
+          onDidReceiveNotificationResponse: _onTapNotification,
+        );
+
+        final androidImpl =
+            _plugin.resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        if (androidImpl != null) {
+          await androidImpl.createNotificationChannel(
+            const AndroidNotificationChannel(
+              _channelId,
+              _channelName,
+              description: _channelDesc,
+              importance: Importance.high,
+            ),
+          );
+          await androidImpl.requestNotificationsPermission();
+        }
+      } catch (_) {
+        // Ignore plugin init failures in widget/unit test environments.
+      }
+    }
+  }
+
+  Future<void> startPolling() async {
+    await init();
+    if (_running) return;
+    _running = true;
+    unawaited(refreshNow());
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 6),
+      (_) => unawaited(refreshNow()),
+    );
+  }
+
+  void stopPolling({bool clearCounts = false}) {
+    _running = false;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    if (clearCounts) {
+      unreadMessages.value = 0;
+      unreadLikes.value = 0;
+      unreadTotal.value = 0;
+      events.value = const [];
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _running) {
+      unawaited(refreshNow());
+    }
+  }
+
+  Future<void> refreshNow() async {
+    try {
+      final token = await _api.token();
+      if (token == null || token.isEmpty) {
+        stopPolling(clearCounts: true);
+        return;
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      final alertsEnabled = prefs.getBool('vynk_pref_alerts') ?? true;
+
+      final feed = await _api.getNotificationFeed();
+      unreadMessages.value = feed.unreadMessagesCount;
+      unreadLikes.value = feed.unreadLikesCount;
+      unreadTotal.value = feed.unreadCount;
+      events.value = feed.events;
+
+      if (!alertsEnabled) {
+        for (final e in feed.events) {
+          _seenIds.add(e.id);
+        }
+        await _saveSeenIds();
+        return;
+      }
+
+      bool addedSeen = false;
+      for (final e in feed.events.reversed) {
+        if (e.read || _seenIds.contains(e.id)) continue;
+        _seenIds.add(e.id);
+        addedSeen = true;
+
+        // Avoid redundant OS alert if already inside this exact chat screen.
+        if (e.type == 'message' && activeChatUserId == e.actorId) {
+          continue;
+        }
+        await _showLocalNotification(e);
+      }
+      if (addedSeen) {
+        await _saveSeenIds();
+      }
+    } catch (e) {
+      final msg = e.toString();
+      if (msg.contains('401') || msg.contains('expired session')) {
+        stopPolling(clearCounts: true);
+      }
+    }
+  }
+
+  Future<void> markRead({String? type, String? actorId}) async {
+    try {
+      await _api.markNotificationsRead(type: type, actorId: actorId);
+      await refreshNow();
+    } catch (_) {}
+  }
+
+  Future<void> _showLocalNotification(NotificationEventModel event) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      const androidDetails = AndroidNotificationDetails(
+        _channelId,
+        _channelName,
+        channelDescription: _channelDesc,
+        importance: Importance.high,
+        priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
+      );
+      const details = NotificationDetails(android: androidDetails);
+      final payload = jsonEncode({
+        'type': event.type,
+        'actor_id': event.actorId,
+        'actor_name': event.actorName,
+        'actor_mbti': event.actorMbti,
+        'actor_photo_version': event.actorPhotoVersion,
+        'actor_username': event.actorUsername,
+      });
+      await _plugin.show(
+        event.id.hashCode & 0x7fffffff,
+        event.title,
+        event.body,
+        details,
+        payload: payload,
+      );
+    } catch (_) {}
+  }
+
+  void _onTapNotification(NotificationResponse response) {
+    final raw = response.payload;
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final type = data['type'] as String? ?? '';
+      final actorId = data['actor_id'] as String? ?? '';
+      if (type == 'message' && actorId.isNotEmpty) {
+        router.push(
+          '/chat/$actorId',
+          extra: {
+            'name': (data['actor_name'] as String?) ?? 'User',
+            'mbti': (data['actor_mbti'] as String?) ?? '',
+            if (data['actor_photo_version'] != null)
+              'photoVersion': data['actor_photo_version'] as String,
+            if (data['actor_username'] != null)
+              'username': data['actor_username'] as String,
+          },
+        );
+      } else if (type == 'like' || type == 'super_like' || type == 'match') {
+        router.go('/home/likes');
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadSeenIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_seenIdsKey) ?? const [];
+      _seenIds
+        ..clear()
+        ..addAll(list);
+    } catch (_) {}
+  }
+
+  Future<void> _saveSeenIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final trimmed = _seenIds.length > 200
+          ? _seenIds.toList().sublist(_seenIds.length - 200)
+          : _seenIds.toList();
+      await prefs.setStringList(_seenIdsKey, trimmed);
+    } catch (_) {}
+  }
+}

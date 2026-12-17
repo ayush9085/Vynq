@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -58,6 +59,7 @@ class ApiService {
     required String email,
     required String firstName,
     required String lastName,
+    String? username,
     required String password,
   }) async {
     final response = await http.post(
@@ -67,6 +69,8 @@ class ApiService {
         'email': email,
         'first_name': firstName,
         'last_name': lastName,
+        if (username != null && username.trim().isNotEmpty)
+          'username': username.trim(),
         'password': password,
       }),
     );
@@ -164,6 +168,110 @@ class ApiService {
     );
   }
 
+  Future<UsernameCheckResult> checkUsername(String username) async {
+    final clean = username.trim().replaceFirst(RegExp(r'^@+'), '');
+    if (clean.isEmpty) {
+      return const UsernameCheckResult(
+        username: '',
+        valid: false,
+        available: false,
+        reason: 'Username is required',
+      );
+    }
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/users/check-username/${Uri.encodeComponent(clean)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return UsernameCheckResult.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<UserProfile> updateProfile({
+    String? firstName,
+    String? lastName,
+    String? username,
+    int? age,
+    String? gender,
+    String? bio,
+    List<String>? interests,
+  }) async {
+    final headers = await _authHeaders();
+    final body = <String, dynamic>{
+      'first_name': ?firstName,
+      'last_name': ?lastName,
+      'username': ?username,
+      'age': ?age,
+      'gender': ?gender,
+      'bio': ?bio,
+      'interests': ?interests,
+    };
+
+    final response = await http.patch(
+      Uri.parse('$baseUrl/api/users/me'),
+      headers: headers,
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return UserProfile.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<String> uploadProfilePhoto(
+    Uint8List bytes, {
+    String contentType = 'image/jpeg',
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/users/me/photo'),
+      headers: headers,
+      body: jsonEncode({
+        'image_base64': base64Encode(bytes),
+        'content_type': contentType,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return data['photo_version'] as String;
+  }
+
+  Future<void> deleteProfilePhoto() async {
+    final headers = await _authHeaders();
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/users/me/photo'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<List<MatchItem>> searchUsers(String query, {int limit = 25}) async {
+    final clean = query.trim();
+    if (clean.isEmpty) return [];
+    final headers = await _authHeaders();
+    final uri = Uri.parse('$baseUrl/api/users/search').replace(
+      queryParameters: {'q': clean, 'limit': '$limit'},
+    );
+    final response = await http.get(uri, headers: headers);
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final list = jsonDecode(response.body) as List<dynamic>;
+    return list
+        .map((e) => MatchItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   // ── Matches ──
 
   Future<List<MatchItem>> findMatches() async {
@@ -182,6 +290,20 @@ class ApiService {
     return list
         .map((e) => MatchItem.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<MatchItem> getMatchDetail(String matchUserId) async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/matches/$matchUserId'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return MatchItem.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
   }
 
   // ── Chat ──
@@ -266,18 +388,71 @@ class ApiService {
 
   // ── Analytics ──
 
-  Future<void> recordSwipe({
+  Future<bool> recordSwipe({
     required String targetUserId,
     required String action,
   }) async {
     final headers = await _authHeaders();
 
-    await http.post(
+    final response = await http.post(
       Uri.parse('$baseUrl/api/extras/swipe'),
       headers: headers,
       body: jsonEncode({
         'target_user_id': targetUserId,
         'action': action,
+      }),
+    );
+    if (response.statusCode != 200) return false;
+    try {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      return (data['matched'] as bool?) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<LikeReceivedItem>> getLikesReceived() async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/extras/likes-received'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final list = jsonDecode(response.body) as List<dynamic>;
+    return list
+        .map((e) => LikeReceivedItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<NotificationFeedModel> getNotificationFeed() async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/notifications/feed'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return NotificationFeedModel.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> markNotificationsRead({
+    List<String>? ids,
+    String? type,
+    String? actorId,
+  }) async {
+    final headers = await _authHeaders();
+    await http.post(
+      Uri.parse('$baseUrl/api/notifications/read'),
+      headers: headers,
+      body: jsonEncode({
+        'ids': ?ids,
+        'type': ?type,
+        'actor_id': ?actorId,
       }),
     );
   }

@@ -261,7 +261,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   void _openChat() {
     context.push(
       '/chat/${match.matchUserId}',
-      extra: {'name': match.name, 'mbti': match.mbti},
+      extra: {
+        'name': match.name,
+        'mbti': match.mbti,
+        if (match.photoVersion != null) 'photoVersion': match.photoVersion!,
+        if (match.username != null) 'username': match.username!,
+      },
     );
   }
 
@@ -292,7 +297,11 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 fit: StackFit.expand,
                 children: [
                   CachedNetworkImage(
-                    imageUrl: VynkImages.profilePortrait(match.name),
+                    imageUrl: VynkImages.userPhoto(
+                      userId: match.matchUserId,
+                      photoVersion: match.photoVersion,
+                      fallbackSeed: match.name,
+                    ),
                     fit: BoxFit.cover,
                     placeholder: (ctx, url) => Container(
                       color: VynkColors.surfaceLight,
@@ -341,6 +350,18 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                                   color: Colors.white,
                                 ),
                               ),
+                              if (match.username != null &&
+                                  match.username!.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  '@${match.username}',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: VynkColors.primaryLight,
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 6),
                               Row(
                                 children: [

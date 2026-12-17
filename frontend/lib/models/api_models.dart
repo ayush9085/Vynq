@@ -47,31 +47,40 @@ class MbtiResult {
 class MatchItem {
   final String matchUserId;
   final String name;
+  final String? username;
   final String mbti;
   final double compatibilityScore;
   final List<String> sharedInterests;
   final String explanation;
   final List<String> reasons;
+  final String? bio;
+  final String? photoVersion;
 
   MatchItem({
     required this.matchUserId,
     required this.name,
+    this.username,
     required this.mbti,
     required this.compatibilityScore,
     required this.sharedInterests,
     required this.explanation,
     required this.reasons,
+    this.bio,
+    this.photoVersion,
   });
 
   factory MatchItem.fromJson(Map<String, dynamic> json) {
     return MatchItem(
       matchUserId: json['match_user_id'] as String,
       name: json['name'] as String,
+      username: json['username'] as String?,
       mbti: json['mbti'] as String,
       compatibilityScore: (json['compatibility_score'] as num).toDouble(),
       sharedInterests: List<String>.from(json['shared_interests'] as List),
       explanation: json['explanation'] as String,
       reasons: List<String>.from(json['reasons'] as List),
+      bio: json['bio'] as String?,
+      photoVersion: json['photo_version'] as String?,
     );
   }
 }
@@ -80,21 +89,27 @@ class UserProfile {
   final String id;
   final String firstName;
   final String lastName;
+  final String? username;
   final int? age;
   final String? gender;
+  final String? bio;
   final List<String> interests;
   final String? mbti;
   final double? confidence;
+  final String? photoVersion;
 
   UserProfile({
     required this.id,
     required this.firstName,
     required this.lastName,
+    this.username,
     this.age,
     this.gender,
+    this.bio,
     required this.interests,
     this.mbti,
     this.confidence,
+    this.photoVersion,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -102,11 +117,14 @@ class UserProfile {
       id: json['id'] as String,
       firstName: json['first_name'] as String,
       lastName: json['last_name'] as String,
+      username: json['username'] as String?,
       age: json['age'] as int?,
       gender: json['gender'] as String?,
+      bio: json['bio'] as String?,
       interests: List<String>.from(json['interests'] as List? ?? []),
       mbti: json['mbti'] as String?,
       confidence: (json['mbti_confidence'] as num?)?.toDouble(),
+      photoVersion: json['photo_version'] as String?,
     );
   }
 }
@@ -145,28 +163,158 @@ class ChatMessage {
 class Conversation {
   final String userId;
   final String name;
+  final String? username;
   final String mbti;
+  final String? photoVersion;
   final String lastMessage;
   final String timestamp;
   final bool isSender;
+  final int unreadCount;
 
   Conversation({
     required this.userId,
     required this.name,
+    this.username,
     required this.mbti,
+    this.photoVersion,
     required this.lastMessage,
     required this.timestamp,
     required this.isSender,
+    this.unreadCount = 0,
   });
 
   factory Conversation.fromJson(Map<String, dynamic> json) {
     return Conversation(
       userId: json['user_id'] as String,
       name: json['name'] as String,
+      username: json['username'] as String?,
       mbti: (json['mbti'] as String?) ?? '',
+      photoVersion: json['photo_version'] as String?,
       lastMessage: json['last_message'] as String,
       timestamp: json['timestamp'] as String,
       isSender: (json['is_sender'] as bool?) ?? false,
+      unreadCount: (json['unread_count'] as int?) ?? 0,
+    );
+  }
+}
+
+class UsernameCheckResult {
+  final String username;
+  final bool valid;
+  final bool available;
+  final String? reason;
+
+  const UsernameCheckResult({
+    required this.username,
+    required this.valid,
+    required this.available,
+    this.reason,
+  });
+
+  factory UsernameCheckResult.fromJson(Map<String, dynamic> json) {
+    return UsernameCheckResult(
+      username: (json['username'] as String?) ?? '',
+      valid: (json['valid'] as bool?) ?? false,
+      available: (json['available'] as bool?) ?? false,
+      reason: json['reason'] as String?,
+    );
+  }
+}
+
+class LikeReceivedItem {
+  final MatchItem match;
+  final int? age;
+  final String action;
+  final String timestamp;
+  final bool isMatch;
+
+  LikeReceivedItem({
+    required this.match,
+    this.age,
+    required this.action,
+    required this.timestamp,
+    this.isMatch = false,
+  });
+
+  factory LikeReceivedItem.fromJson(Map<String, dynamic> json) {
+    return LikeReceivedItem(
+      match: MatchItem.fromJson(json),
+      age: json['age'] as int?,
+      action: (json['action'] as String?) ?? 'like',
+      timestamp: (json['timestamp'] as String?) ?? '',
+      isMatch: (json['is_match'] as bool?) ?? false,
+    );
+  }
+}
+
+class NotificationEventModel {
+  final String id;
+  final String type;
+  final String title;
+  final String body;
+  final String actorId;
+  final String actorName;
+  final String? actorUsername;
+  final String actorMbti;
+  final String? actorPhotoVersion;
+  final String? refId;
+  final String createdAt;
+  final bool read;
+
+  NotificationEventModel({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.body,
+    required this.actorId,
+    required this.actorName,
+    this.actorUsername,
+    this.actorMbti = '',
+    this.actorPhotoVersion,
+    this.refId,
+    required this.createdAt,
+    this.read = false,
+  });
+
+  factory NotificationEventModel.fromJson(Map<String, dynamic> json) {
+    return NotificationEventModel(
+      id: json['id'] as String,
+      type: (json['type'] as String?) ?? 'info',
+      title: (json['title'] as String?) ?? 'Vynk',
+      body: (json['body'] as String?) ?? '',
+      actorId: (json['actor_id'] as String?) ?? '',
+      actorName: (json['actor_name'] as String?) ?? 'Someone',
+      actorUsername: json['actor_username'] as String?,
+      actorMbti: (json['actor_mbti'] as String?) ?? '',
+      actorPhotoVersion: json['actor_photo_version'] as String?,
+      refId: json['ref_id'] as String?,
+      createdAt: (json['created_at'] as String?) ?? '',
+      read: (json['read'] as bool?) ?? false,
+    );
+  }
+}
+
+class NotificationFeedModel {
+  final int unreadCount;
+  final int unreadMessagesCount;
+  final int unreadLikesCount;
+  final List<NotificationEventModel> events;
+
+  const NotificationFeedModel({
+    this.unreadCount = 0,
+    this.unreadMessagesCount = 0,
+    this.unreadLikesCount = 0,
+    this.events = const [],
+  });
+
+  factory NotificationFeedModel.fromJson(Map<String, dynamic> json) {
+    return NotificationFeedModel(
+      unreadCount: (json['unread_count'] as int?) ?? 0,
+      unreadMessagesCount: (json['unread_messages_count'] as int?) ?? 0,
+      unreadLikesCount: (json['unread_likes_count'] as int?) ?? 0,
+      events: ((json['events'] as List?) ?? [])
+          .map((e) => NotificationEventModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
   }
 }
