@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../motion.dart';
 import '../../theme.dart';
 import '../../widgets/vynk_components.dart';
 
@@ -15,6 +16,7 @@ class ChemistryScreen extends StatefulWidget {
 class _ChemistryScreenState extends State<ChemistryScreen> {
   String _mbti1 = 'ENFP';
   String _mbti2 = 'INTJ';
+  int _swapCount = 0;
 
   final List<String> _types = const [
     'INTJ', 'INTP', 'ENTJ', 'ENTP',
@@ -22,6 +24,16 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
     'ISTJ', 'ISFJ', 'ESTJ', 'ESFJ',
     'ISTP', 'ISFP', 'ESTP', 'ESFP',
   ];
+
+  void _swapTypes() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      final tmp = _mbti1;
+      _mbti1 = _mbti2;
+      _mbti2 = tmp;
+      _swapCount++;
+    });
+  }
 
   Map<String, dynamic> _calculateChemistry(String type1, String type2) {
     if (type1 == type2) {
@@ -41,7 +53,6 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
       };
     }
 
-    // High compatibility pairs
     final complementaryPairs = {
       'ENFP': ['INTJ', 'INFJ'],
       'INTJ': ['ENFP', 'ENTP'],
@@ -71,7 +82,6 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
       };
     }
 
-    // Default dynamic calculation
     int shared = 0;
     for (int i = 0; i < 4; i++) {
       if (type1[i] == type2[i]) shared++;
@@ -104,7 +114,13 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
       appBar: AppBar(
         backgroundColor: VynkColors.background,
         elevation: 0,
-        leading: const BackButton(color: Colors.white),
+        leadingWidth: 64,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: VynkBackButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ),
         title: Text(
           'MBTI Chemistry Calculator',
           style: GoogleFonts.outfit(
@@ -118,7 +134,6 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            // Selectors in Glass Card
             VynkGlassCard(
               padding: const EdgeInsets.all(18),
               borderRadius: 22,
@@ -139,6 +154,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                         ),
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: _mbti1,
                           dropdownColor: VynkColors.cardElevated,
                           style: GoogleFonts.outfit(
@@ -146,22 +162,27 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                             fontWeight: FontWeight.w800,
                             fontSize: 16,
                           ),
-                          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: VynkColors.primary),
+                          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                              color: VynkColors.primary),
                           decoration: InputDecoration(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
                             fillColor: VynkColors.surfaceLight,
                             filled: true,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(color: VynkColors.borderSubtle),
+                              borderSide:
+                                  const BorderSide(color: VynkColors.borderSubtle),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(color: VynkColors.borderSubtle),
+                              borderSide:
+                                  const BorderSide(color: VynkColors.borderSubtle),
                             ),
                           ),
                           items: _types
-                              .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                              .map((t) =>
+                                  DropdownMenuItem(value: t, child: Text(t)))
                               .toList(),
                           onChanged: (val) => setState(() => _mbti1 = val!),
                         ),
@@ -169,15 +190,37 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: VynkColors.surfaceLight,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: VynkColors.borderSubtle),
+                    padding: const EdgeInsets.only(left: 8, right: 8, top: 20),
+                    child: Semantics(
+                      button: true,
+                      label: 'Swap personality types',
+                      child: Tooltip(
+                        message: 'Swap types',
+                        child: VynkScaleTap(
+                          onTap: _swapTypes,
+                          child: AnimatedRotation(
+                            turns: _swapCount * 0.5,
+                            duration:
+                                VynkMotion.resolve(context, VynkMotion.normal),
+                            curve: VynkMotion.easeOut,
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: VynkColors.surfaceLight,
+                                shape: BoxShape.circle,
+                                border:
+                                    Border.all(color: VynkColors.borderSubtle),
+                              ),
+                              child: const Icon(
+                                Icons.swap_horiz_rounded,
+                                color: VynkColors.primary,
+                                size: 22,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      child: const Icon(Icons.bolt_rounded, color: VynkColors.primary, size: 22),
                     ),
                   ),
                   Expanded(
@@ -195,6 +238,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                         ),
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: _mbti2,
                           dropdownColor: VynkColors.cardElevated,
                           style: GoogleFonts.outfit(
@@ -202,22 +246,27 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                             fontWeight: FontWeight.w800,
                             fontSize: 16,
                           ),
-                          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: VynkColors.accent),
+                          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                              color: VynkColors.accentLight),
                           decoration: InputDecoration(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
                             fillColor: VynkColors.surfaceLight,
                             filled: true,
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(color: VynkColors.borderSubtle),
+                              borderSide:
+                                  const BorderSide(color: VynkColors.borderSubtle),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(color: VynkColors.borderSubtle),
+                              borderSide:
+                                  const BorderSide(color: VynkColors.borderSubtle),
                             ),
                           ),
                           items: _types
-                              .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                              .map((t) =>
+                                  DropdownMenuItem(value: t, child: Text(t)))
                               .toList(),
                           onChanged: (val) => setState(() => _mbti2 = val!),
                         ),
@@ -226,22 +275,23 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                   ),
                 ],
               ),
-            ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.05, end: 0),
+            ),
             const SizedBox(height: 20),
 
-            // Main Score Hero Card
+            // Main Score Hero Card with rolling counter
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(26),
               decoration: BoxDecoration(
                 gradient: VynkColors.heroGradient,
                 borderRadius: BorderRadius.circular(28),
-                boxShadow: VynkColors.primaryGlow(opacity: 0.35),
+                boxShadow: VynkColors.primaryGlow(opacity: 0.32),
               ),
               child: Column(
                 children: [
-                  Text(
-                    '$score%',
+                  VynkAnimatedCounter(
+                    value: score,
+                    suffix: '%',
                     style: GoogleFonts.outfit(
                       color: Colors.white,
                       fontSize: 56,
@@ -249,30 +299,37 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                       letterSpacing: -1,
                     ),
                   ),
-                  Text(
-                    result['label'],
-                    style: GoogleFonts.outfit(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                  AnimatedSwitcher(
+                    duration: VynkMotion.resolve(context, VynkMotion.fast),
+                    child: Text(
+                      result['label'] as String,
+                      key: ValueKey(result['label']),
+                      style: GoogleFonts.outfit(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    result['summary'],
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.outfit(
-                      color: Colors.white.withValues(alpha: 0.95),
-                      fontSize: 14,
-                      height: 1.4,
+                  AnimatedSwitcher(
+                    duration: VynkMotion.resolve(context, VynkMotion.normal),
+                    child: Text(
+                      result['summary'] as String,
+                      key: ValueKey(result['summary']),
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.outfit(
+                        color: Colors.white.withValues(alpha: 0.95),
+                        fontSize: 14,
+                        height: 1.4,
+                      ),
                     ),
                   ),
                 ],
               ),
-            ).animate().fadeIn(delay: 200.ms).scale(begin: const Offset(0.95, 0.95)),
+            ),
             const SizedBox(height: 24),
 
-            // Dimension breakdown header
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -286,17 +343,19 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Metric breakdown bars
-            _buildMetricBar('Emotional Connection', result['emotional'] as int, VynkColors.primary),
+            _buildMetricBar(context, 'Emotional Connection',
+                result['emotional'] as int, VynkColors.primary),
             const SizedBox(height: 10),
-            _buildMetricBar('Communication Flow', result['communication'] as int, VynkColors.accent),
+            _buildMetricBar(context, 'Communication Flow',
+                result['communication'] as int, VynkColors.accentLight),
             const SizedBox(height: 10),
-            _buildMetricBar('Intellectual Spark', result['intellectual'] as int, VynkColors.gold),
+            _buildMetricBar(context, 'Intellectual Spark',
+                result['intellectual'] as int, VynkColors.gold),
             const SizedBox(height: 10),
-            _buildMetricBar('Conflict Resolution', result['conflict'] as int, VynkColors.success),
+            _buildMetricBar(context, 'Conflict Resolution',
+                result['conflict'] as int, VynkColors.success),
             const SizedBox(height: 24),
 
-            // Dating tips
             VynkGlassCard(
               padding: const EdgeInsets.all(20),
               borderRadius: 22,
@@ -305,7 +364,8 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.lightbulb_rounded, color: VynkColors.gold, size: 22),
+                      const Icon(Icons.lightbulb_rounded,
+                          color: VynkColors.gold, size: 22),
                       const SizedBox(width: 10),
                       Text(
                         'Dating Advice & Tips',
@@ -324,7 +384,11 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('• ', style: TextStyle(color: VynkColors.primary, fontSize: 18, height: 1.2)),
+                          const Text('• ',
+                              style: TextStyle(
+                                  color: VynkColors.primary,
+                                  fontSize: 18,
+                                  height: 1.2)),
                           Expanded(
                             child: Text(
                               tip,
@@ -341,7 +405,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                   ),
                 ],
               ),
-            ).animate().fadeIn(delay: 400.ms),
+            ),
             const SizedBox(height: 24),
           ],
         ),
@@ -349,7 +413,13 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
     );
   }
 
-  Widget _buildMetricBar(String label, int val, Color accentColor) {
+  Widget _buildMetricBar(
+    BuildContext context,
+    String label,
+    int val,
+    Color accentColor,
+  ) {
+    final target = val / 100.0;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -370,8 +440,9 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                   fontSize: 14,
                 ),
               ),
-              Text(
-                '$val%',
+              VynkAnimatedCounter(
+                value: val,
+                suffix: '%',
                 style: GoogleFonts.outfit(
                   color: accentColor,
                   fontWeight: FontWeight.w800,
@@ -383,11 +454,18 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: val / 100.0,
-              minHeight: 8,
-              backgroundColor: VynkColors.surfaceLight,
-              valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: target, end: target),
+              duration: VynkMotion.resolve(context, VynkMotion.normal),
+              curve: VynkMotion.easeOut,
+              builder: (context, animVal, _) {
+                return LinearProgressIndicator(
+                  value: animVal,
+                  minHeight: 8,
+                  backgroundColor: VynkColors.surfaceLight,
+                  valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                );
+              },
             ),
           ),
         ],

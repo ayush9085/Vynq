@@ -71,6 +71,19 @@ class VynkColors {
       spreadRadius: 2,
     ),
   ];
+
+  static List<BoxShadow> surfaceShadow({
+    Color tint = const Color(0xFF0A0A18),
+    double opacity = 0.42,
+    double blurRadius = 20,
+    Offset offset = const Offset(0, 6),
+  }) => [
+    BoxShadow(
+      color: tint.withValues(alpha: opacity),
+      blurRadius: blurRadius,
+      offset: offset,
+    ),
+  ];
 }
 
 ThemeData buildTheme() {
@@ -200,8 +213,28 @@ ThemeData buildTheme() {
     snackBarTheme: SnackBarThemeData(
       backgroundColor: VynkColors.surface,
       contentTextStyle: const TextStyle(color: VynkColors.textPrimary),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       behavior: SnackBarBehavior.floating,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: VynkColors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: VynkColors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: VynkColors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: VynkColors.borderSubtle),
+      ),
     ),
     bottomNavigationBarTheme: const BottomNavigationBarThemeData(
       backgroundColor: Colors.transparent,

@@ -30,6 +30,9 @@ async def send_message(
     if not sender:
         raise HTTPException(status_code=404, detail="Sender not found")
 
+    if not ObjectId.is_valid(payload.receiver_id):
+        raise HTTPException(status_code=404, detail="Receiver not found")
+
     receiver = await db.users.find_one({"_id": ObjectId(payload.receiver_id)})
     if not receiver:
         raise HTTPException(status_code=404, detail="Receiver not found")

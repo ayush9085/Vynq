@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/api_models.dart';
+import '../../motion.dart';
 import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../widgets/vynk_components.dart';
@@ -22,7 +23,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String _gender = 'Prefer not to say';
   final List<String> _selectedInterests = [];
 
-  // 8 response controllers for each question
   final Map<String, TextEditingController> _responseControllers = {
     '1': TextEditingController(),
     '2': TextEditingController(),
@@ -35,7 +35,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   };
 
   int _step = 0;
+  bool _stepForward = true;
   bool _loading = false;
+  bool _success = false;
   String? _error;
 
   static const _totalSteps = 5;
@@ -70,7 +72,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void _nextStep() {
     setState(() => _error = null);
     if (_step == 0) {
-      final parsedAge = int.tryParse(_age.text);
+      final parsedAge = int.tryParse(_age.text.trim());
       if (parsedAge == null || parsedAge < 18 || parsedAge > 100) {
         setState(() => _error = 'Please enter a valid age (18+)');
         return;
@@ -83,16 +85,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
 
     if (_step < _totalSteps - 1) {
-      setState(() => _step += 1);
+      HapticFeedback.selectionClick();
+      setState(() {
+        _stepForward = true;
+        _step += 1;
+      });
     } else {
       _submit();
     }
   }
 
+  void _prevStep() {
+    if (_step <= 0) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _stepForward = false;
+      _step -= 1;
+      _error = null;
+    });
+  }
+
   Future<void> _submit() async {
-    final parsedAge = int.tryParse(_age.text);
+    final parsedAge = int.tryParse(_age.text.trim());
     if (parsedAge == null) {
       setState(() {
+        _stepForward = false;
         _step = 0;
         _error = 'Please enter a valid age';
       });
@@ -100,6 +117,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     if (_selectedInterests.isEmpty) {
       setState(() {
+        _stepForward = false;
         _step = 1;
         _error = 'Select at least one interest';
       });
@@ -126,16 +144,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         responses: responses,
       );
       if (!mounted) return;
-      context.go('/analysis', extra: result);
+      setState(() {
+        _loading = false;
+        _success = true;
+      });
+      await Future<void>.delayed(VynkMotion.confirmPause);
+      if (mounted) context.go('/analysis', extra: result);
     } catch (e) {
-      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = e.toString().replaceAll('Exception: ', '');
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final reduce = VynkMotion.reduceMotion(context);
     final pages = [
       _buildStepBasicInfo(),
       _buildStepInterests(),
@@ -155,29 +182,30 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             color: VynkColors.textSecondary,
           ),
         ),
+        leadingWidth: 64,
         leading: _step > 0
-            ? IconButton(
-                onPressed: () => setState(() {
-                  _step -= 1;
-                  _error = null;
-                }),
-                icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+            ? Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: VynkBackButton(onPressed: _prevStep),
               )
             : null,
       ),
       body: SafeArea(
         child: Column(
           children: [
-            // Segmented Progress Bar
+            // Smooth Segmented Progress Bar
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
               child: Row(
                 children: List.generate(_totalSteps, (index) {
                   final isDone = index <= _step;
                   return Expanded(
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: VynkMotion.resolve(context, VynkMotion.normal),
+                      curve: VynkMotion.easeOut,
                       height: 5,
-                      margin: EdgeInsets.only(right: index == _totalSteps - 1 ? 0 : 6),
+                      margin: EdgeInsets.only(
+                          right: index == _totalSteps - 1 ? 0 : 6),
                       decoration: BoxDecoration(
                         gradient: isDone ? VynkColors.heroGradient : null,
                         color: isDone ? null : VynkColors.surfaceLight,
@@ -188,48 +216,66 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 }),
               ),
             ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: VynkColors.nope.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: VynkColors.nope.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_outline, size: 18, color: VynkColors.nope),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _error!,
-                          style: GoogleFonts.outfit(
-                            color: VynkColors.nope,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
+            AnimatedSwitcher(
+              duration: VynkMotion.resolve(context, VynkMotion.fast),
+              switchInCurve: VynkMotion.easeOut,
+              switchOutCurve: VynkMotion.easeIn,
+              child: _error != null
+                  ? Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        key: ValueKey(_error),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 6),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: VynkColors.nope.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: VynkColors.nope.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.info_outline_rounded,
+                                  size: 18, color: VynkColors.nope),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _error!,
+                                  style: GoogleFonts.outfit(
+                                    color: VynkColors.nope,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ).animate().fadeIn().shake(),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             Expanded(
               child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 320),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
+                duration: VynkMotion.resolve(context, VynkMotion.medium),
+                switchInCurve: VynkMotion.easeOut,
+                switchOutCurve: VynkMotion.easeIn,
                 transitionBuilder: (child, animation) {
+                  if (reduce) return child;
+                  final isIncoming = child.key == ValueKey(_step);
+                  final offsetDir = _stepForward ? 0.06 : -0.06;
+                  final begin = isIncoming
+                      ? Offset(offsetDir, 0)
+                      : Offset(-offsetDir, 0);
                   return FadeTransition(
                     opacity: animation,
                     child: SlideTransition(
                       position: Tween<Offset>(
-                        begin: const Offset(0.08, 0),
+                        begin: begin,
                         end: Offset.zero,
                       ).animate(animation),
                       child: child,
@@ -242,12 +288,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
               ),
             ),
-            // Bottom CTA button
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
               child: VynkButton(
-                onPressed: _loading ? null : _nextStep,
+                onPressed: (_loading || _success) ? null : _nextStep,
                 loading: _loading,
+                success: _success,
+                successLabel: 'Ready',
                 label: _step < _totalSteps - 1
                     ? 'Continue'
                     : 'Calculate Personality Match ✨',
@@ -263,9 +310,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // — Step 0: Basic Info —
   Widget _buildStepBasicInfo() {
     return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -293,7 +340,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 TextField(
                   controller: _age,
                   keyboardType: TextInputType.number,
-                  style: const TextStyle(color: VynkColors.textPrimary, fontSize: 16),
+                  textInputAction: TextInputAction.done,
+                  style: const TextStyle(
+                      color: VynkColors.textPrimary, fontSize: 16),
                   decoration: const InputDecoration(
                     hintText: 'Enter your age (e.g. 22)',
                     prefixIcon: Icon(Icons.cake_outlined),
@@ -311,12 +360,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: _gender,
+                  isExpanded: true,
                   dropdownColor: VynkColors.surface,
-                  style: const TextStyle(color: VynkColors.textPrimary, fontSize: 15),
+                  style: const TextStyle(
+                      color: VynkColors.textPrimary, fontSize: 15),
                   items: const [
                     DropdownMenuItem(value: 'Male', child: Text('Male')),
                     DropdownMenuItem(value: 'Female', child: Text('Female')),
-                    DropdownMenuItem(value: 'Non-binary', child: Text('Non-binary')),
+                    DropdownMenuItem(
+                        value: 'Non-binary', child: Text('Non-binary')),
                     DropdownMenuItem(value: 'Other', child: Text('Other')),
                     DropdownMenuItem(
                       value: 'Prefer not to say',
@@ -337,7 +389,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // — Step 1: Interests —
   Widget _buildStepInterests() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -356,61 +407,67 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             children: _interestData.map((item) {
               final selected =
                   _selectedInterests.contains(item.$2.toLowerCase());
-              return GestureDetector(
-                onTap: () {
-                  setState(() {
-                    final val = item.$2.toLowerCase();
-                    if (selected) {
-                      _selectedInterests.remove(val);
-                    } else {
-                      _selectedInterests.add(val);
-                    }
-                  });
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? VynkColors.primary.withValues(alpha: 0.18)
-                        : VynkColors.surfaceLight.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(
-                      color: selected
-                          ? VynkColors.primary
-                          : Colors.white.withValues(alpha: 0.08),
-                      width: selected ? 1.5 : 1,
+              return Semantics(
+                button: true,
+                selected: selected,
+                label: item.$2,
+                child: VynkScaleTap(
+                  onTap: () {
+                    setState(() {
+                      final val = item.$2.toLowerCase();
+                      if (selected) {
+                        _selectedInterests.remove(val);
+                      } else {
+                        _selectedInterests.add(val);
+                      }
+                    });
+                  },
+                  child: AnimatedContainer(
+                    duration: VynkMotion.resolve(context, VynkMotion.fast),
+                    curve: VynkMotion.easeOut,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
                     ),
-                    boxShadow: selected
-                        ? [
-                            BoxShadow(
-                              color: VynkColors.primary.withValues(alpha: 0.25),
-                              blurRadius: 12,
-                              spreadRadius: 1,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(item.$1, style: const TextStyle(fontSize: 18)),
-                      const SizedBox(width: 8),
-                      Text(
-                        item.$2,
-                        style: GoogleFonts.outfit(
-                          color: selected
-                              ? Colors.white
-                              : VynkColors.textSecondary,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          fontSize: 14,
-                        ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? VynkColors.primary.withValues(alpha: 0.18)
+                          : VynkColors.surfaceLight.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: selected
+                            ? VynkColors.primary
+                            : Colors.white.withValues(alpha: 0.08),
+                        width: selected ? 1.5 : 1,
                       ),
-                    ],
+                      boxShadow: selected
+                          ? [
+                              BoxShadow(
+                                color:
+                                    VynkColors.primary.withValues(alpha: 0.25),
+                                blurRadius: 12,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(item.$1, style: const TextStyle(fontSize: 18)),
+                        const SizedBox(width: 8),
+                        Text(
+                          item.$2,
+                          style: GoogleFonts.outfit(
+                            color: selected
+                                ? Colors.white
+                                : VynkColors.textSecondary,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w500,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -433,10 +490,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   size: 18,
                   color: VynkColors.accentLight,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
+                VynkAnimatedCounter(
+                  value: _selectedInterests.length,
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.accentLight,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '${_selectedInterests.length} selected — will be highlighted when you match with someone who shares them.',
+                    'selected — highlighted when you share them with a match.',
                     style: GoogleFonts.outfit(
                       color: VynkColors.textSecondary,
                       fontSize: 12,
@@ -452,9 +518,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // — Step 2: Personality Q1-Q2 (E/I axis focus) —
   Widget _buildStepPersonality1() {
     return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -465,7 +531,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'Answer naturally. These questions measure the Extraversion vs. Introversion spectrum.',
           ),
           const SizedBox(height: 12),
-          _axisHint('E/I Spectrum', 'Extraversion (Social Energy) vs. Introversion (Solitary Recharge)'),
+          _axisHint('E/I Spectrum',
+              'Extraversion (Social Energy) vs. Introversion (Solitary Recharge)'),
           const SizedBox(height: 18),
           _promptCard(
             '1',
@@ -482,9 +549,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // — Step 3: Personality Q3-Q5 (S/N, T/F axes) —
   Widget _buildStepPersonality2() {
     return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -495,7 +562,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'These questions analyze how you take in information and evaluate options.',
           ),
           const SizedBox(height: 12),
-          _axisHint('S/N + T/F', 'Sensing / Intuition  •  Thinking / Feeling'),
+          _axisHint(
+              'S/N + T/F', 'Sensing / Intuition  •  Thinking / Feeling'),
           const SizedBox(height: 18),
           _promptCard(
             '3',
@@ -517,9 +585,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // — Step 4: Personality Q6-Q8 (J/P axis + wrap-up) —
   Widget _buildStepPersonality3() {
     return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -530,7 +598,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'Final prompts to determine your Judging vs. Perceiving orientation.',
           ),
           const SizedBox(height: 12),
-          _axisHint('J/P Spectrum', 'Judging (Structure & Plans) vs. Perceiving (Flexibility & Flow)'),
+          _axisHint('J/P Spectrum',
+              'Judging (Structure & Plans) vs. Perceiving (Flexibility & Flow)'),
           const SizedBox(height: 18),
           _promptCard(
             '6',

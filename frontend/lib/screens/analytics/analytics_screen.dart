@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../motion.dart';
 import '../../theme.dart';
 import '../../widgets/vynk_components.dart';
 
@@ -10,12 +10,20 @@ class AnalyticsDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduce = VynkMotion.reduceMotion(context);
+
     return Scaffold(
       backgroundColor: VynkColors.background,
       appBar: AppBar(
         backgroundColor: VynkColors.background,
         elevation: 0,
-        leading: const BackButton(color: Colors.white),
+        leadingWidth: 64,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: VynkBackButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ),
         title: Text(
           'Analytics & Insights',
           style: GoogleFonts.outfit(
@@ -36,21 +44,24 @@ class AnalyticsDashboardScreen extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: VynkColors.heroGradient,
                 borderRadius: BorderRadius.circular(24),
-                boxShadow: VynkColors.primaryGlow(opacity: 0.3),
+                boxShadow: VynkColors.primaryGlow(opacity: 0.28),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.psychology_rounded, color: Colors.white, size: 24),
+                      const Icon(Icons.psychology_rounded,
+                          color: Colors.white, size: 24),
                       const SizedBox(width: 10),
-                      Text(
-                        'Personality Profile Summary',
-                        style: GoogleFonts.outfit(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 18,
+                      Expanded(
+                        child: Text(
+                          'Personality Profile Summary',
+                          style: GoogleFonts.outfit(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 18,
+                          ),
                         ),
                       ),
                     ],
@@ -66,7 +77,7 @@ class AnalyticsDashboardScreen extends StatelessWidget {
                   ),
                 ],
               ),
-            ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.05, end: 0),
+            ),
             const SizedBox(height: 28),
 
             Text(
@@ -87,13 +98,17 @@ class AnalyticsDashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            _buildSpectrumBar('Extraversion (E)', 'Introversion (I)', 0.65, VynkColors.primary),
+            _buildSpectrumBar(
+                context, 'Extraversion (E)', 'Introversion (I)', 0.65, VynkColors.primary, reduce),
             const SizedBox(height: 12),
-            _buildSpectrumBar('Intuition (N)', 'Sensing (S)', 0.82, VynkColors.accent),
+            _buildSpectrumBar(
+                context, 'Intuition (N)', 'Sensing (S)', 0.82, VynkColors.accentLight, reduce),
             const SizedBox(height: 12),
-            _buildSpectrumBar('Feeling (F)', 'Thinking (T)', 0.74, VynkColors.superLike),
+            _buildSpectrumBar(
+                context, 'Feeling (F)', 'Thinking (T)', 0.74, VynkColors.superLike, reduce),
             const SizedBox(height: 12),
-            _buildSpectrumBar('Perceiving (P)', 'Judging (J)', 0.58, VynkColors.gold),
+            _buildSpectrumBar(
+                context, 'Perceiving (P)', 'Judging (J)', 0.58, VynkColors.gold, reduce),
             const SizedBox(height: 24),
 
             // Deep Dive Glass Card
@@ -105,14 +120,17 @@ class AnalyticsDashboardScreen extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.auto_graph_rounded, color: VynkColors.primary, size: 22),
+                      const Icon(Icons.auto_graph_rounded,
+                          color: VynkColors.primary, size: 22),
                       const SizedBox(width: 10),
-                      Text(
-                        'Synthesis Methodology',
-                        style: GoogleFonts.outfit(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
+                      Expanded(
+                        child: Text(
+                          'Synthesis Methodology',
+                          style: GoogleFonts.outfit(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
                         ),
                       ),
                     ],
@@ -128,7 +146,7 @@ class AnalyticsDashboardScreen extends StatelessWidget {
                   ),
                 ],
               ),
-            ).animate().fadeIn(delay: 300.ms),
+            ),
             const SizedBox(height: 24),
           ],
         ),
@@ -136,7 +154,14 @@ class AnalyticsDashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSpectrumBar(String left, String right, double val, Color accentColor) {
+  Widget _buildSpectrumBar(
+    BuildContext context,
+    String left,
+    String right,
+    double val,
+    Color accentColor,
+    bool reduce,
+  ) {
     final pct = (val * 100).toInt();
 
     return Container(
@@ -153,15 +178,20 @@ class AnalyticsDashboardScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                left,
-                style: GoogleFonts.outfit(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
+              Flexible(
+                child: Text(
+                  left,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
                 ),
               ),
               Container(
+                margin: const EdgeInsets.symmetric(horizontal: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: accentColor.withValues(alpha: 0.15),
@@ -176,11 +206,16 @@ class AnalyticsDashboardScreen extends StatelessWidget {
                   ),
                 ),
               ),
-              Text(
-                right,
-                style: GoogleFonts.outfit(
-                  color: VynkColors.textSecondary,
-                  fontSize: 13,
+              Flexible(
+                child: Text(
+                  right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.textSecondary,
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ],
@@ -188,11 +223,21 @@ class AnalyticsDashboardScreen extends StatelessWidget {
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: val,
-              minHeight: 8,
-              backgroundColor: VynkColors.surfaceLight,
-              valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: reduce ? val : 0.0, end: val),
+              duration: VynkMotion.resolve(
+                context,
+                const Duration(milliseconds: 650),
+              ),
+              curve: VynkMotion.easeOut,
+              builder: (context, animVal, _) {
+                return LinearProgressIndicator(
+                  value: animVal,
+                  minHeight: 8,
+                  backgroundColor: VynkColors.surfaceLight,
+                  valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                );
+              },
             ),
           ),
         ],

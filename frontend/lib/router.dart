@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models/api_models.dart';
+import 'motion.dart';
 import 'screens/analytics/analytics_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/calculator/chemistry_screen.dart';
@@ -19,6 +20,37 @@ import 'screens/onboarding/analysis_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'screens/profile/profile_screen.dart';
 import 'screens/splash_screen.dart';
+
+CustomTransitionPage<void> _vynkPage({
+  required GoRouterState state,
+  required Widget child,
+  Offset beginOffset = const Offset(0.05, 0),
+}) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: VynkMotion.medium,
+    reverseTransitionDuration: VynkMotion.normal,
+    transitionsBuilder: (context, animation, secondaryAnimation, page) {
+      if (VynkMotion.reduceMotion(context)) return page;
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: VynkMotion.easeOut,
+        reverseCurve: VynkMotion.easeIn,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: beginOffset,
+            end: Offset.zero,
+          ).animate(curved),
+          child: page,
+        ),
+      );
+    },
+  );
+}
 
 final router = GoRouter(
   initialLocation: '/',
@@ -50,9 +82,19 @@ final router = GoRouter(
     ),
     GoRoute(
       path: '/analysis',
-      builder: (context, state) {
-        final result = state.extra as MbtiResult;
-        return AnalysisScreen(result: result);
+      pageBuilder: (context, state) {
+        final result = state.extra is MbtiResult
+            ? state.extra as MbtiResult
+            : MbtiResult(
+                mbti: 'ENFP',
+                confidence: 0.85,
+                message: 'Your personality profile is ready.',
+              );
+        return _vynkPage(
+          state: state,
+          child: AnalysisScreen(result: result),
+          beginOffset: const Offset(0, 0.04),
+        );
       },
     ),
     StatefulShellRoute.indexedStack(
@@ -98,50 +140,51 @@ final router = GoRouter(
       path: '/home/match-detail',
       pageBuilder: (context, state) {
         final item = state.extra as MatchItem;
-        return CustomTransitionPage(
-          key: state.pageKey,
+        return _vynkPage(
+          state: state,
           child: MatchDetailScreen(match: item),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            return SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 1),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-              )),
-              child: child,
-            );
-          },
+          beginOffset: const Offset(0, 0.08),
         );
       },
     ),
     // Chat routes
     GoRoute(
       path: '/chat',
-      builder: (context, state) => const ChatListScreen(),
+      pageBuilder: (context, state) => _vynkPage(
+        state: state,
+        child: const ChatListScreen(),
+      ),
     ),
     GoRoute(
       path: '/chat/:userId',
-      builder: (context, state) {
+      pageBuilder: (context, state) {
         final userId = state.pathParameters['userId']!;
         final extra = state.extra as Map<String, String>?;
-        return ChatScreen(
-          otherUserId: userId,
-          otherUserName: extra?['name'] ?? 'User',
-          otherUserMbti: extra?['mbti'] ?? '',
+        return _vynkPage(
+          state: state,
+          child: ChatScreen(
+            otherUserId: userId,
+            otherUserName: extra?['name'] ?? 'User',
+            otherUserMbti: extra?['mbti'] ?? '',
+          ),
         );
       },
     ),
     // Analytics
     GoRoute(
       path: '/analytics',
-      builder: (context, state) => const AnalyticsDashboardScreen(),
+      pageBuilder: (context, state) => _vynkPage(
+        state: state,
+        child: const AnalyticsDashboardScreen(),
+      ),
     ),
     // MBTI Chemistry Calculator
     GoRoute(
       path: '/calculator',
-      builder: (context, state) => const ChemistryScreen(),
+      pageBuilder: (context, state) => _vynkPage(
+        state: state,
+        child: const ChemistryScreen(),
+      ),
     ),
   ],
 );

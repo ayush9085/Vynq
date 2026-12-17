@@ -1,6 +1,8 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../motion.dart';
 import '../theme.dart';
 
 /// Exact normalized 88-point contour coordinates of the VYNK smile crescent
@@ -396,6 +398,8 @@ class VynkGlassCard extends StatelessWidget {
   final Color? borderColor;
   final double borderWidth;
   final List<BoxShadow>? boxShadow;
+  final bool enableBlur;
+  final String? semanticLabel;
 
   const VynkGlassCard({
     super.key,
@@ -409,44 +413,56 @@ class VynkGlassCard extends StatelessWidget {
     this.borderColor,
     this.borderWidth = 1.0,
     this.boxShadow,
+    this.enableBlur = false,
+    this.semanticLabel,
   });
 
   @override
   Widget build(BuildContext context) {
-    Widget card = Container(
+    final resolvedFill = backgroundColor ??
+        (enableBlur
+            ? Colors.white.withValues(alpha: opacity)
+            : Color.alphaBlend(
+                Colors.white.withValues(alpha: opacity * 0.7),
+                VynkColors.card.withValues(alpha: 0.92),
+              ));
+
+    Widget inner = Padding(
+      padding: padding,
+      child: child,
+    );
+
+    if (enableBlur) {
+      inner = RepaintBoundary(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: inner,
+        ),
+      );
+    }
+
+    final Widget card = Container(
       margin: margin,
       decoration: BoxDecoration(
-        color: backgroundColor ?? Colors.white.withValues(alpha: opacity),
+        color: resolvedFill,
         borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(
           color: borderColor ?? Colors.white.withValues(alpha: 0.12),
           width: borderWidth,
         ),
         boxShadow: boxShadow ??
-            [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.3),
-                blurRadius: 20,
-                spreadRadius: 1,
-              ),
-            ],
+            VynkColors.surfaceShadow(opacity: 0.32, blurRadius: 18),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: Padding(
-            padding: padding,
-            child: child,
-          ),
-        ),
+        child: inner,
       ),
     );
 
     if (onTap != null) {
-      return GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
+      return VynkScaleTap(
+        onTap: onTap!,
+        semanticLabel: semanticLabel,
         child: card,
       );
     }
@@ -461,6 +477,8 @@ class VynkButton extends StatefulWidget {
   final String label;
   final VoidCallback? onPressed;
   final bool loading;
+  final bool success;
+  final String? successLabel;
   final IconData? icon;
   final VynkButtonVariant variant;
   final double height;
@@ -472,6 +490,8 @@ class VynkButton extends StatefulWidget {
     required this.label,
     required this.onPressed,
     this.loading = false,
+    this.success = false,
+    this.successLabel,
     this.icon,
     this.variant = VynkButtonVariant.primary,
     this.height = 54,
@@ -488,53 +508,126 @@ class _VynkButtonState extends State<VynkButton> {
 
   @override
   Widget build(BuildContext context) {
-    final bool disabled = widget.onPressed == null || widget.loading;
+    final bool busy = widget.loading || widget.success;
+    final bool disabled = widget.onPressed == null && !busy;
+    final bool nonInteractive = widget.onPressed == null || busy;
 
-    return AnimatedScale(
-      scale: _isPressed && !disabled ? 0.97 : 1.0,
-      duration: const Duration(milliseconds: 100),
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _isPressed = true),
-        onTapUp: (_) => setState(() => _isPressed = false),
-        onTapCancel: () => setState(() => _isPressed = false),
-        onTap: disabled ? null : widget.onPressed,
-        child: Container(
-          width: widget.width ?? double.infinity,
-          height: widget.height,
-          decoration: _buildDecoration(disabled),
-          child: Center(
-            child: widget.loading
-                ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: Colors.white,
-                    ),
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (widget.icon != null) ...[
-                        Icon(
-                          widget.icon,
-                          size: 19,
-                          color: _textColor(disabled),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      Text(
-                        widget.label,
-                        style: GoogleFonts.outfit(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                          color: _textColor(disabled),
-                        ),
-                      ),
-                    ],
+    final Widget content;
+    if (widget.success) {
+      content = Row(
+        key: const ValueKey('success'),
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const VynkCheckmarkDraw(size: 20, color: Colors.white),
+          if (widget.successLabel != null) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                widget.successLabel!,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    } else if (widget.loading) {
+      content = SizedBox(
+        key: const ValueKey('loading'),
+        width: 22,
+        height: 22,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.5,
+          color: _textColor(false),
+        ),
+      );
+    } else {
+      content = Row(
+        key: ValueKey('idle_${widget.label}'),
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (widget.icon != null) ...[
+            Icon(
+              widget.icon,
+              size: 19,
+              color: _textColor(disabled),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.outfit(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+                color: _textColor(disabled),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Semantics(
+      button: true,
+      enabled: !nonInteractive,
+      label: widget.success ? (widget.successLabel ?? widget.label) : widget.label,
+      child: AnimatedScale(
+        scale: _isPressed && !nonInteractive ? 0.97 : 1.0,
+        duration: VynkMotion.resolve(context, VynkMotion.instant),
+        curve: VynkMotion.easeOut,
+        child: GestureDetector(
+          onTapDown: nonInteractive
+              ? null
+              : (_) => setState(() => _isPressed = true),
+          onTapUp: nonInteractive
+              ? null
+              : (_) => setState(() => _isPressed = false),
+          onTapCancel: nonInteractive
+              ? null
+              : () => setState(() => _isPressed = false),
+          onTap: nonInteractive
+              ? null
+              : () {
+                  HapticFeedback.lightImpact();
+                  widget.onPressed?.call();
+                },
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: VynkMotion.resolve(context, VynkMotion.normal),
+            curve: VynkMotion.easeOut,
+            width: widget.width ?? double.infinity,
+            height: widget.height.clamp(48.0, 120.0),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            decoration: _buildDecoration(disabled),
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: VynkMotion.resolve(context, VynkMotion.fast),
+                switchInCurve: VynkMotion.easeOut,
+                switchOutCurve: VynkMotion.easeIn,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.92, end: 1.0).animate(anim),
+                    child: child,
                   ),
+                ),
+                child: content,
+              ),
+            ),
           ),
         ),
       ),
@@ -542,6 +635,19 @@ class _VynkButtonState extends State<VynkButton> {
   }
 
   BoxDecoration _buildDecoration(bool disabled) {
+    if (widget.success) {
+      return BoxDecoration(
+        color: VynkColors.success,
+        borderRadius: BorderRadius.circular(widget.borderRadius),
+        boxShadow: [
+          BoxShadow(
+            color: VynkColors.success.withValues(alpha: 0.35),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      );
+    }
     switch (widget.variant) {
       case VynkButtonVariant.primary:
         return BoxDecoration(
@@ -552,9 +658,8 @@ class _VynkButtonState extends State<VynkButton> {
               ? null
               : [
                   BoxShadow(
-                    color: VynkColors.primary.withValues(alpha: 0.4),
-                    blurRadius: 18,
-                    spreadRadius: 1,
+                    color: VynkColors.primary.withValues(alpha: 0.36),
+                    blurRadius: 16,
                     offset: const Offset(0, 4),
                   ),
                 ],
@@ -569,13 +674,7 @@ class _VynkButtonState extends State<VynkButton> {
             color: Colors.white.withValues(alpha: 0.2),
             width: 1.5,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 12,
-              offset: const Offset(0, 3),
-            ),
-          ],
+          boxShadow: VynkColors.surfaceShadow(opacity: 0.25, blurRadius: 12),
         );
       case VynkButtonVariant.outline:
         return BoxDecoration(
@@ -709,6 +808,728 @@ class VynkCompatibilityBadge extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Subtle tactile press wrapper with optional haptics and accessible semantics.
+class VynkScaleTap extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final String? semanticLabel;
+  final double pressedScale;
+  final bool enableHaptic;
+
+  const VynkScaleTap({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.semanticLabel,
+    this.pressedScale = 0.97,
+    this.enableHaptic = true,
+  });
+
+  @override
+  State<VynkScaleTap> createState() => _VynkScaleTapState();
+}
+
+class _VynkScaleTapState extends State<VynkScaleTap> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null || widget.onLongPress != null;
+    final inner = AnimatedScale(
+      scale: _pressed && enabled ? widget.pressedScale : 1.0,
+      duration: VynkMotion.resolve(context, VynkMotion.instant),
+      curve: VynkMotion.easeOut,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
+        onTap: widget.onTap == null
+            ? null
+            : () {
+                if (widget.enableHaptic) HapticFeedback.selectionClick();
+                widget.onTap!();
+              },
+        onLongPress: widget.onLongPress,
+        child: widget.child,
+      ),
+    );
+
+    if (widget.semanticLabel != null) {
+      return Semantics(
+        button: true,
+        enabled: enabled,
+        label: widget.semanticLabel,
+        child: inner,
+      );
+    }
+    return inner;
+  }
+}
+
+/// Odometer-style rolling number transition for meaningful counters.
+class VynkAnimatedCounter extends StatefulWidget {
+  final int value;
+  final String suffix;
+  final String prefix;
+  final TextStyle style;
+
+  const VynkAnimatedCounter({
+    super.key,
+    required this.value,
+    required this.style,
+    this.suffix = '',
+    this.prefix = '',
+  });
+
+  @override
+  State<VynkAnimatedCounter> createState() => _VynkAnimatedCounterState();
+}
+
+class _VynkAnimatedCounterState extends State<VynkAnimatedCounter> {
+  late int _prevValue;
+
+  @override
+  void initState() {
+    super.initState();
+    _prevValue = widget.value;
+  }
+
+  @override
+  void didUpdateWidget(covariant VynkAnimatedCounter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) {
+      _prevValue = oldWidget.value;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool increasing = widget.value >= _prevValue;
+    final duration = VynkMotion.resolve(context, VynkMotion.normal);
+
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: duration,
+        switchInCurve: VynkMotion.easeOut,
+        switchOutCurve: VynkMotion.easeIn,
+        transitionBuilder: (child, animation) {
+          if (duration == Duration.zero) return child;
+          final isIncoming = child.key == ValueKey<int>(widget.value);
+          final beginOffset = isIncoming
+              ? Offset(0, increasing ? 0.55 : -0.55)
+              : Offset(0, increasing ? -0.55 : 0.55);
+          return FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: beginOffset,
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
+          );
+        },
+        child: Text(
+          '${widget.prefix}${widget.value}${widget.suffix}',
+          key: ValueKey<int>(widget.value),
+          maxLines: 1,
+          softWrap: false,
+          style: widget.style,
+        ),
+      ),
+    );
+  }
+}
+
+/// Fast circle + checkmark stroke draw for completed actions.
+class VynkCheckmarkDraw extends StatefulWidget {
+  final double size;
+  final Color color;
+  final double strokeWidth;
+
+  const VynkCheckmarkDraw({
+    super.key,
+    this.size = 24,
+    this.color = VynkColors.success,
+    this.strokeWidth = 2.4,
+  });
+
+  @override
+  State<VynkCheckmarkDraw> createState() => _VynkCheckmarkDrawState();
+}
+
+class _VynkCheckmarkDrawState extends State<VynkCheckmarkDraw>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: VynkMotion.medium,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      _initialized = true;
+      if (VynkMotion.reduceMotion(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          return CustomPaint(
+            painter: _CheckmarkPainter(
+              progress: Curves.easeOutCubic.transform(_controller.value),
+              color: widget.color,
+              strokeWidth: widget.strokeWidth,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _CheckmarkPainter extends CustomPainter {
+  final double progress;
+  final Color color;
+  final double strokeWidth;
+
+  _CheckmarkPainter({
+    required this.progress,
+    required this.color,
+    required this.strokeWidth,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final circleProgress = (progress / 0.55).clamp(0.0, 1.0);
+    final checkProgress = ((progress - 0.4) / 0.6).clamp(0.0, 1.0);
+
+    final rect = Offset.zero & size;
+    final center = rect.center;
+    final radius = (size.shortestSide - strokeWidth) / 2;
+
+    if (circleProgress > 0) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -1.5708,
+        6.28318 * circleProgress,
+        false,
+        paint,
+      );
+    }
+
+    if (checkProgress > 0) {
+      final p1 = Offset(size.width * 0.28, size.height * 0.52);
+      final p2 = Offset(size.width * 0.44, size.height * 0.67);
+      final p3 = Offset(size.width * 0.73, size.height * 0.35);
+
+      final path = Path()..moveTo(p1.dx, p1.dy);
+      if (checkProgress < 0.45) {
+        final t = checkProgress / 0.45;
+        path.lineTo(
+          lerpDouble(p1.dx, p2.dx, t)!,
+          lerpDouble(p1.dy, p2.dy, t)!,
+        );
+      } else {
+        path.lineTo(p2.dx, p2.dy);
+        final t = (checkProgress - 0.45) / 0.55;
+        path.lineTo(
+          lerpDouble(p2.dx, p3.dx, t)!,
+          lerpDouble(p2.dy, p3.dy, t)!,
+        );
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CheckmarkPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
+}
+
+/// Crossfades/morphs between icons with a subtle blur during the transition.
+class VynkMorphIcon extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  const VynkMorphIcon({
+    super.key,
+    required this.icon,
+    required this.color,
+    this.size = 20,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = VynkMotion.reduceMotion(context);
+    return AnimatedSwitcher(
+      duration: VynkMotion.resolve(context, VynkMotion.fast),
+      switchInCurve: VynkMotion.easeOut,
+      switchOutCurve: VynkMotion.easeIn,
+      transitionBuilder: (child, animation) {
+        if (reduce) return child;
+        return AnimatedBuilder(
+          animation: animation,
+          builder: (context, inner) {
+            final blur = (1.0 - animation.value) * 2.2;
+            Widget result = FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.85, end: 1.0).animate(animation),
+                child: inner,
+              ),
+            );
+            if (blur > 0.15) {
+              result = ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                child: result,
+              );
+            }
+            return result;
+          },
+          child: child,
+        );
+      },
+      child: Icon(
+        icon,
+        key: ValueKey<int>(icon.codePoint),
+        color: color,
+        size: size,
+      ),
+    );
+  }
+}
+
+/// Lightweight shimmer skeleton block for smooth skeleton -> content handoffs.
+class VynkSkeletonBox extends StatefulWidget {
+  final double? width;
+  final double height;
+  final double borderRadius;
+
+  const VynkSkeletonBox({
+    super.key,
+    this.width,
+    required this.height,
+    this.borderRadius = 14,
+  });
+
+  @override
+  State<VynkSkeletonBox> createState() => _VynkSkeletonBoxState();
+}
+
+class _VynkSkeletonBoxState extends State<VynkSkeletonBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1350),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (VynkMotion.reduceMotion(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (VynkMotion.reduceMotion(context)) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: VynkColors.surfaceLight.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(widget.borderRadius),
+        ),
+      );
+    }
+
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final slide = -1.2 + (_controller.value * 2.4);
+        return Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            gradient: LinearGradient(
+              begin: Alignment(slide - 0.8, 0),
+              end: Alignment(slide + 0.8, 0),
+              colors: [
+                VynkColors.surfaceLight.withValues(alpha: 0.45),
+                VynkColors.surfaceLight.withValues(alpha: 0.85),
+                VynkColors.surfaceLight.withValues(alpha: 0.45),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Switch with subtle knob squash/stretch in the direction of travel.
+class VynkTactileToggle extends StatefulWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String semanticLabel;
+
+  const VynkTactileToggle({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.semanticLabel,
+  });
+
+  @override
+  State<VynkTactileToggle> createState() => _VynkTactileToggleState();
+}
+
+class _VynkTactileToggleState extends State<VynkTactileToggle>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: VynkMotion.normal,
+      value: widget.value ? 1.0 : 0.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant VynkTactileToggle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) {
+      if (VynkMotion.reduceMotion(context)) {
+        _controller.value = widget.value ? 1.0 : 0.0;
+      } else {
+        if (widget.value) {
+          _controller.forward();
+        } else {
+          _controller.reverse();
+        }
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      toggled: widget.value,
+      label: widget.semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onChanged(!widget.value);
+        },
+        child: SizedBox(
+          width: 56,
+          height: 48,
+          child: Center(
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final t = Curves.easeInOutCubic.transform(_controller.value);
+                // Peak squash occurs mid-transition (sin-like hump: 4*t*(1-t)).
+                final mid = 4 * t * (1 - t);
+                final scaleX = 1.0 + (mid * 0.18);
+                final scaleY = 1.0 - (mid * 0.08);
+                final trackColor = Color.lerp(
+                  VynkColors.surfaceLight,
+                  VynkColors.primary,
+                  t,
+                )!;
+                return Container(
+                  width: 50,
+                  height: 28,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: trackColor,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: widget.value ? 0.25 : 0.12),
+                    ),
+                  ),
+                  child: Align(
+                    alignment: Alignment.lerp(
+                      Alignment.centerLeft,
+                      Alignment.centerRight,
+                      t,
+                    )!,
+                    child: Transform.scale(
+                      scaleX: scaleX,
+                      scaleY: scaleY,
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hold-to-confirm button for high-consequence actions (e.g. Block user).
+class VynkHoldConfirmButton extends StatefulWidget {
+  final String label;
+  final String holdingLabel;
+  final String confirmedLabel;
+  final VoidCallback onConfirmed;
+  final Duration holdDuration;
+  final Color color;
+
+  const VynkHoldConfirmButton({
+    super.key,
+    required this.label,
+    this.holdingLabel = 'Keep holding...',
+    this.confirmedLabel = 'Confirmed',
+    required this.onConfirmed,
+    this.holdDuration = const Duration(milliseconds: 950),
+    this.color = VynkColors.nope,
+  });
+
+  @override
+  State<VynkHoldConfirmButton> createState() => _VynkHoldConfirmButtonState();
+}
+
+class _VynkHoldConfirmButtonState extends State<VynkHoldConfirmButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  bool _confirmed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.holdDuration,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && !_confirmed) {
+          setState(() => _confirmed = true);
+          HapticFeedback.heavyImpact();
+          widget.onConfirmed();
+        }
+      });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _startHold() {
+    if (_confirmed) return;
+    HapticFeedback.selectionClick();
+    _controller.forward();
+  }
+
+  void _cancelHold() {
+    if (_confirmed) return;
+    _controller.reverseDuration = const Duration(milliseconds: 220);
+    _controller.reverse();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '${widget.label}. Press and hold to confirm.',
+      child: Listener(
+        onPointerDown: (_) => _startHold(),
+        onPointerUp: (_) => _cancelHold(),
+        onPointerCancel: (_) => _cancelHold(),
+        child: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final active = _controller.value > 0.02 && !_confirmed;
+            return Container(
+              height: 50,
+              decoration: BoxDecoration(
+                color: widget.color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(25),
+                border: Border.all(
+                  color: widget.color.withValues(alpha: 0.55),
+                  width: 1.5,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: _controller.value,
+                      child: Container(
+                        color: _confirmed
+                            ? VynkColors.success
+                            : widget.color.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_confirmed)
+                            const VynkCheckmarkDraw(size: 18, color: Colors.white)
+                          else
+                            Icon(
+                              Icons.touch_app_rounded,
+                              size: 18,
+                              color: active ? Colors.white : widget.color,
+                            ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _confirmed
+                                ? widget.confirmedLabel
+                                : (active ? widget.holdingLabel : widget.label),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              color: (_confirmed || active)
+                                  ? Colors.white
+                                  : widget.color,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Consistent accessible back button (>= 48x48dp hit target).
+class VynkBackButton extends StatelessWidget {
+  final VoidCallback? onPressed;
+  final bool overMedia;
+
+  const VynkBackButton({
+    super.key,
+    this.onPressed,
+    this.overMedia = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Back',
+      child: Center(
+        child: VynkScaleTap(
+          onTap: onPressed ?? () => Navigator.of(context).maybePop(),
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: overMedia
+                  ? Colors.black.withValues(alpha: 0.52)
+                  : VynkColors.surfaceLight.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: overMedia ? 0.18 : 0.08),
+              ),
+            ),
+            child: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: Colors.white,
+              size: 18,
+            ),
+          ),
+        ),
       ),
     );
   }

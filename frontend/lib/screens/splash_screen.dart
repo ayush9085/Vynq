@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 
+import '../motion.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
 import '../widgets/vynk_components.dart';
@@ -16,31 +16,24 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
+class _SplashScreenState extends State<SplashScreen> {
   final _api = ApiService();
-  late AnimationController _pulseController;
   Timer? _bootTimer;
 
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
     _boot();
   }
 
   @override
   void dispose() {
     _bootTimer?.cancel();
-    _pulseController.dispose();
     super.dispose();
   }
 
   void _boot() {
-    _bootTimer = Timer(const Duration(milliseconds: 1600), () async {
+    _bootTimer = Timer(const Duration(milliseconds: 1400), () async {
       if (!mounted) return;
       try {
         final isAuthed = await _api.isAuthenticated();
@@ -55,81 +48,87 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final reduce = VynkMotion.reduceMotion(context);
+
+    Widget logo = const VynkLogo(
+      height: 52,
+      showTagline: true,
+      showSubtitle: true,
+    );
+    if (!reduce) {
+      logo = logo
+          .animate()
+          .fadeIn(duration: VynkMotion.slow, curve: VynkMotion.easeOut)
+          .scale(
+            begin: const Offset(0.92, 0.92),
+            curve: VynkMotion.easeOut,
+          );
+    }
+
+    Widget spinner = SizedBox(
+      width: 32,
+      height: 32,
+      child: CircularProgressIndicator(
+        strokeWidth: 2.5,
+        valueColor: AlwaysStoppedAnimation<Color>(
+          VynkColors.primary.withValues(alpha: 0.8),
+        ),
+      ),
+    );
+    if (!reduce) {
+      spinner = spinner.animate().fadeIn(delay: 350.ms, duration: VynkMotion.normal);
+    }
+
     return Scaffold(
       backgroundColor: VynkColors.background,
       body: Stack(
         children: [
-          // Ambient glowing gradient orbs
+          // Soft ambient radial glows (zero BackdropFilter GPU cost)
           Positioned(
-            top: -100,
-            left: -100,
+            top: -120,
+            left: -120,
             child: Container(
-              width: 380,
-              height: 380,
+              width: 440,
+              height: 440,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    VynkColors.primary.withValues(alpha: 0.28),
+                    VynkColors.primary.withValues(alpha: 0.22),
+                    VynkColors.primary.withValues(alpha: 0.06),
                     Colors.transparent,
                   ],
+                  stops: const [0.0, 0.5, 1.0],
                 ),
               ),
             ),
           ),
           Positioned(
-            bottom: -80,
-            right: -80,
+            bottom: -110,
+            right: -110,
             child: Container(
-              width: 340,
-              height: 340,
+              width: 400,
+              height: 400,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    VynkColors.accent.withValues(alpha: 0.25),
+                    VynkColors.accent.withValues(alpha: 0.20),
+                    VynkColors.accent.withValues(alpha: 0.05),
                     Colors.transparent,
                   ],
+                  stops: const [0.0, 0.5, 1.0],
                 ),
               ),
             ),
           ),
-          // Blur overlay
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
-              child: Container(color: Colors.transparent),
-            ),
-          ),
-          // Center content
           Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Official VYNK Concept A Logo with Tagline & Triad Subtitle
-                const VynkLogo(
-                  height: 52,
-                  showTagline: true,
-                  showSubtitle: true,
-                )
-                    .animate()
-                    .fadeIn(duration: 700.ms)
-                    .scale(begin: const Offset(0.85, 0.85)),
-                const SizedBox(height: 48),
-
-                // Subtle progress indicator
-                SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      VynkColors.primary.withValues(alpha: 0.8),
-                    ),
-                  ),
-                )
-                    .animate()
-                    .fadeIn(delay: 700.ms),
+                logo,
+                const SizedBox(height: 44),
+                spinner,
               ],
             ),
           ),

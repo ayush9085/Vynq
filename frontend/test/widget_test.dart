@@ -1,13 +1,294 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:frontend/main.dart';
+import 'package:frontend/models/api_models.dart';
+import 'package:frontend/screens/analytics/analytics_screen.dart';
+import 'package:frontend/screens/calculator/chemistry_screen.dart';
+import 'package:frontend/screens/chat/chat_list_screen.dart';
+import 'package:frontend/screens/chat/chat_screen.dart';
+import 'package:frontend/screens/home/home_screen.dart';
+import 'package:frontend/screens/likes/likes_screen.dart';
+import 'package:frontend/screens/matches/match_detail_screen.dart';
+import 'package:frontend/screens/matches/matches_screen.dart';
+import 'package:frontend/screens/onboarding/analysis_screen.dart';
+import 'package:frontend/screens/onboarding/onboarding_screen.dart';
+import 'package:frontend/theme.dart';
+import 'package:frontend/widgets/vynk_components.dart';
+
+Widget _wrapScreen(Widget child, {bool disableAnimations = false}) {
+  return MaterialApp(
+    theme: buildTheme(),
+    home: MediaQuery(
+      data: MediaQueryData(
+        size: const Size(360, 760),
+        disableAnimations: disableAnimations,
+      ),
+      child: child,
+    ),
+  );
+}
 
 void main() {
-  testWidgets('app boots', (WidgetTester tester) async {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('app boots cleanly', (WidgetTester tester) async {
     await tester.pumpWidget(const VynkApp());
     await tester.pump(const Duration(seconds: 2));
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
     expect(find.byType(VynkApp), findsOneWidget);
+  });
+
+  testWidgets('VynkButton transitions idle -> loading -> success',
+      (WidgetTester tester) async {
+    bool tapped = false;
+    await tester.pumpWidget(_wrapScreen(
+      Scaffold(
+        body: Center(
+          child: VynkButton(
+            label: 'Save Profile',
+            onPressed: () => tapped = true,
+          ),
+        ),
+      ),
+    ));
+
+    expect(find.text('Save Profile'), findsOneWidget);
+    await tester.tap(find.text('Save Profile'));
+    expect(tapped, isTrue);
+
+    await tester.pumpWidget(_wrapScreen(
+      const Scaffold(
+        body: Center(
+          child: VynkButton(
+            label: 'Save Profile',
+            loading: true,
+            onPressed: null,
+          ),
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.pumpWidget(_wrapScreen(
+      const Scaffold(
+        body: Center(
+          child: VynkButton(
+            label: 'Save Profile',
+            success: true,
+            successLabel: 'Saved',
+            onPressed: null,
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(VynkCheckmarkDraw), findsOneWidget);
+    expect(find.text('Saved'), findsOneWidget);
+  });
+
+  testWidgets('VynkHoldConfirmButton requires full hold and resets on early release',
+      (WidgetTester tester) async {
+    bool confirmed = false;
+    await tester.pumpWidget(_wrapScreen(
+      Scaffold(
+        body: Center(
+          child: VynkHoldConfirmButton(
+            label: 'Hold to Block',
+            holdDuration: const Duration(milliseconds: 400),
+            onConfirmed: () => confirmed = true,
+          ),
+        ),
+      ),
+    ));
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Hold to Block')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(confirmed, isFalse);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(confirmed, isFalse);
+
+    final fullHold = await tester.startGesture(
+      tester.getCenter(find.text('Hold to Block')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump();
+    expect(confirmed, isTrue);
+    await fullHold.up();
+  });
+
+  testWidgets('VynkTactileToggle updates state', (WidgetTester tester) async {
+    bool value = false;
+    await tester.pumpWidget(_wrapScreen(
+      Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => VynkTactileToggle(
+            value: value,
+            semanticLabel: 'Test toggle',
+            onChanged: (next) => setState(() => value = next),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byType(VynkTactileToggle));
+    await tester.pumpAndSettle();
+    expect(value, isTrue);
+  });
+
+  testWidgets('ChemistryScreen swaps types and fits 360dp phone without overflow',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(_wrapScreen(const ChemistryScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('96%'), findsOneWidget);
+    await tester.tap(find.byTooltip('Swap types'));
+    await tester.pumpAndSettle();
+    expect(find.text('96%'), findsOneWidget);
+  });
+
+  testWidgets('ChatListScreen search expands, collapses, and handles offline error',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(_wrapScreen(const ChatListScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load conversations'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Search messages'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'INFJ');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Close search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Messages'), findsOneWidget);
+  });
+
+  testWidgets('ChatScreen populates icebreaker and sends message optimistically',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(_wrapScreen(
+      const ChatScreen(
+        otherUserId: '101',
+        otherUserName: 'Sophia Chen',
+        otherUserMbti: 'ENFP',
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('💡 Coffee date or late night talk? ☕'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.bySemanticsLabel('Send message'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('💡 Coffee date or late night talk? ☕'), findsNWidgets(2));
+  });
+
+  testWidgets('OnboardingScreen validates step 1 and respects reduced motion',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(_wrapScreen(
+      const OnboardingScreen(),
+      disableAnimations: true,
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter a valid age (18+)'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '23');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 2 of 5'), findsOneWidget);
+  });
+
+  testWidgets('HomeScreen, LikesScreen, AnalyticsScreen render cleanly on 360dp',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_wrapScreen(const HomeScreen()));
+    await tester.pumpAndSettle();
+    final missionFinder = find.text('Super-like 1 high chemistry pick');
+    await tester.ensureVisible(missionFinder);
+    await tester.pumpAndSettle();
+    expect(find.text('Daily Missions'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    await tester.tap(missionFinder);
+    await tester.pumpAndSettle();
+    expect(find.text('2'), findsOneWidget);
+
+    await tester.pumpWidget(_wrapScreen(const LikesScreen()));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Likes You'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget);
+
+    await tester.pumpWidget(_wrapScreen(const AnalyticsDashboardScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('MBTI Spectrum Breakdown'), findsOneWidget);
+  });
+
+  testWidgets('MatchDetailScreen save toggle & icebreaker copy work cleanly',
+      (WidgetTester tester) async {
+    final match = MatchItem(
+      matchUserId: '42',
+      name: 'Alex Rivera',
+      mbti: 'INFJ',
+      compatibilityScore: 95,
+      sharedInterests: const ['Music', 'Coffee', 'Travel'],
+      explanation: 'Strong intuitive alignment.',
+      reasons: const ['Complementary communication'],
+    );
+
+    await tester.pumpWidget(_wrapScreen(MatchDetailScreen(match: match)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Alex Rivera'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Save to favorites'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Saved to favorites'), findsOneWidget);
+  });
+
+  testWidgets('AnalysisScreen reveals MBTI result under reduced motion',
+      (WidgetTester tester) async {
+    final result = MbtiResult(
+      mbti: 'ENFP',
+      confidence: 0.91,
+      message: 'Warm and imaginative.',
+      typeDescription: 'The Campaigner',
+      totalKeywords: 14,
+      tokensAnalyzed: 82,
+    );
+
+    await tester.pumpWidget(_wrapScreen(
+      AnalysisScreen(result: result),
+      disableAnimations: true,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ENFP'), findsOneWidget);
+    expect(find.text('The Campaigner'), findsOneWidget);
+  });
+
+  testWidgets('MatchesScreen renders cleanly with token & handles offline error',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({'vynk_token': 'test_token'});
+    await tester.pumpWidget(_wrapScreen(const MatchesScreen()));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Discover'), findsOneWidget);
   });
 }

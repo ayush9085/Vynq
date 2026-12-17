@@ -1,13 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/api_models.dart';
+import '../../motion.dart';
 import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
@@ -28,11 +30,17 @@ class _MatchesScreenState extends State<MatchesScreen>
   final List<_SwipeRecord> _history = [];
   Timer? _boostTimer;
 
+  // Isolated drag & release animation state so 60fps gestures never rebuild the Scaffold.
+  final ValueNotifier<Offset> _dragOffset = ValueNotifier<Offset>(Offset.zero);
+  late final AnimationController _cardAnimController;
+  Animation<Offset>? _cardOffsetAnim;
+  bool _isAnimatingCard = false;
+  bool _crossedThreshold = false;
+  String? _pendingAction;
+
   bool _loading = true;
   String? _error;
   String _filter = 'All';
-  double _dragX = 0;
-  double _dragY = 0;
   bool _boosting = false;
   int _boostSeconds = 0;
 
@@ -43,13 +51,41 @@ class _MatchesScreenState extends State<MatchesScreen>
   @override
   void initState() {
     super.initState();
+    _cardAnimController = AnimationController(
+      vsync: this,
+      duration: VynkMotion.normal,
+    )..addListener(_onCardAnimTick)
+     ..addStatusListener(_onCardAnimStatus);
     _loadMatches();
   }
 
   @override
   void dispose() {
     _boostTimer?.cancel();
+    _cardAnimController.dispose();
+    _dragOffset.dispose();
     super.dispose();
+  }
+
+  void _onCardAnimTick() {
+    final anim = _cardOffsetAnim;
+    if (anim != null) {
+      _dragOffset.value = anim.value;
+    }
+  }
+
+  void _onCardAnimStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      final action = _pendingAction;
+      _pendingAction = null;
+      _isAnimatingCard = false;
+      _crossedThreshold = false;
+      if (action != null) {
+        _commitTopSwipe(action);
+      } else {
+        _dragOffset.value = Offset.zero;
+      }
+    }
   }
 
   Future<void> _loadMatches() async {
@@ -73,7 +109,9 @@ class _MatchesScreenState extends State<MatchesScreen>
       _applyFilter();
     } catch (e) {
       final errStr = e.toString();
-      if (errStr.contains('Session expired') || errStr.contains('Unauthorized') || errStr.contains('401')) {
+      if (errStr.contains('Session expired') ||
+          errStr.contains('Unauthorized') ||
+          errStr.contains('401')) {
         if (mounted) {
           context.go('/auth/login');
           return;
@@ -94,6 +132,11 @@ class _MatchesScreenState extends State<MatchesScreen>
       return true;
     }).toList();
 
+    _cardAnimController.stop();
+    _isAnimatingCard = false;
+    _pendingAction = null;
+    _dragOffset.value = Offset.zero;
+
     setState(() {
       _deck
         ..clear()
@@ -101,30 +144,90 @@ class _MatchesScreenState extends State<MatchesScreen>
     });
   }
 
-  void _consumeTop(String action) {
+  void _triggerSwipe(String action) {
+    if (_deck.isEmpty || _isAnimatingCard) return;
+
+    if (VynkMotion.reduceMotion(context)) {
+      _commitTopSwipe(action);
+      return;
+    }
+
+    final width = MediaQuery.sizeOf(context).width;
+    final targetOffset = switch (action) {
+      'like' => Offset(width * 1.25, 42),
+      'pass' => Offset(-width * 1.25, 42),
+      'super' => Offset(_dragOffset.value.dx * 0.4, -MediaQuery.sizeOf(context).height * 0.9),
+      _ => Offset.zero,
+    };
+
+    _pendingAction = action;
+    _isAnimatingCard = true;
+    _cardOffsetAnim = Tween<Offset>(
+      begin: _dragOffset.value,
+      end: targetOffset,
+    ).animate(CurvedAnimation(
+      parent: _cardAnimController,
+      curve: VynkMotion.easeIn,
+    ));
+    _cardAnimController.duration = const Duration(milliseconds: 210);
+    _cardAnimController.forward(from: 0);
+  }
+
+  void _springBack() {
+    if (VynkMotion.reduceMotion(context)) {
+      _dragOffset.value = Offset.zero;
+      _crossedThreshold = false;
+      return;
+    }
+    _pendingAction = null;
+    _isAnimatingCard = true;
+    _cardOffsetAnim = Tween<Offset>(
+      begin: _dragOffset.value,
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _cardAnimController,
+      curve: VynkMotion.settle,
+    ));
+    _cardAnimController.duration = VynkMotion.normal;
+    _cardAnimController.forward(from: 0);
+  }
+
+  void _commitTopSwipe(String action) {
     if (_deck.isEmpty) return;
     final current = _deck.removeAt(0);
     _history.add(_SwipeRecord(match: current, action: action));
 
-    if (action == 'like') _liked++;
-    if (action == 'pass') _passed++;
-    if (action == 'super') _superLiked++;
+    if (action == 'like') {
+      _liked++;
+      HapticFeedback.mediumImpact();
+    } else if (action == 'pass') {
+      _passed++;
+      HapticFeedback.lightImpact();
+    } else if (action == 'super') {
+      _superLiked++;
+      HapticFeedback.heavyImpact();
+    }
 
-    _dragX = 0;
-    _dragY = 0;
+    _dragOffset.value = Offset.zero;
     setState(() {});
 
-    _showActionSnack(current, action);
+    // Persist swipe without blocking UI flow.
+    _api.recordSwipe(targetUserId: current.matchUserId, action: action).catchError((_) {});
 
-    if ((action == 'like' || action == 'super') &&
-        current.compatibilityScore >= 84) {
+    final isMatch = (action == 'like' || action == 'super') &&
+        current.compatibilityScore >= 84;
+
+    if (isMatch) {
       ScaffoldMessenger.of(context).clearSnackBars();
       _showItsAMatchDialog(current, action == 'super');
+    } else {
+      _showActionSnack(current, action);
     }
   }
 
   void _rewind() {
-    if (_history.isEmpty) return;
+    if (_history.isEmpty || _isAnimatingCard) return;
+    HapticFeedback.selectionClick();
     final last = _history.removeLast();
     _deck.insert(0, last.match);
 
@@ -132,13 +235,12 @@ class _MatchesScreenState extends State<MatchesScreen>
     if (last.action == 'pass' && _passed > 0) _passed--;
     if (last.action == 'super' && _superLiked > 0) _superLiked--;
 
-    setState(() {
-      _dragX = 0;
-      _dragY = 0;
-    });
+    _dragOffset.value = Offset.zero;
+    setState(() {});
   }
 
   void _toggleBoost() {
+    HapticFeedback.lightImpact();
     if (_boosting) {
       _boostTimer?.cancel();
       setState(() {
@@ -180,13 +282,13 @@ class _MatchesScreenState extends State<MatchesScreen>
 
   void _showActionSnack(MatchItem match, String action) {
     final (text, icon, color) = switch (action) {
-      'like' => ('Liked ${match.name} 💗', Icons.favorite, VynkColors.like),
+      'like' => ('Liked ${match.name}', Icons.favorite_rounded, VynkColors.like),
       'super' => (
-        'Super liked ${match.name} ⭐',
-        Icons.star,
-        VynkColors.superLike,
-      ),
-      _ => ('Passed ${match.name}', Icons.close, VynkColors.pass),
+          'Super liked ${match.name}',
+          Icons.star_rounded,
+          VynkColors.superLike,
+        ),
+      _ => ('Passed ${match.name}', Icons.close_rounded, VynkColors.pass),
     };
 
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -207,7 +309,7 @@ class _MatchesScreenState extends State<MatchesScreen>
         ],
       ),
       behavior: SnackBarBehavior.floating,
-      duration: const Duration(seconds: 1),
+      duration: const Duration(milliseconds: 1400),
       margin: const EdgeInsets.only(bottom: 16, left: 16, right: 16),
       action: SnackBarAction(
         label: 'Undo',
@@ -223,99 +325,210 @@ class _MatchesScreenState extends State<MatchesScreen>
   }
 
   Future<void> _showItsAMatchDialog(MatchItem match, bool isSuperLike) async {
-    await showDialog<void>(
+    final reduce = VynkMotion.reduceMotion(context);
+    await showGeneralDialog<void>(
       context: context,
-      builder: (ctx) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-          child: VynkGlassCard(
-            padding: const EdgeInsets.all(28),
-            borderRadius: 28,
-            borderColor: VynkColors.primary.withValues(alpha: 0.35),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ShaderMask(
-                  shaderCallback: (bounds) =>
-                      VynkColors.heroGradient.createShader(bounds),
-                  child: Icon(
-                    isSuperLike ? Icons.auto_awesome : Icons.favorite,
-                    size: 56,
-                    color: Colors.white,
-                  ),
-                ).animate().scale(
-                  begin: const Offset(0.3, 0.3),
-                  curve: Curves.elasticOut,
-                  duration: 800.ms,
-                ),
-                const SizedBox(height: 16),
-                ShaderMask(
-                  shaderCallback: (bounds) =>
-                      VynkColors.heroGradient.createShader(bounds),
-                  child: Text(
-                    "It's a Match!",
-                    style: GoogleFonts.outfit(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                    ),
-                  ),
-                ).animate().fadeIn(delay: 200.ms),
-                const SizedBox(height: 10),
-                Text(
-                  'You and ${match.name} share an incredible ${match.compatibilityScore.toStringAsFixed(0)}% chemistry vibe.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.outfit(
-                    color: VynkColors.textSecondary,
-                    fontSize: 14,
-                  ),
-                ).animate().fadeIn(delay: 400.ms),
-                const SizedBox(height: 24),
-                Row(
+      barrierDismissible: true,
+      barrierLabel: 'Match notification',
+      barrierColor: Colors.black.withValues(alpha: 0.72),
+      transitionDuration: VynkMotion.resolve(context, VynkMotion.slow),
+      pageBuilder: (ctx, animation, secondaryAnimation) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Material(
+              color: Colors.transparent,
+              child: VynkGlassCard(
+                enableBlur: true,
+                padding: const EdgeInsets.all(28),
+                borderRadius: 28,
+                borderColor: VynkColors.primary.withValues(alpha: 0.4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: VynkButton(
-                        label: 'Keep Swiping',
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        variant: VynkButtonVariant.secondary,
-                        height: 48,
+                    // Avatar pairing fan-out
+                    SizedBox(
+                      height: 88,
+                      width: 148,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Transform.translate(
+                            offset: const Offset(-26, 0),
+                            child: Transform.rotate(
+                              angle: -0.08,
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: VynkColors.heroGradient,
+                                ),
+                                child: CircleAvatar(
+                                  radius: 34,
+                                  backgroundColor: VynkColors.surfaceLight,
+                                  backgroundImage: CachedNetworkImageProvider(
+                                    VynkImages.profileThumb('you_vynk'),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Transform.translate(
+                            offset: const Offset(26, 0),
+                            child: Transform.rotate(
+                              angle: 0.08,
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: VynkColors.heroGradient,
+                                ),
+                                child: CircleAvatar(
+                                  radius: 34,
+                                  backgroundColor: VynkColors.surfaceLight,
+                                  backgroundImage: CachedNetworkImageProvider(
+                                    VynkImages.profileThumb(match.name),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: VynkColors.heroGradient,
+                              boxShadow: VynkColors.primaryGlow(opacity: 0.45),
+                            ),
+                            child: Icon(
+                              isSuperLike
+                                  ? Icons.auto_awesome_rounded
+                                  : Icons.favorite_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: VynkButton(
-                        label: 'View Profile',
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          context.go('/home/match-detail', extra: match);
-                        },
-                        variant: VynkButtonVariant.primary,
-                        height: 48,
+                    const SizedBox(height: 18),
+                    ShaderMask(
+                      shaderCallback: (bounds) =>
+                          VynkColors.heroGradient.createShader(bounds),
+                      child: Text(
+                        "It's a Match!",
+                        style: GoogleFonts.outfit(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'You and ${match.name} share an incredible ${match.compatibilityScore.toStringAsFixed(0)}% chemistry vibe.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.outfit(
+                        color: VynkColors.textSecondary,
+                        fontSize: 14,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: VynkButton(
+                            label: 'Keep Swiping',
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            variant: VynkButtonVariant.secondary,
+                            height: 48,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: VynkButton(
+                            label: 'View Profile',
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              context.push('/home/match-detail', extra: match);
+                            },
+                            variant: VynkButtonVariant.primary,
+                            height: 48,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
+          ),
+        );
+      },
+      transitionBuilder: (ctx, anim, secondAnim, child) {
+        if (reduce) return child;
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: VynkMotion.matchSpring,
+          reverseCurve: VynkMotion.easeIn,
+        );
+        return FadeTransition(
+          opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.9, end: 1.0).animate(curved),
+            child: child,
           ),
         );
       },
     );
   }
 
-  String? _dragLabel() {
-    if (_dragY < -90) return 'SUPER LIKE';
-    if (_dragX > 90) return 'LIKE';
-    if (_dragX < -90) return 'NOPE';
-    return null;
+  /// Rubber-band damping for extreme drag distances.
+  Offset _applyResistance(Offset raw) {
+    final dx = raw.dx;
+    // Downward pull resists strongly because down is not an action; upward pull leads to Super Like.
+    final dy = raw.dy > 0 ? raw.dy * 0.35 : raw.dy * 0.85;
+    const maxVertical = 220.0;
+    final clampedY = dy.clamp(-maxVertical, 70.0).toDouble();
+    return Offset(dx, clampedY);
   }
 
-  Color? _dragColor() {
-    if (_dragY < -90) return VynkColors.superLike;
-    if (_dragX > 90) return VynkColors.like;
-    if (_dragX < -90) return VynkColors.nope;
-    return null;
+  void _onPanUpdate(DragUpdateDetails details) {
+    if (_isAnimatingCard || _deck.isEmpty) return;
+    final next = _applyResistance(
+      Offset(
+        _dragOffset.value.dx + details.delta.dx,
+        _dragOffset.value.dy + details.delta.dy,
+      ),
+    );
+    _dragOffset.value = next;
+
+    final overThreshold =
+        next.dx.abs() > 115 || next.dy < -110;
+    if (overThreshold && !_crossedThreshold) {
+      _crossedThreshold = true;
+      HapticFeedback.selectionClick();
+    } else if (!overThreshold && _crossedThreshold) {
+      _crossedThreshold = false;
+    }
+  }
+
+  void _onPanEnd(DragEndDetails details) {
+    if (_isAnimatingCard || _deck.isEmpty) return;
+    final offset = _dragOffset.value;
+    final vx = details.velocity.pixelsPerSecond.dx;
+    final vy = details.velocity.pixelsPerSecond.dy;
+
+    if (offset.dy < -110 || (vy < -700 && offset.dy < -36)) {
+      _triggerSwipe('super');
+    } else if (offset.dx > 115 || (vx > 700 && offset.dx > 36)) {
+      _triggerSwipe('like');
+    } else if (offset.dx < -115 || (vx < -700 && offset.dx < -36)) {
+      _triggerSwipe('pass');
+    } else {
+      _springBack();
+    }
   }
 
   @override
@@ -347,39 +560,48 @@ class _MatchesScreenState extends State<MatchesScreen>
           ],
         ),
         actions: [
-          GestureDetector(
-            onTap: _toggleBoost,
-            child: Container(
-              margin: const EdgeInsets.only(right: 16),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                gradient: _boosting ? VynkColors.heroGradient : null,
-                color: _boosting ? null : VynkColors.surfaceLight,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: _boosting
-                    ? VynkColors.primaryGlow(opacity: 0.2)
-                    : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.bolt,
-                    size: 16,
-                    color: _boosting ? Colors.white : VynkColors.gold,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    _boostText(),
-                    style: GoogleFonts.outfit(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: _boosting
-                          ? Colors.white
-                          : VynkColors.textSecondary,
+          Semantics(
+            button: true,
+            toggled: _boosting,
+            label: _boosting ? 'Boost active ${_boostText()}' : 'Activate profile boost',
+            child: VynkScaleTap(
+              onTap: _toggleBoost,
+              child: AnimatedContainer(
+                duration: VynkMotion.resolve(context, VynkMotion.normal),
+                curve: VynkMotion.easeOut,
+                margin: const EdgeInsets.only(right: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  gradient: _boosting ? VynkColors.heroGradient : null,
+                  color: _boosting ? null : VynkColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: _boosting
+                      ? VynkColors.primaryGlow(opacity: 0.25)
+                      : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.bolt_rounded,
+                      size: 16,
+                      color: _boosting ? Colors.white : VynkColors.gold,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    Text(
+                      _boostText(),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: GoogleFonts.outfit(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _boosting
+                            ? Colors.white
+                            : VynkColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -391,53 +613,62 @@ class _MatchesScreenState extends State<MatchesScreen>
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: SizedBox(
-              height: 42,
+              height: 44,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: ['All', 'Top Picks', 'Nearby', 'Elite 90+'].map((f) {
                   final selected = _filter == f;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() => _filter = f);
-                        _applyFilter();
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          gradient: selected ? VynkColors.heroGradient : null,
-                          color: selected ? null : VynkColors.surface,
-                          borderRadius: BorderRadius.circular(20),
-                          border: selected
-                              ? null
-                              : Border.all(
-                                  color: Colors.white.withValues(alpha: 0.08),
-                                ),
-                          boxShadow: selected
-                              ? [
-                                  BoxShadow(
-                                    color: VynkColors.primary.withValues(alpha: 0.25),
-                                    blurRadius: 10,
-                                    spreadRadius: 1,
+                    child: Semantics(
+                      button: true,
+                      selected: selected,
+                      label: 'Filter: $f',
+                      child: VynkScaleTap(
+                        onTap: () {
+                          setState(() => _filter = f);
+                          _applyFilter();
+                        },
+                        child: AnimatedContainer(
+                          duration: VynkMotion.resolve(context, VynkMotion.fast),
+                          curve: VynkMotion.easeOut,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: selected ? VynkColors.heroGradient : null,
+                            color: selected ? null : VynkColors.surface,
+                            borderRadius: BorderRadius.circular(22),
+                            border: selected
+                                ? null
+                                : Border.all(
+                                    color: Colors.white.withValues(alpha: 0.08),
                                   ),
-                                ]
-                              : null,
-                        ),
-                        child: Text(
-                          f,
-                          style: GoogleFonts.outfit(
-                            color: selected
-                                ? Colors.white
-                                : VynkColors.textSecondary,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            fontSize: 13,
+                            boxShadow: selected
+                                ? [
+                                    BoxShadow(
+                                      color: VynkColors.primary.withValues(alpha: 0.25),
+                                      blurRadius: 10,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Center(
+                            child: Text(
+                              f,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: GoogleFonts.outfit(
+                                color: selected
+                                    ? Colors.white
+                                    : VynkColors.textSecondary,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                fontSize: 13,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -448,224 +679,59 @@ class _MatchesScreenState extends State<MatchesScreen>
             ),
           ),
           const SizedBox(height: 8),
-          // Stats row
+          // Stats row with rolling odometer counters
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
               children: [
                 _StatChip(
-                  icon: Icons.favorite,
-                  label: '$_liked',
+                  icon: Icons.favorite_rounded,
+                  count: _liked,
+                  semanticPrefix: 'Liked',
                   color: VynkColors.like,
                 ),
                 const SizedBox(width: 10),
                 _StatChip(
-                  icon: Icons.close,
-                  label: '$_passed',
+                  icon: Icons.close_rounded,
+                  count: _passed,
+                  semanticPrefix: 'Passed',
                   color: VynkColors.pass,
                 ),
                 const SizedBox(width: 10),
                 _StatChip(
-                  icon: Icons.star,
-                  label: '$_superLiked',
+                  icon: Icons.star_rounded,
+                  count: _superLiked,
+                  semanticPrefix: 'Super liked',
                   color: VynkColors.superLike,
                 ),
               ],
             ),
           ),
           const SizedBox(height: 10),
-          // Card stack
+          // Card stack with smooth skeleton -> content handoff
           Expanded(
-            child: _loading
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(
-                          width: 40,
-                          height: 40,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 3,
-                            color: VynkColors.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Curating personality matches...',
-                          style: GoogleFonts.outfit(color: VynkColors.textMuted),
-                        ),
-                      ],
-                    ),
-                  )
-                : _error != null
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.lock_clock_outlined,
-                          color: VynkColors.primary,
-                          size: 48,
-                        ),
-                        const SizedBox(height: 12),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Text(
-                            _error!,
-                            style: GoogleFonts.outfit(color: VynkColors.textSecondary),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: VynkColors.primary,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
+            child: AnimatedSwitcher(
+              duration: VynkMotion.resolve(context, VynkMotion.normal),
+              switchInCurve: VynkMotion.easeOut,
+              switchOutCurve: VynkMotion.easeIn,
+              child: _loading
+                  ? const Padding(
+                      key: ValueKey('skeleton'),
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: _SwipeCardSkeleton(),
+                    )
+                  : _error != null
+                      ? _buildErrorState()
+                      : _deck.isEmpty
+                          ? _buildEmptyState()
+                          : Padding(
+                              key: const ValueKey('deck'),
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: _buildDeck(),
                             ),
-                          ),
-                          onPressed: () => context.go('/auth/login'),
-                          child: Text('Log In Again', style: GoogleFonts.outfit(fontWeight: FontWeight.bold)),
-                        ),
-                      ],
-                    ),
-                  )
-                : _deck.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.search_off_rounded,
-                          size: 56,
-                          color: VynkColors.textMuted,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No more profiles in this filter',
-                          style: GoogleFonts.outfit(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: VynkColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Switch filter or tap refresh to reload cards.',
-                          style: GoogleFonts.outfit(color: VynkColors.textMuted, fontSize: 13),
-                        ),
-                        const SizedBox(height: 20),
-                        VynkButton(
-                          label: 'Refresh Profiles',
-                          icon: Icons.refresh_rounded,
-                          onPressed: _loadMatches,
-                          variant: VynkButtonVariant.secondary,
-                          width: 200,
-                          height: 48,
-                        ),
-                      ],
-                    ),
-                  )
-                : Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Stack(
-                      children: [
-                        // Background card preview
-                        if (_deck.length > 1)
-                          Positioned.fill(
-                            child: Opacity(
-                              opacity: 0.4,
-                              child: Transform.scale(
-                                scale: 0.95,
-                                child: _SwipeCard(
-                                  match: _deck[1],
-                                  onOpen: () {},
-                                ),
-                              ),
-                            ),
-                          ),
-                        // Active foreground card
-                        Positioned.fill(
-                          child: GestureDetector(
-                            onPanUpdate: (d) {
-                              setState(() {
-                                _dragX += d.delta.dx;
-                                _dragY += d.delta.dy;
-                              });
-                            },
-                            onPanEnd: (_) {
-                              if (_dragY < -120) {
-                                _consumeTop('super');
-                              } else if (_dragX > 120) {
-                                _consumeTop('like');
-                              } else if (_dragX < -120) {
-                                _consumeTop('pass');
-                              } else {
-                                setState(() {
-                                  _dragX = 0;
-                                  _dragY = 0;
-                                });
-                              }
-                            },
-                            child: Transform.translate(
-                              offset: Offset(_dragX, _dragY),
-                              child: Transform.rotate(
-                                angle: _dragX / 1200,
-                                child: Stack(
-                                  children: [
-                                    _SwipeCard(
-                                      match: _deck[0],
-                                      onOpen: () => context.go(
-                                        '/home/match-detail',
-                                        extra: _deck[0],
-                                      ),
-                                    ),
-                                    // Drag Action Stamp Label
-                                    if (_dragLabel() != null)
-                                      Positioned(
-                                        top: 32,
-                                        left: _dragX > 0 ? 24 : null,
-                                        right: _dragX <= 0 ? 24 : null,
-                                        child: Transform.rotate(
-                                          angle: _dragX > 0 ? -0.15 : 0.15,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 18,
-                                              vertical: 10,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: _dragColor()!.withValues(alpha: 0.92),
-                                              borderRadius: BorderRadius.circular(14),
-                                              border: Border.all(
-                                                color: Colors.white.withValues(alpha: 0.4),
-                                                width: 2,
-                                              ),
-                                            ),
-                                            child: Text(
-                                              _dragLabel()!,
-                                              style: GoogleFonts.outfit(
-                                                fontWeight: FontWeight.w900,
-                                                color: Colors.white,
-                                                fontSize: 22,
-                                                letterSpacing: 2,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+            ),
           ),
-          // Action Buttons Bar - Bold, High-Contrast & Clearly Visible
+          // Action Buttons Bar
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
             child: Row(
@@ -679,6 +745,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                   size: 52,
                   iconSize: 24,
                   tooltip: 'Rewind last swipe',
+                  enabled: _history.isNotEmpty && !_loading,
                   onTap: _rewind,
                 ),
                 _ActionCircle(
@@ -688,7 +755,8 @@ class _MatchesScreenState extends State<MatchesScreen>
                   size: 62,
                   iconSize: 32,
                   tooltip: 'Pass',
-                  onTap: () => _consumeTop('pass'),
+                  enabled: _deck.isNotEmpty && !_loading,
+                  onTap: () => _triggerSwipe('pass'),
                 ),
                 _ActionCircle(
                   icon: Icons.star_rounded,
@@ -698,7 +766,8 @@ class _MatchesScreenState extends State<MatchesScreen>
                   iconSize: 28,
                   gradient: true,
                   tooltip: 'Super Like',
-                  onTap: () => _consumeTop('super'),
+                  enabled: _deck.isNotEmpty && !_loading,
+                  onTap: () => _triggerSwipe('super'),
                 ),
                 _ActionCircle(
                   icon: Icons.favorite_rounded,
@@ -708,7 +777,8 @@ class _MatchesScreenState extends State<MatchesScreen>
                   iconSize: 34,
                   gradient: true,
                   tooltip: 'Like',
-                  onTap: () => _consumeTop('like'),
+                  enabled: _deck.isNotEmpty && !_loading,
+                  onTap: () => _triggerSwipe('like'),
                 ),
               ],
             ),
@@ -717,181 +787,429 @@ class _MatchesScreenState extends State<MatchesScreen>
       ),
     );
   }
+
+  Widget _buildErrorState() {
+    return Center(
+      key: const ValueKey('error'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.wifi_off_rounded,
+            color: VynkColors.primary,
+            size: 48,
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(
+              _error!,
+              style: GoogleFonts.outfit(color: VynkColors.textSecondary),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              VynkButton(
+                label: 'Retry',
+                icon: Icons.refresh_rounded,
+                onPressed: _loadMatches,
+                variant: VynkButtonVariant.secondary,
+                width: 130,
+                height: 48,
+              ),
+              const SizedBox(width: 12),
+              VynkButton(
+                label: 'Log In',
+                onPressed: () => context.go('/auth/login'),
+                variant: VynkButtonVariant.primary,
+                width: 130,
+                height: 48,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      key: const ValueKey('empty'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.search_off_rounded,
+            size: 56,
+            color: VynkColors.textMuted,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'No more profiles in this filter',
+            style: GoogleFonts.outfit(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: VynkColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Switch filter or tap refresh to reload cards.',
+            style: GoogleFonts.outfit(color: VynkColors.textMuted, fontSize: 13),
+          ),
+          const SizedBox(height: 20),
+          VynkButton(
+            label: 'Refresh Profiles',
+            icon: Icons.refresh_rounded,
+            onPressed: _loadMatches,
+            variant: VynkButtonVariant.secondary,
+            width: 200,
+            height: 48,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeck() {
+    final topMatch = _deck[0];
+    final nextMatch = _deck.length > 1 ? _deck[1] : null;
+
+    return ValueListenableBuilder<Offset>(
+      valueListenable: _dragOffset,
+      builder: (context, offset, _) {
+        final dragDistance = offset.distance;
+        final progress = (dragDistance / 150.0).clamp(0.0, 1.0);
+        final bgScale = 0.94 + (0.06 * progress);
+        final bgOpacity = 0.50 + (0.50 * progress);
+
+        // Subtle curved arc deflection & clamped tilt for natural throw physics
+        final arcDrop = (offset.dx * offset.dx) / 2600.0;
+        final effectiveOffset = Offset(offset.dx, offset.dy + arcDrop);
+        final rotation = (offset.dx / 1150.0).clamp(-0.24, 0.24);
+        final liftScale = 1.0 + (0.02 * progress);
+
+        // Progressive stamp calculation
+        String? stampLabel;
+        Color? stampColor;
+        double stampProgress = 0.0;
+
+        if (offset.dy < -24 && offset.dy.abs() > offset.dx.abs() * 0.9) {
+          stampLabel = 'SUPER LIKE';
+          stampColor = VynkColors.superLike;
+          stampProgress = ((-offset.dy - 24) / 86.0).clamp(0.0, 1.0);
+        } else if (offset.dx > 20) {
+          stampLabel = 'LIKE';
+          stampColor = VynkColors.like;
+          stampProgress = ((offset.dx - 20) / 95.0).clamp(0.0, 1.0);
+        } else if (offset.dx < -20) {
+          stampLabel = 'NOPE';
+          stampColor = VynkColors.nope;
+          stampProgress = ((-offset.dx - 20) / 95.0).clamp(0.0, 1.0);
+        }
+
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            if (nextMatch != null)
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: Opacity(
+                    opacity: bgOpacity,
+                    child: Transform.scale(
+                      scale: bgScale,
+                      child: _SwipeCard(
+                        key: ValueKey('card_${nextMatch.matchUserId}'),
+                        match: nextMatch,
+                        enableBlur: false,
+                        elevationProgress: 0,
+                        onOpen: () {},
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Positioned.fill(
+              child: GestureDetector(
+                onPanUpdate: _onPanUpdate,
+                onPanEnd: _onPanEnd,
+                onPanCancel: _springBack,
+                child: Transform.translate(
+                  offset: effectiveOffset,
+                  child: Transform.rotate(
+                    angle: rotation,
+                    alignment: const Alignment(0, 0.35),
+                    child: Transform.scale(
+                      scale: liftScale,
+                      child: RepaintBoundary(
+                        child: Stack(
+                          children: [
+                            _SwipeCard(
+                              key: ValueKey('card_${topMatch.matchUserId}'),
+                              match: topMatch,
+                              enableBlur: true,
+                              elevationProgress: progress,
+                              onOpen: () => context.push(
+                                '/home/match-detail',
+                                extra: topMatch,
+                              ),
+                            ),
+                            if (stampLabel != null && stampProgress > 0.02)
+                              Positioned(
+                                top: 32,
+                                left: offset.dx > 0 ? 24 : null,
+                                right: offset.dx <= 0 ? 24 : null,
+                                child: IgnorePointer(
+                                  child: Opacity(
+                                    opacity: stampProgress,
+                                    child: Transform.scale(
+                                      scale: 0.85 + (0.15 * stampProgress),
+                                      child: Transform.rotate(
+                                        angle: offset.dx > 0 ? -0.14 : 0.14,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: stampColor!.withValues(alpha: 0.92),
+                                            borderRadius: BorderRadius.circular(14),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(alpha: 0.5),
+                                              width: 2,
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: stampColor.withValues(alpha: 0.35),
+                                                blurRadius: 14,
+                                              ),
+                                            ],
+                                          ),
+                                          child: Text(
+                                            stampLabel,
+                                            style: GoogleFonts.outfit(
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.white,
+                                              fontSize: 22,
+                                              letterSpacing: 2,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class _SwipeCard extends StatelessWidget {
   final MatchItem match;
   final VoidCallback onOpen;
+  final bool enableBlur;
+  final double elevationProgress;
 
-  const _SwipeCard({required this.match, required this.onOpen});
+  const _SwipeCard({
+    super.key,
+    required this.match,
+    required this.onOpen,
+    this.enableBlur = true,
+    this.elevationProgress = 0.0,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onOpen,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.12),
-            width: 1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.45),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-          ],
+    final shadowBlur = 22.0 + (14.0 * elevationProgress);
+    final shadowOffsetY = 10.0 + (8.0 * elevationProgress);
+    final shadowAlpha = 0.42 + (0.16 * elevationProgress);
+
+    final infoPanel = Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: enableBlur ? 0.48 : 0.72),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.15),
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
-          child: Stack(
-            fit: StackFit.expand,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
             children: [
-              CachedNetworkImage(
-                imageUrl: VynkImages.profilePortrait(match.name),
-                fit: BoxFit.cover,
-                placeholder: (ctx, url) => Container(
-                  color: VynkColors.surfaceLight,
-                  child: const Center(
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: VynkColors.primary,
-                    ),
-                  ),
-                ),
-                errorWidget: (ctx, url, err) => Container(
-                  decoration: const BoxDecoration(
-                    gradient: VynkColors.cardGradient,
-                  ),
-                  child: const Icon(
-                    Icons.favorite,
-                    size: 72,
-                    color: VynkColors.primary,
+              Expanded(
+                child: Text(
+                  match.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
                   ),
                 ),
               ),
-              // Soft gradient darkening
-              Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: const [0.35, 0.65, 1.0],
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.4),
-                      Colors.black.withValues(alpha: 0.92),
-                    ],
-                  ),
-                ),
+              const SizedBox(width: 8),
+              VynkCompatibilityBadge(
+                score: match.compatibilityScore.toInt(),
               ),
-              // Bottom Glass Info Panel
-              Positioned(
-                left: 14,
-                right: 14,
-                bottom: 14,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                    child: Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.15),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  match.name,
-                                  style: GoogleFonts.outfit(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                              VynkCompatibilityBadge(
-                                score: match.compatibilityScore.toInt(),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              VynkPersonalityBadge(
-                                mbti: match.mbti,
-                                fontSize: 11,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '${match.sharedInterests.length} shared interests',
-                                style: GoogleFonts.outfit(
-                                  color: Colors.white.withValues(alpha: 0.8),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: match.sharedInterests.take(3).map((i) {
-                              return Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.18),
-                                  ),
-                                ),
-                                child: Text(
-                                  i,
-                                  style: GoogleFonts.outfit(
-                                    color: Colors.white.withValues(alpha: 0.95),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                          if (match.explanation.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              match.explanation,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.outfit(
-                                color: Colors.white.withValues(alpha: 0.7),
-                                fontSize: 12,
-                                height: 1.35,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              VynkPersonalityBadge(
+                mbti: match.mbti,
+                fontSize: 11,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${match.sharedInterests.length} shared interests',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    color: Colors.white.withValues(alpha: 0.8),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: match.sharedInterests.take(3).map((i) {
+              return Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.18),
+                  ),
+                ),
+                child: Text(
+                  i,
+                  style: GoogleFonts.outfit(
+                    color: Colors.white.withValues(alpha: 0.95),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          if (match.explanation.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              match.explanation,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.outfit(
+                color: Colors.white.withValues(alpha: 0.72),
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return Semantics(
+      button: true,
+      label: '${match.name}, ${match.mbti}, ${match.compatibilityScore.toInt()}% compatibility. Tap to view full profile.',
+      child: GestureDetector(
+        onTap: onOpen,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.12),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: shadowAlpha),
+                blurRadius: shadowBlur,
+                offset: Offset(0, shadowOffsetY),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CachedNetworkImage(
+                  imageUrl: VynkImages.profilePortrait(match.name),
+                  fit: BoxFit.cover,
+                  placeholder: (ctx, url) => Container(
+                    color: VynkColors.surfaceLight,
+                  ),
+                  errorWidget: (ctx, url, err) => Container(
+                    decoration: const BoxDecoration(
+                      gradient: VynkColors.cardGradient,
+                    ),
+                    child: const Icon(
+                      Icons.favorite_rounded,
+                      size: 72,
+                      color: VynkColors.primary,
+                    ),
+                  ),
+                ),
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.35, 0.65, 1.0],
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.4),
+                        Colors.black.withValues(alpha: 0.92),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  bottom: 14,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: enableBlur
+                        ? BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                            child: infoPanel,
+                          )
+                        : infoPanel,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -899,7 +1217,63 @@ class _SwipeCard extends StatelessWidget {
   }
 }
 
-class _ActionCircle extends StatelessWidget {
+class _SwipeCardSkeleton extends StatelessWidget {
+  const _SwipeCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: VynkColors.card,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: VynkColors.surface.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: const [
+                      VynkSkeletonBox(width: 150, height: 26, borderRadius: 8),
+                      VynkSkeletonBox(width: 62, height: 26, borderRadius: 14),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const VynkSkeletonBox(width: 180, height: 18, borderRadius: 8),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: const [
+                      VynkSkeletonBox(width: 64, height: 22, borderRadius: 10),
+                      SizedBox(width: 8),
+                      VynkSkeletonBox(width: 72, height: 22, borderRadius: 10),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const VynkSkeletonBox(width: double.infinity, height: 14, borderRadius: 6),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionCircle extends StatefulWidget {
   final IconData icon;
   final Color color;
   final double size;
@@ -908,7 +1282,8 @@ class _ActionCircle extends StatelessWidget {
   final bool gradient;
   final Color? borderColor;
   final List<Color>? gradientColors;
-  final String? tooltip;
+  final String tooltip;
+  final bool enabled;
 
   const _ActionCircle({
     required this.icon,
@@ -919,54 +1294,85 @@ class _ActionCircle extends StatelessWidget {
     this.gradient = false,
     this.borderColor,
     this.gradientColors,
-    this.tooltip,
+    required this.tooltip,
+    this.enabled = true,
   });
 
   @override
+  State<_ActionCircle> createState() => _ActionCircleState();
+}
+
+class _ActionCircleState extends State<_ActionCircle> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final effectiveBorder = borderColor ?? (gradient ? Colors.transparent : color.withValues(alpha: 0.6));
-    final effectiveGradient = gradient
+    final effectiveBorder = widget.borderColor ??
+        (widget.gradient ? Colors.transparent : widget.color.withValues(alpha: 0.6));
+    final effectiveGradient = widget.gradient
         ? LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: gradientColors ?? [color, color.withValues(alpha: 0.8)],
+            colors: widget.gradientColors ??
+                [widget.color, widget.color.withValues(alpha: 0.8)],
           )
         : null;
 
-    return Tooltip(
-      message: tooltip ?? '',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          splashColor: color.withValues(alpha: 0.3),
-          highlightColor: color.withValues(alpha: 0.2),
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: gradient ? null : const Color(0xFF1E1D2E),
-              gradient: effectiveGradient,
-              border: Border.all(
-                color: effectiveBorder,
-                width: gradient ? 0 : 2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: color.withValues(alpha: gradient ? 0.45 : 0.25),
-                  blurRadius: gradient ? 20 : 14,
-                  spreadRadius: gradient ? 2 : 1,
-                  offset: const Offset(0, 4),
+    return Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: widget.tooltip,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: AnimatedOpacity(
+          opacity: widget.enabled ? 1.0 : 0.4,
+          duration: VynkMotion.resolve(context, VynkMotion.fast),
+          child: AnimatedScale(
+            scale: _pressed && widget.enabled ? 0.91 : 1.0,
+            duration: VynkMotion.resolve(context, VynkMotion.instant),
+            curve: VynkMotion.easeOut,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: widget.enabled
+                  ? (_) => setState(() => _pressed = true)
+                  : null,
+              onTapUp: widget.enabled
+                  ? (_) => setState(() => _pressed = false)
+                  : null,
+              onTapCancel: widget.enabled
+                  ? () => setState(() => _pressed = false)
+                  : null,
+              onTap: widget.enabled ? widget.onTap : null,
+              child: Container(
+                width: math.max(widget.size, 48),
+                height: math.max(widget.size, 48),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: widget.gradient ? null : const Color(0xFF1E1D2E),
+                  gradient: effectiveGradient,
+                  border: Border.all(
+                    color: effectiveBorder,
+                    width: widget.gradient ? 0 : 2,
+                  ),
+                  boxShadow: widget.enabled
+                      ? [
+                          BoxShadow(
+                            color: widget.color
+                                .withValues(alpha: widget.gradient ? 0.4 : 0.22),
+                            blurRadius: widget.gradient ? 18 : 12,
+                            spreadRadius: widget.gradient ? 1 : 0,
+                            offset: const Offset(0, 4),
+                          ),
+                        ]
+                      : null,
                 ),
-              ],
-            ),
-            child: Center(
-              child: Icon(
-                icon,
-                color: gradient ? Colors.white : color,
-                size: iconSize,
+                child: Center(
+                  child: Icon(
+                    widget.icon,
+                    color: widget.gradient ? Colors.white : widget.color,
+                    size: widget.iconSize,
+                  ),
+                ),
               ),
             ),
           ),
@@ -978,38 +1384,43 @@ class _ActionCircle extends StatelessWidget {
 
 class _StatChip extends StatelessWidget {
   final IconData icon;
-  final String label;
+  final int count;
+  final String semanticPrefix;
   final Color color;
 
   const _StatChip({
     required this.icon,
-    required this.label,
+    required this.count,
+    required this.semanticPrefix,
     required this.color,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: GoogleFonts.outfit(
-              color: color,
-              fontWeight: FontWeight.w700,
-              fontSize: 12,
+    return Semantics(
+      label: '$semanticPrefix $count',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 6),
+            VynkAnimatedCounter(
+              value: count,
+              style: GoogleFonts.outfit(
+                color: color,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

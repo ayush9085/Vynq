@@ -1,5 +1,6 @@
 import os
 
+import certifi
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
@@ -15,7 +16,10 @@ _db: AsyncIOMotorDatabase | None = None
 async def connect_to_db() -> None:
     global _client, _db
     try:
-        _client = AsyncIOMotorClient(MONGODB_URL, serverSelectionTimeoutMS=5000)
+        client_kwargs: dict = {"serverSelectionTimeoutMS": 10000}
+        if MONGODB_URL.startswith("mongodb+srv://") or "tls=true" in MONGODB_URL.lower():
+            client_kwargs["tlsCAFile"] = certifi.where()
+        _client = AsyncIOMotorClient(MONGODB_URL, **client_kwargs)
         _db = _client[MONGODB_DB]
         
         # Verify connection

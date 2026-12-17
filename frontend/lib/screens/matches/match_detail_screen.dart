@@ -1,11 +1,13 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/api_models.dart';
+import '../../motion.dart';
 import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
@@ -24,6 +26,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   final _api = ApiService();
   List<String> _dynamicIcebreakers = [];
   bool _loadingIcebreakers = true;
+  bool _saved = false;
+  int? _copiedIndex;
+  Timer? _copyResetTimer;
 
   MatchItem get match => widget.match;
 
@@ -31,6 +36,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   void initState() {
     super.initState();
     _loadIcebreakers();
+  }
+
+  @override
+  void dispose() {
+    _copyResetTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadIcebreakers() async {
@@ -47,55 +58,92 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     }
   }
 
-  void _showReportDialog() {
-    final controller = TextEditingController();
-    showDialog(
+  Future<void> _showReportDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => _ReportProfileDialog(
+        matchName: match.name,
+        onSubmit: (reason) => _api.reportUser(
+          reportedUserId: match.matchUserId,
+          reason: reason,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showBlockDialog() async {
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+
+    await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: VynkColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          'Report Profile',
-          style: GoogleFonts.outfit(color: VynkColors.textPrimary, fontWeight: FontWeight.w700),
+        title: Row(
+          children: [
+            const Icon(Icons.block_rounded, color: VynkColors.nope, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Block ${match.name}?',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 19,
+                ),
+              ),
+            ),
+          ],
         ),
-        content: TextField(
-          controller: controller,
-          style: const TextStyle(color: VynkColors.textPrimary),
-          maxLines: 3,
-          decoration: const InputDecoration(hintText: 'Describe the issue...'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: GoogleFonts.outfit(color: VynkColors.textMuted)),
+        content: Text(
+          'They will no longer appear in your Discover stack or be able to message you.',
+          style: GoogleFonts.outfit(
+            color: VynkColors.textSecondary,
+            fontSize: 14,
+            height: 1.4,
           ),
-          TextButton(
-            onPressed: () async {
-              if (controller.text.trim().isNotEmpty) {
-                final messenger = ScaffoldMessenger.of(context);
-                final nav = Navigator.of(ctx);
-                try {
-                  final msg = await _api.reportUser(
-                    reportedUserId: match.matchUserId,
-                    reason: controller.text.trim(),
-                  );
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        actions: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VynkHoldConfirmButton(
+                label: 'Hold to Block User',
+                holdingLabel: 'Keep holding to block...',
+                confirmedLabel: 'User Blocked',
+                onConfirmed: () async {
+                  try {
+                    await _api.blockUser(match.matchUserId);
+                  } catch (_) {}
+                  await Future<void>.delayed(VynkMotion.confirmPause);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
                   if (mounted) {
                     nav.pop();
                     messenger.clearSnackBars();
                     messenger.showSnackBar(
                       SnackBar(
-                        content: Text(msg),
+                        content: Text(
+                          '${match.name} has been blocked',
+                          style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
+                        ),
                         duration: const Duration(seconds: 2),
-                        behavior: SnackBarBehavior.floating,
                       ),
                     );
                   }
-                } catch (e) {
-                  if (mounted) nav.pop();
-                }
-              }
-            },
-            child: Text('Submit Report', style: GoogleFonts.outfit(color: VynkColors.nope, fontWeight: FontWeight.w700)),
+                },
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(
+                  'Cancel',
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -173,51 +221,70 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     ];
   }
 
-  void _copyStarter(BuildContext context, String text) {
+  void _copyStarter(BuildContext context, int index, String text) {
     Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.lightImpact();
+    _copyResetTimer?.cancel();
+    setState(() => _copiedIndex = index);
+    _copyResetTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copiedIndex = null);
+    });
+  }
+
+  void _toggleSaved() {
+    HapticFeedback.selectionClick();
+    setState(() => _saved = !_saved);
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.check_circle_rounded, color: VynkColors.success, size: 18),
+            Icon(
+              _saved ? Icons.bookmark_rounded : Icons.bookmark_remove_outlined,
+              color: _saved ? VynkColors.gold : VynkColors.textSecondary,
+              size: 18,
+            ),
             const SizedBox(width: 8),
             Text(
-              'Icebreaker copied to clipboard!',
+              _saved
+                  ? '${match.name} saved to favorites'
+                  : 'Removed ${match.name} from favorites',
               style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
             ),
           ],
         ),
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
+        duration: const Duration(milliseconds: 1600),
       ),
+    );
+  }
+
+  void _openChat() {
+    context.push(
+      '/chat/${match.matchUserId}',
+      extra: {'name': match.name, 'mbti': match.mbti},
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final icebreakers =
+        _dynamicIcebreakers.isNotEmpty ? _dynamicIcebreakers : _icebreakers();
+    final reduce = VynkMotion.reduceMotion(context);
+
     return Scaffold(
       backgroundColor: VynkColors.background,
       body: CustomScrollView(
         slivers: [
-          // Hero photo header
           SliverAppBar(
             expandedHeight: 380,
             pinned: true,
             backgroundColor: VynkColors.background,
-            leading: GestureDetector(
-              onTap: () => Navigator.of(context).pop(),
-              child: Container(
-                margin: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.15),
-                  ),
-                ),
-                child: const Icon(Icons.arrow_back_ios_new_rounded,
-                    color: Colors.white, size: 18),
+            leadingWidth: 64,
+            leading: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: VynkBackButton(
+                overMedia: true,
+                onPressed: () => context.pop(),
               ),
             ),
             flexibleSpace: FlexibleSpaceBar(
@@ -250,12 +317,11 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                         colors: [
                           Colors.transparent,
                           Colors.black.withValues(alpha: 0.35),
-                          VynkColors.background.withValues(alpha: 0.95),
+                          VynkColors.background.withValues(alpha: 0.96),
                         ],
                       ),
                     ),
                   ),
-                  // Name & score overlay
                   Positioned(
                     left: 20,
                     right: 20,
@@ -283,12 +349,16 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                                     fontSize: 12,
                                   ),
                                   const SizedBox(width: 8),
-                                  Text(
-                                    '${match.sharedInterests.length} shared interests',
-                                    style: GoogleFonts.outfit(
-                                      color: Colors.white.withValues(alpha: 0.8),
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
+                                  Expanded(
+                                    child: Text(
+                                      '${match.sharedInterests.length} shared interests',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.outfit(
+                                        color: Colors.white.withValues(alpha: 0.8),
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -296,6 +366,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 10),
                         VynkCompatibilityBadge(
                           score: match.compatibilityScore.toInt(),
                           size: 38,
@@ -318,49 +389,49 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                       child: VynkButton(
                         label: 'Send Message',
                         icon: Icons.chat_bubble_rounded,
-                        onPressed: () => context.push(
-                          '/chat/${match.matchUserId}',
-                          extra: {'name': match.name, 'mbti': match.mbti},
-                        ),
+                        onPressed: _openChat,
                         variant: VynkButtonVariant.primary,
                         height: 52,
                       ),
                     ),
                     const SizedBox(width: 12),
-                    GestureDetector(
-                      onTap: () {
-                        ScaffoldMessenger.of(context).clearSnackBars();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              '${match.name} saved to favorites ⭐',
-                              style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
+                    Semantics(
+                      button: true,
+                      toggled: _saved,
+                      label: _saved ? 'Saved to favorites' : 'Save to favorites',
+                      child: VynkScaleTap(
+                        onTap: _toggleSaved,
+                        child: AnimatedContainer(
+                          duration: VynkMotion.resolve(context, VynkMotion.fast),
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: _saved
+                                ? VynkColors.gold.withValues(alpha: 0.16)
+                                : VynkColors.surfaceLight,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: VynkColors.gold
+                                  .withValues(alpha: _saved ? 0.75 : 0.4),
+                              width: _saved ? 1.5 : 1.0,
                             ),
-                            duration: const Duration(seconds: 2),
-                            behavior: SnackBarBehavior.floating,
                           ),
-                        );
-                      },
-                      child: Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: VynkColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: VynkColors.gold.withValues(alpha: 0.4),
+                          child: Center(
+                            child: VynkMorphIcon(
+                              icon: _saved
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              color: VynkColors.gold,
+                              size: 22,
+                            ),
                           ),
-                        ),
-                        child: const Icon(
-                          Icons.bookmark_border_rounded,
-                          color: VynkColors.gold,
-                          size: 22,
                         ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     PopupMenuButton<String>(
-                      icon: Container(
+                      tooltip: 'More profile options',
+                      child: Container(
                         width: 52,
                         height: 52,
                         decoration: BoxDecoration(
@@ -375,26 +446,11 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                           color: VynkColors.textSecondary,
                         ),
                       ),
-                      color: VynkColors.surface,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      onSelected: (value) async {
+                      onSelected: (value) {
                         if (value == 'report') {
                           _showReportDialog();
                         } else if (value == 'block') {
-                          final nav = Navigator.of(context);
-                          final messenger = ScaffoldMessenger.of(context);
-                          await _api.blockUser(match.matchUserId);
-                          if (mounted) {
-                            nav.pop();
-                            messenger.clearSnackBars();
-                            messenger.showSnackBar(
-                              const SnackBar(
-                                content: Text('User blocked'),
-                                duration: Duration(seconds: 2),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          }
+                          _showBlockDialog();
                         }
                       },
                       itemBuilder: (_) => [
@@ -402,9 +458,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                           value: 'report',
                           child: Row(
                             children: [
-                              const Icon(Icons.flag_outlined, color: VynkColors.nope, size: 18),
+                              const Icon(Icons.flag_outlined,
+                                  color: VynkColors.nope, size: 18),
                               const SizedBox(width: 10),
-                              Text('Report', style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
+                              Text('Report',
+                                  style: GoogleFonts.outfit(
+                                      color: VynkColors.textPrimary)),
                             ],
                           ),
                         ),
@@ -412,16 +471,19 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                           value: 'block',
                           child: Row(
                             children: [
-                              const Icon(Icons.block_flipped, color: VynkColors.nope, size: 18),
+                              const Icon(Icons.block_flipped,
+                                  color: VynkColors.nope, size: 18),
                               const SizedBox(width: 10),
-                              Text('Block', style: GoogleFonts.outfit(color: VynkColors.nope)),
+                              Text('Block',
+                                  style:
+                                      GoogleFonts.outfit(color: VynkColors.nope)),
                             ],
                           ),
                         ),
                       ],
                     ),
                   ],
-                ).animate().fadeIn(delay: 100.ms),
+                ),
                 const SizedBox(height: 28),
 
                 // Why you click
@@ -436,168 +498,36 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                ...match.reasons.asMap().entries.map(
-                      (entry) => Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: VynkColors.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.06),
-                          ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ShaderMask(
-                              shaderCallback: (bounds) =>
-                                  VynkColors.heroGradient.createShader(bounds),
-                              child: const Text(
-                                '•',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                entry.value,
-                                style: GoogleFonts.outfit(
-                                  color: VynkColors.textSecondary,
-                                  fontSize: 13,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                          .animate()
-                          .fadeIn(delay: (200 + entry.key * 80).ms)
-                          .slideX(begin: 0.08, end: 0),
-                    ),
-                const SizedBox(height: 24),
-
-                // Compatibility breakdown
-                _sectionTitle('Compatibility Breakdown'),
-                const SizedBox(height: 14),
-                ..._compatibilityBreakdown().entries.map(
-                      (entry) => Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  entry.key,
-                                  style: GoogleFonts.outfit(
-                                    fontWeight: FontWeight.w600,
-                                    color: VynkColors.textPrimary,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                ShaderMask(
-                                  shaderCallback: (bounds) =>
-                                      VynkColors.heroGradient.createShader(bounds),
-                                  child: Text(
-                                    '${(entry.value * 100).toStringAsFixed(0)}%',
-                                    style: GoogleFonts.outfit(
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(99),
-                              child: TweenAnimationBuilder<double>(
-                                tween: Tween(begin: 0, end: entry.value),
-                                duration: const Duration(milliseconds: 1000),
-                                curve: Curves.easeOutCubic,
-                                builder: (context, value, _) {
-                                  return LinearProgressIndicator(
-                                    value: value,
-                                    minHeight: 6,
-                                    backgroundColor: VynkColors.surfaceLight,
-                                    valueColor: const AlwaysStoppedAnimation(
-                                      VynkColors.primary,
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                const SizedBox(height: 24),
-
-                // Conversation Starters
-                Row(
-                  children: [
-                    Expanded(child: _sectionTitle('Contextual Icebreakers')),
-                    if (_loadingIcebreakers)
-                      const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: VynkColors.accentLight,
-                        ),
-                      )
-                    else
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: VynkColors.accent.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'Ready to Send',
-                          style: GoogleFonts.outfit(
-                            color: VynkColors.accentLight,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ...(_dynamicIcebreakers.isNotEmpty
-                        ? _dynamicIcebreakers
-                        : _icebreakers())
-                    .map(
-                  (starter) => Container(
-                    margin: const EdgeInsets.only(bottom: 10),
+                ...match.reasons.map(
+                  (reason) => Container(
+                    margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: VynkColors.surface,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: VynkColors.accent.withValues(alpha: 0.18),
+                        color: Colors.white.withValues(alpha: 0.06),
                       ),
                     ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.auto_awesome_rounded,
-                          color: VynkColors.accentLight,
-                          size: 18,
+                        ShaderMask(
+                          shaderCallback: (bounds) =>
+                              VynkColors.heroGradient.createShader(bounds),
+                          child: const Text(
+                            '•',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            starter,
+                            reason,
                             style: GoogleFonts.outfit(
                               color: VynkColors.textSecondary,
                               fontSize: 13,
@@ -605,25 +535,199 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: () => _copyStarter(context, starter),
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: VynkColors.surfaceLight,
-                              borderRadius: BorderRadius.circular(10),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // Compatibility breakdown
+                _sectionTitle('Compatibility Breakdown'),
+                const SizedBox(height: 14),
+                ..._compatibilityBreakdown().entries.map(
+                  (entry) => Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              entry.key,
+                              style: GoogleFonts.outfit(
+                                fontWeight: FontWeight.w600,
+                                color: VynkColors.textPrimary,
+                                fontSize: 14,
+                              ),
                             ),
-                            child: const Icon(
-                              Icons.copy_rounded,
-                              size: 16,
-                              color: VynkColors.textPrimary,
+                            ShaderMask(
+                              shaderCallback: (bounds) =>
+                                  VynkColors.heroGradient.createShader(bounds),
+                              child: Text(
+                                '${(entry.value * 100).toStringAsFixed(0)}%',
+                                style: GoogleFonts.outfit(
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                ),
+                              ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(
+                              begin: reduce ? entry.value : 0,
+                              end: entry.value,
+                            ),
+                            duration: VynkMotion.resolve(
+                              context,
+                              const Duration(milliseconds: 650),
+                            ),
+                            curve: VynkMotion.easeOut,
+                            builder: (context, value, _) {
+                              return LinearProgressIndicator(
+                                value: value,
+                                minHeight: 6,
+                                backgroundColor: VynkColors.surfaceLight,
+                                valueColor: const AlwaysStoppedAnimation(
+                                  VynkColors.primary,
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 24),
+
+                // Conversation Starters
+                Row(
+                  children: [
+                    Expanded(child: _sectionTitle('Contextual Icebreakers')),
+                    if (!_loadingIcebreakers)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: VynkColors.accent.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Tap to copy',
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.accentLight,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                AnimatedSwitcher(
+                  duration: VynkMotion.resolve(context, VynkMotion.normal),
+                  child: _loadingIcebreakers
+                      ? Column(
+                          key: const ValueKey('icebreaker_skeleton'),
+                          children: List.generate(
+                            3,
+                            (_) => Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: VynkColors.surface,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: const VynkSkeletonBox(
+                                width: double.infinity,
+                                height: 34,
+                                borderRadius: 10,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Column(
+                          key: const ValueKey('icebreaker_list'),
+                          children: icebreakers.asMap().entries.map((entry) {
+                            final idx = entry.key;
+                            final starter = entry.value;
+                            final isCopied = _copiedIndex == idx;
+
+                            return VynkScaleTap(
+                              onTap: () => _copyStarter(context, idx, starter),
+                              semanticLabel: 'Copy icebreaker: $starter',
+                              child: AnimatedContainer(
+                                duration: VynkMotion.resolve(
+                                    context, VynkMotion.fast),
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.fromLTRB(
+                                    14, 10, 10, 10),
+                                decoration: BoxDecoration(
+                                  color: isCopied
+                                      ? VynkColors.success.withValues(alpha: 0.10)
+                                      : VynkColors.surface,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: isCopied
+                                        ? VynkColors.success
+                                            .withValues(alpha: 0.45)
+                                        : VynkColors.accent
+                                            .withValues(alpha: 0.18),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.auto_awesome_rounded,
+                                      color: VynkColors.accentLight,
+                                      size: 18,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        starter,
+                                        style: GoogleFonts.outfit(
+                                          color: VynkColors.textSecondary,
+                                          fontSize: 13,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: isCopied
+                                            ? VynkColors.success
+                                                .withValues(alpha: 0.18)
+                                            : VynkColors.surfaceLight,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Center(
+                                        child: VynkMorphIcon(
+                                          icon: isCopied
+                                              ? Icons.check_rounded
+                                              : Icons.copy_rounded,
+                                          size: 17,
+                                          color: isCopied
+                                              ? VynkColors.success
+                                              : VynkColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
                 ),
                 const SizedBox(height: 24),
 
@@ -746,7 +850,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
         ],
       ),
       bottomNavigationBar: Container(
-        padding: const EdgeInsets.fromLTRB(24, 10, 24, 18),
+        padding: const EdgeInsets.fromLTRB(24, 10, 24, 14),
         decoration: BoxDecoration(
           color: VynkColors.surface.withValues(alpha: 0.96),
           border: Border(
@@ -757,7 +861,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.5),
+              color: Colors.black.withValues(alpha: 0.45),
               blurRadius: 18,
               offset: const Offset(0, -4),
             ),
@@ -777,12 +881,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 iconSize: 28,
                 tooltip: 'Pass',
                 onTap: () {
+                  HapticFeedback.lightImpact();
                   context.pop();
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text('Passed on ${match.name}'),
-                      duration: const Duration(seconds: 1),
-                      behavior: SnackBarBehavior.floating,
+                      duration: const Duration(milliseconds: 1400),
                     ),
                   );
                 },
@@ -796,12 +900,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 gradient: true,
                 tooltip: 'Super Like',
                 onTap: () {
+                  HapticFeedback.mediumImpact();
                   context.pop();
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Super Liked ${match.name}! ⭐'),
-                      duration: const Duration(seconds: 1),
-                      behavior: SnackBarBehavior.floating,
+                      content: Text('Super Liked ${match.name}!'),
+                      duration: const Duration(milliseconds: 1400),
                     ),
                   );
                 },
@@ -815,12 +919,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 gradient: true,
                 tooltip: 'Like',
                 onTap: () {
+                  HapticFeedback.mediumImpact();
                   context.pop();
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Liked ${match.name}! 💗'),
-                      duration: const Duration(seconds: 1),
-                      behavior: SnackBarBehavior.floating,
+                      content: Text('Liked ${match.name}!'),
+                      duration: const Duration(milliseconds: 1400),
                     ),
                   );
                 },
@@ -832,9 +936,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 size: 50,
                 iconSize: 24,
                 tooltip: 'Send Message',
-                onTap: () {
-                  context.push('/home/chat', extra: match);
-                },
+                onTap: _openChat,
               ),
             ],
           ),
@@ -855,6 +957,133 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   }
 }
 
+class _ReportProfileDialog extends StatefulWidget {
+  final String matchName;
+  final Future<String> Function(String reason) onSubmit;
+
+  const _ReportProfileDialog({
+    required this.matchName,
+    required this.onSubmit,
+  });
+
+  @override
+  State<_ReportProfileDialog> createState() => _ReportProfileDialogState();
+}
+
+class _ReportProfileDialogState extends State<_ReportProfileDialog> {
+  final _controller = TextEditingController();
+  bool _submitting = false;
+  bool _submitted = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final reason = _controller.text.trim();
+    if (reason.isEmpty) {
+      setState(() => _error = 'Please describe the issue before submitting.');
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+
+    try {
+      await widget.onSubmit(reason);
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _submitted = true;
+      });
+      await Future<void>.delayed(VynkMotion.confirmPause);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = e.toString().replaceAll('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        'Report ${widget.matchName}',
+        style: GoogleFonts.outfit(
+          color: VynkColors.textPrimary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            style: const TextStyle(color: VynkColors.textPrimary),
+            maxLines: 3,
+            decoration: const InputDecoration(hintText: 'Describe the issue...'),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.info_outline_rounded,
+                    color: VynkColors.nope, size: 16),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _error!,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.nope,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      actions: [
+        Row(
+          children: [
+            Expanded(
+              child: VynkButton(
+                label: 'Cancel',
+                height: 48,
+                variant: VynkButtonVariant.secondary,
+                onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: VynkButton(
+                label: 'Submit',
+                successLabel: 'Reported',
+                loading: _submitting,
+                success: _submitted,
+                height: 48,
+                onPressed: _submit,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _DetailActionBtn extends StatelessWidget {
   final IconData icon;
   final Color color;
@@ -864,7 +1093,7 @@ class _DetailActionBtn extends StatelessWidget {
   final bool gradient;
   final Color? borderColor;
   final List<Color>? gradientColors;
-  final String? tooltip;
+  final String tooltip;
 
   const _DetailActionBtn({
     required this.icon,
@@ -875,12 +1104,13 @@ class _DetailActionBtn extends StatelessWidget {
     this.gradient = false,
     this.borderColor,
     this.gradientColors,
-    this.tooltip,
+    required this.tooltip,
   });
 
   @override
   Widget build(BuildContext context) {
-    final effectiveBorder = borderColor ?? (gradient ? Colors.transparent : color.withValues(alpha: 0.6));
+    final effectiveBorder = borderColor ??
+        (gradient ? Colors.transparent : color.withValues(alpha: 0.6));
     final effectiveGradient = gradient
         ? LinearGradient(
             begin: Alignment.topLeft,
@@ -889,15 +1119,15 @@ class _DetailActionBtn extends StatelessWidget {
           )
         : null;
 
-    return Tooltip(
-      message: tooltip ?? '',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: VynkScaleTap(
           onTap: onTap,
-          customBorder: const CircleBorder(),
-          splashColor: color.withValues(alpha: 0.3),
-          highlightColor: color.withValues(alpha: 0.2),
+          pressedScale: 0.91,
+          enableHaptic: false,
           child: Container(
             width: size,
             height: size,
@@ -911,9 +1141,9 @@ class _DetailActionBtn extends StatelessWidget {
               ),
               boxShadow: [
                 BoxShadow(
-                  color: color.withValues(alpha: gradient ? 0.45 : 0.25),
-                  blurRadius: gradient ? 18 : 12,
-                  spreadRadius: gradient ? 2 : 1,
+                  color: color.withValues(alpha: gradient ? 0.42 : 0.22),
+                  blurRadius: gradient ? 16 : 12,
+                  spreadRadius: gradient ? 1 : 0,
                   offset: const Offset(0, 3),
                 ),
               ],
