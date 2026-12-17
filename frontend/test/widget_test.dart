@@ -299,30 +299,23 @@ void main() {
     expect(find.text('Discover'), findsOneWidget);
   });
 
-  testWidgets('VynkThemeInkWipeHost captures snapshot and animates ink wipe',
+  testWidgets('VynkThemeController toggles cleanly between dark and light mode',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     VynkThemeController.instance.isDarkNotifier.value = true;
-    final btnKey = GlobalKey();
 
     await tester.pumpWidget(
-      VynkThemeInkWipeHost(
-        child: ValueListenableBuilder<bool>(
-          valueListenable: VynkThemeController.instance.isDarkNotifier,
-          builder: (context, isDark, _) => MaterialApp(
-            theme: buildTheme(isDark: isDark),
-            themeAnimationDuration: Duration.zero,
-            home: Scaffold(
-              backgroundColor: VynkColors.background,
-              body: Builder(
-                builder: (ctx) => Center(
-                  child: IconButton(
-                    key: btnKey,
-                    onPressed: () =>
-                        VynkThemeController.instance.toggleFromKey(ctx, btnKey),
-                    icon: const Icon(Icons.light_mode_rounded),
-                  ),
-                ),
+      ValueListenableBuilder<bool>(
+        valueListenable: VynkThemeController.instance.isDarkNotifier,
+        builder: (context, isDark, _) => MaterialApp(
+          theme: buildTheme(isDark: isDark),
+          themeAnimationDuration: Duration.zero,
+          home: Scaffold(
+            backgroundColor: VynkColors.background,
+            body: Center(
+              child: IconButton(
+                onPressed: () => VynkThemeController.instance.toggle(),
+                icon: const Icon(Icons.light_mode_rounded),
               ),
             ),
           ),
@@ -330,21 +323,10 @@ void main() {
       ),
     );
     await tester.pump();
-
     expect(VynkThemeController.instance.isDarkNotifier.value, isTrue);
 
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(btnKey));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 16));
-      await tester.pump(const Duration(milliseconds: 50));
-    });
-
+    await tester.tap(find.byIcon(Icons.light_mode_rounded));
+    await tester.pump();
     expect(VynkThemeController.instance.isDarkNotifier.value, isFalse);
-    expect(find.byKey(const ValueKey('vynk_theme_wipe_overlay')), findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('vynk_theme_wipe_overlay')), findsNothing);
   });
 }

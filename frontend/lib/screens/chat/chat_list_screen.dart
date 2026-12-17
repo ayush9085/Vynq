@@ -715,12 +715,15 @@ class _ChatListScreenState extends State<ChatListScreen> {
     return ListView.builder(
       key: const ValueKey('chat_list_items'),
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: totalCount,
       itemBuilder: (context, rawIndex) {
         if (hasMatchesHeader && rawIndex == 0) {
-          return _buildNewMatchesStrip(newMatches);
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _buildNewMatchesStrip(newMatches),
+          );
         }
         final index = rawIndex - offset;
         if (index >= visible.length) {
@@ -838,15 +841,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
           movementDuration: VynkMotion.resolve(context, VynkMotion.normal),
           onDismissed: (_) => _archiveConversation(chat),
           background: Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.only(right: 22),
-            decoration: BoxDecoration(
-              color: VynkColors.nope.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: VynkColors.nope.withValues(alpha: 0.35),
-              ),
-            ),
+            padding: const EdgeInsets.only(right: 24),
+            color: VynkColors.nope.withValues(alpha: 0.14),
             alignment: Alignment.centerRight,
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -868,9 +864,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
               ],
             ),
           ),
-          child: VynkScaleTap(
-            pressedScale: 0.985,
-            semanticLabel: '${chat.name}, ${chat.mbti}, $preview',
+          child: InkWell(
             onTap: () => _openChat(
               userId: chat.userId,
               name: chat.name,
@@ -878,161 +872,121 @@ class _ChatListScreenState extends State<ChatListScreen> {
               username: chat.username,
               photoVersion: chat.photoVersion,
             ),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(
-                color: VynkColors.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: chat.unreadCount > 0
-                      ? VynkColors.primary.withValues(alpha: 0.45)
-                      : Colors.white.withValues(alpha: 0.06),
-                ),
-                boxShadow: VynkColors.surfaceShadow(
-                  opacity: 0.22,
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
-                  children: [
-                    _avatarWithPresence(
-                      userId: chat.userId,
-                      photoVersion: chat.photoVersion,
-                      name: chat.name,
-                      isOnline: chat.isOnline,
-                      radius: 26,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        chat.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: GoogleFonts.outfit(
-                                          color: VynkColors.textPrimary,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                    ),
-                                    if (chat.username != null &&
-                                        chat.username!.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          '@${chat.username}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: GoogleFonts.outfit(
-                                            color: VynkColors.textMuted,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              if (chat.yourTurn && chat.unreadCount == 0) ...[
-                                Container(
-                                  margin: const EdgeInsets.only(left: 6),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: VynkColors.success
-                                        .withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
+            child: Column(
+              children: [
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+                  child: Row(
+                    children: [
+                      _avatarWithPresence(
+                        userId: chat.userId,
+                        photoVersion: chat.photoVersion,
+                        name: chat.name,
+                        isOnline: chat.isOnline,
+                        radius: 27,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
                                   child: Text(
-                                    'Your turn',
+                                    chat.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.outfit(
-                                      color: VynkColors.success,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
+                                      color: VynkColors.textPrimary,
+                                      fontWeight: chat.unreadCount > 0
+                                          ? FontWeight.w800
+                                          : FontWeight.w700,
+                                      fontSize: 16,
                                     ),
                                   ),
                                 ),
-                              ],
-                              if (chat.mbti.isNotEmpty) ...[
                                 const SizedBox(width: 8),
-                                VynkPersonalityBadge(
-                                  mbti: chat.mbti,
-                                  fontSize: 10,
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  preview,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                Text(
+                                  _formatTimestamp(chat.timestamp),
                                   style: GoogleFonts.outfit(
                                     color: chat.unreadCount > 0
-                                        ? VynkColors.textPrimary
-                                        : VynkColors.textSecondary,
+                                        ? VynkColors.primary
+                                        : VynkColors.textMuted,
                                     fontWeight: chat.unreadCount > 0
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                    fontSize: 13,
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    fontSize: 11.5,
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              if (chat.unreadCount > 0) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    gradient: VynkColors.heroGradient,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Expanded(
                                   child: Text(
-                                    '${chat.unreadCount}',
+                                    preview,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.outfit(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
+                                      color: chat.unreadCount > 0
+                                          ? VynkColors.textPrimary
+                                          : VynkColors.textSecondary,
+                                      fontWeight: chat.unreadCount > 0
+                                          ? FontWeight.w600
+                                          : FontWeight.normal,
+                                      fontSize: 13.5,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
+                                if (chat.unreadCount > 0) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: VynkColors.primary,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '${chat.unreadCount}',
+                                      style: GoogleFonts.outfit(
+                                        color: Colors.white,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ] else if (chat.yourTurn) ...[
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Your turn',
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.primary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ],
-                              Text(
-                                _formatTimestamp(chat.timestamp),
-                                style: GoogleFonts.outfit(
-                                  color: VynkColors.textMuted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
+                Divider(
+                  height: 1,
+                  indent: 88,
+                  endIndent: 20,
+                  color: VynkColors.borderSubtle,
+                ),
+              ],
             ),
           ),
         );

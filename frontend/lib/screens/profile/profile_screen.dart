@@ -62,8 +62,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _voiceBioRemoved = false;
   List<String>? _hiddenUsernamesOverride;
   List<Map<String, String>>? _promptsOverride;
-  final GlobalKey _themeAppBarKey = GlobalKey();
-  final GlobalKey _themeRowKey = GlobalKey();
+  bool _bioExpanded = false;
 
   @override
   void initState() {
@@ -105,7 +104,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (TickerMode.valuesOf(context).enabled) {
       Theme.of(context);
     }
-    final reduce = VynkMotion.reduceMotion(context);
 
     return Scaffold(
       backgroundColor: VynkColors.background,
@@ -120,22 +118,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
             fontSize: 22,
             fontWeight: FontWeight.w800,
             color: VynkColors.textPrimary,
+            letterSpacing: -0.4,
           ),
         ),
         actions: [
           ValueListenableBuilder<bool>(
             valueListenable: VynkThemeController.instance.isDarkNotifier,
             builder: (context, isDark, _) => Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.only(right: 6),
               child: IconButton(
-                key: _themeAppBarKey,
                 tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
                 onPressed: () {
                   HapticFeedback.lightImpact();
-                  VynkThemeController.instance.toggleFromKey(
-                    context,
-                    _themeAppBarKey,
-                  );
+                  VynkThemeController.instance.toggle();
                 },
                 icon: Icon(
                   isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
@@ -333,7 +328,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   _hiddenUsernamesOverride ?? fetched.hiddenUsernames,
             );
             final isVerified = user.isVerified || _verified;
-            final completion = _completion(user);
             final avatarSeed =
                 _avatarSeedOverride ?? '${user.firstName} ${user.lastName}';
             final photoUrl = VynkImages.userPhoto(
@@ -344,9 +338,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
             bodyChild = ListView(
               key: const ValueKey('profile_loaded'),
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
-                // Profile header
+                // Clean human profile header
                 Center(
                   child: Column(
                     children: [
@@ -357,14 +351,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           clipBehavior: Clip.none,
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(4),
+                              padding: const EdgeInsets.all(2.5),
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                gradient: VynkColors.heroGradient,
-                                boxShadow: VynkColors.primaryGlow(opacity: 0.28),
+                                border: Border.all(
+                                  color: VynkColors.borderSubtle,
+                                  width: 1.5,
+                                ),
                               ),
                               child: CircleAvatar(
-                                radius: 54,
+                                radius: 52,
                                 backgroundColor: VynkColors.surfaceLight,
                                 backgroundImage: CachedNetworkImageProvider(
                                   photoUrl,
@@ -375,10 +371,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               right: 0,
                               bottom: 2,
                               child: Container(
-                                width: 34,
-                                height: 34,
+                                width: 32,
+                                height: 32,
                                 decoration: BoxDecoration(
-                                  gradient: VynkColors.heroGradient,
+                                  color: VynkColors.primary,
                                   shape: BoxShape.circle,
                                   border: Border.all(
                                     color: VynkColors.background,
@@ -388,69 +384,82 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 child: const Icon(
                                   Icons.camera_alt_rounded,
                                   color: Colors.white,
-                                  size: 16,
+                                  size: 15,
                                 ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        '${user.firstName} ${user.lastName}',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.outfit(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          color: VynkColors.textPrimary,
-                        ),
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              user.age != null
+                                  ? '${user.firstName} ${user.lastName}, ${user.age}'
+                                  : '${user.firstName} ${user.lastName}',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.outfit(
+                                fontSize: 25,
+                                fontWeight: FontWeight.w800,
+                                color: VynkColors.textPrimary,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                          ),
+                          if (isVerified) ...[
+                            const SizedBox(width: 6),
+                            const Icon(
+                              Icons.verified_rounded,
+                              color: VynkColors.superLike,
+                              size: 20,
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 4),
                       if (user.username != null && user.username!.isNotEmpty)
                         Text(
                           '@${user.username}',
                           style: GoogleFonts.outfit(
-                            fontSize: 15,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: VynkColors.primaryLight,
+                            color: VynkColors.textSecondary,
                           ),
                         )
                       else
-                        VynkScaleTap(
+                        GestureDetector(
                           onTap: () => _openEditProfileSheet(user),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: VynkColors.primary.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: VynkColors.primary.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Text(
-                              '+ Set @username',
-                              style: GoogleFonts.outfit(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: VynkColors.primaryLight,
-                              ),
+                          child: Text(
+                            '+ Set @username',
+                            style: GoogleFonts.outfit(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: VynkColors.primary,
                             ),
                           ),
                         ),
                       if (user.bio != null && user.bio!.trim().isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Text(
-                            user.bio!,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.outfit(
-                              fontSize: 13,
-                              color: VynkColors.textSecondary,
-                              height: 1.35,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: GestureDetector(
+                            onTap: () =>
+                                setState(() => _bioExpanded = !_bioExpanded),
+                            child: Text(
+                              user.bio!,
+                              maxLines: _bioExpanded ? null : 2,
+                              overflow: _bioExpanded
+                                  ? TextOverflow.visible
+                                  : TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.outfit(
+                                fontSize: 13.5,
+                                color: VynkColors.textSecondary,
+                                height: 1.4,
+                              ),
                             ),
                           ),
                         ),
@@ -482,39 +491,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ],
                         ),
                       ],
-                      const SizedBox(height: 10),
-                      Semantics(
-                        button: true,
-                        toggled: isVerified,
-                        label: isVerified
-                            ? 'Verified member'
-                            : 'Tap to verify profile',
-                        child: VynkScaleTap(
+                      if (!isVerified) ...[
+                        const SizedBox(height: 12),
+                        GestureDetector(
                           onTap: _verifying
                               ? null
                               : () async {
-                                  if (isVerified) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Your profile is already verified.'),
-                                      ),
-                                    );
-                                    return;
-                                  }
                                   HapticFeedback.lightImpact();
                                   setState(() => _verifying = true);
                                   try {
                                     UserProfile updated;
                                     try {
-                                      final picked = await ImagePicker().pickImage(
+                                      final picked =
+                                          await ImagePicker().pickImage(
                                         source: ImageSource.camera,
-                                        preferredCameraDevice: CameraDevice.front,
+                                        preferredCameraDevice:
+                                            CameraDevice.front,
                                         maxWidth: 720,
                                         imageQuality: 75,
                                       );
                                       if (picked != null) {
-                                        final bytes = await picked.readAsBytes();
-                                        updated = await _api.verifyWithSelfie(bytes);
+                                        final bytes =
+                                            await picked.readAsBytes();
+                                        updated =
+                                            await _api.verifyWithSelfie(bytes);
                                       } else {
                                         setState(() => _verifying = false);
                                         return;
@@ -535,7 +535,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     if (!context.mounted) return;
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
-                                        content: Text('Profile verified! Checkmark added.'),
+                                        content: Text(
+                                          'Profile verified! Checkmark added.',
+                                        ),
                                       ),
                                     );
                                   } catch (e) {
@@ -544,106 +546,96 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
                                         content: Text(
-                                          e.toString().replaceFirst('Exception: ', ''),
+                                          e
+                                              .toString()
+                                              .replaceFirst('Exception: ', ''),
                                         ),
                                       ),
                                     );
                                   }
                                 },
-                          child: AnimatedContainer(
-                            duration: VynkMotion.resolve(context, VynkMotion.normal),
-                            curve: VynkMotion.easeOut,
+                          child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 14,
-                              vertical: 8,
+                              vertical: 7,
                             ),
                             decoration: BoxDecoration(
-                              color: isVerified
-                                  ? VynkColors.success.withValues(alpha: 0.16)
-                                  : VynkColors.surfaceLight,
+                              color: VynkColors.surfaceLight,
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: isVerified
-                                    ? VynkColors.success.withValues(alpha: 0.45)
-                                    : VynkColors.borderSubtle,
-                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (_verifying)
                                   const SizedBox(
-                                    width: 14,
-                                    height: 14,
+                                    width: 13,
+                                    height: 13,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: VynkColors.primaryLight,
+                                      color: VynkColors.primary,
                                     ),
                                   )
                                 else
-                                  VynkMorphIcon(
-                                    icon: isVerified
-                                        ? Icons.verified_rounded
-                                        : Icons.verified_outlined,
-                                    color: isVerified
-                                        ? VynkColors.success
-                                        : VynkColors.textMuted,
-                                    size: 16,
+                                  Icon(
+                                    Icons.verified_outlined,
+                                    color: VynkColors.textSecondary,
+                                    size: 15,
                                   ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  isVerified ? 'Verified Member' : 'Verify Profile',
+                                  'Verify with selfie',
                                   style: GoogleFonts.outfit(
-                                    color: isVerified
-                                        ? VynkColors.success
-                                        : VynkColors.textMuted,
+                                    color: VynkColors.textPrimary,
                                     fontWeight: FontWeight.w600,
-                                    fontSize: 13,
+                                    fontSize: 12.5,
                                   ),
                                 ),
                               ],
                             ),
                           ),
                         ),
+                      ],
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: VynkButton(
+                              label: 'Edit profile',
+                              height: 44,
+                              variant: VynkButtonVariant.secondary,
+                              icon: Icons.edit_outlined,
+                              onPressed: () => _openEditProfileSheet(user),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: VynkButton(
+                              label: 'Photos',
+                              height: 44,
+                              icon: Icons.photo_library_outlined,
+                              onPressed: () =>
+                                  _openPhotoStyleSheet(user, avatarSeed),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
 
-                // Stats row
-                Row(
-                  children: [
-                    _StatCard(
-                      label: 'Personality',
-                      value: user.mbti ?? 'ENFP',
-                      icon: Icons.psychology_rounded,
-                      color: VynkColors.accentLight,
-                    ),
-                    const SizedBox(width: 10),
-                    _StatCard(
-                      label: 'Confidence',
-                      value: user.confidence != null
-                          ? '${(user.confidence! * 100).toStringAsFixed(0)}%'
-                          : '85%',
-                      icon: Icons.insights_rounded,
-                      color: VynkColors.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    _StatCard(
-                      label: 'Age',
-                      value: '${user.age ?? 22}',
-                      icon: Icons.cake_rounded,
-                      color: VynkColors.superLike,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-
-                // Profile completion
-                VynkGlassCard(
+                // About & Essentials
+                Container(
                   padding: const EdgeInsets.all(18),
-                  borderRadius: 20,
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: VynkColors.surfaceShadow(
+                      opacity: 0.14,
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -651,83 +643,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Profile Completion',
+                            'About',
                             style: GoogleFonts.outfit(
-                              fontWeight: FontWeight.w700,
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
                               color: VynkColors.textPrimary,
                             ),
                           ),
-                          ShaderMask(
-                            shaderCallback: (bounds) =>
-                                VynkColors.heroGradient.createShader(bounds),
-                            child: Text(
-                              '${(completion * 100).toStringAsFixed(0)}%',
-                              style: GoogleFonts.outfit(
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
+                          VynkPersonalityBadge(
+                            mbti: user.mbti ?? 'ENFP',
+                            fontSize: 11,
                           ),
                         ],
                       ),
                       const SizedBox(height: 12),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween(
-                            begin: reduce ? completion : 0,
-                            end: completion,
-                          ),
-                          duration: VynkMotion.resolve(
-                            context,
-                            const Duration(milliseconds: 700),
-                          ),
-                          curve: VynkMotion.easeOut,
-                          builder: (context, value, _) {
-                            return LinearProgressIndicator(
-                              value: value,
-                              minHeight: 6,
-                              backgroundColor: VynkColors.surfaceLight,
-                              valueColor: const AlwaysStoppedAnimation(
-                                VynkColors.primary,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                // Bio section
-                VynkGlassCard(
-                  padding: const EdgeInsets.all(18),
-                  borderRadius: 20,
-                  borderColor: VynkColors.primary.withValues(alpha: 0.2),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Bio Snapshot',
-                        style: GoogleFonts.outfit(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: VynkColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
                       _bioRow('Gender', user.gender ?? 'Not specified'),
+                      if ((user.intent ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _bioRow('Looking for', user.intent!),
+                      ],
+                      if ((user.work ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _bioRow('Work', user.work!),
+                      ],
+                      if ((user.hometown ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _bioRow('From', user.hometown!),
+                      ],
                       const SizedBox(height: 14),
-                      Text(
-                        'Passions & Interests',
-                        style: GoogleFonts.outfit(
-                          color: VynkColors.textMuted,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -737,21 +680,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             .map((e) {
                           return Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
+                              horizontal: 13,
+                              vertical: 7,
                             ),
                             decoration: BoxDecoration(
                               color: VynkColors.surfaceLight,
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: VynkColors.borderSubtle,
-                              ),
                             ),
                             child: Text(
                               e,
                               style: GoogleFonts.outfit(
                                 color: VynkColors.textPrimary,
-                                fontSize: 13,
+                                fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -761,9 +701,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
-                const SizedBox(height: 20),
                 _VoiceBioSection(
                   voiceBioId: user.voiceBioId,
                   onUpdated: (newId) => setState(() {
@@ -771,84 +710,117 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _voiceBioRemoved = newId == null;
                   }),
                 ),
-                const SizedBox(height: 14),
-                VynkScaleTap(
-                  onTap: () => _showPersonalityCardDialog(user),
-                  child: VynkGlassCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 14,
-                    ),
-                    borderRadius: 18,
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.badge_rounded,
-                          color: VynkColors.accentLight,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Shareable Personality Card',
-                                style: GoogleFonts.outfit(
-                                  color: VynkColors.textPrimary,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                ),
-                              ),
-                              Text(
-                                'Preview & copy your ${user.mbti ?? "MBTI"} vibe summary',
-                                style: GoogleFonts.outfit(
-                                  color: VynkColors.textMuted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          Icons.share_rounded,
-                          size: 18,
-                          color: VynkColors.textSecondary,
-                        ),
-                      ],
+                const SizedBox(height: 18),
+
+                // Appearance, Insights & Share grouped cleanly
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: VynkColors.surfaceShadow(
+                      opacity: 0.14,
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
                     ),
                   ),
+                  child: Column(
+                    children: [
+                      ValueListenableBuilder<bool>(
+                        valueListenable:
+                            VynkThemeController.instance.isDarkNotifier,
+                        builder: (ctx, isDark, _) => _PreferenceRow(
+                          title: 'Light Mode',
+                          subtitle: 'Switch between light and dark appearance',
+                          value: !isDark,
+                          onChanged: (_) =>
+                              VynkThemeController.instance.toggle(),
+                        ),
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.bolt_rounded,
+                          color: VynkColors.primary,
+                        ),
+                        title: Text(
+                          'MBTI Chemistry Calculator',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Check compatibility by @username or type',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: () => context.push('/calculator'),
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.badge_outlined,
+                          color: VynkColors.accentLight,
+                        ),
+                        title: Text(
+                          'Share Personality Card',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Preview & copy your ${user.mbti ?? "MBTI"} summary',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: () => _showPersonalityCardDialog(user),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 20),
-                // Discovery & Privacy Preferences (with tactile squash toggles)
-                VynkGlassCard(
+                const SizedBox(height: 18),
+
+                // Discovery & Privacy Preferences
+                Container(
                   padding: const EdgeInsets.all(18),
-                  borderRadius: 20,
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: VynkColors.surfaceShadow(
+                      opacity: 0.14,
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Discovery Preferences',
                         style: GoogleFonts.outfit(
-                          fontSize: 17,
+                          fontSize: 16.5,
                           fontWeight: FontWeight.w800,
                           color: VynkColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      ValueListenableBuilder<bool>(
-                        valueListenable:
-                            VynkThemeController.instance.isDarkNotifier,
-                        builder: (ctx, isDark, _) => _PreferenceRow(
-                          title: 'Light ("White App") Mode',
-                          subtitle:
-                              'Radial ink wipe between bright white & dark themes',
-                          value: !isDark,
-                          toggleKey: _themeRowKey,
-                          onChanged: (_) => VynkThemeController.instance
-                              .toggleFromKey(ctx, _themeRowKey),
-                        ),
-                      ),
-                      Divider(color: VynkColors.borderSubtle, height: 12),
                       _PreferenceRow(
                         title: 'Show Personality Type',
                         subtitle: 'Display your MBTI badge on Discover cards',
@@ -1106,13 +1078,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         : _promptEntries(user))
                     .map(
                   (entry) => Container(
-                    margin: const EdgeInsets.only(bottom: 12),
+                    margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: VynkColors.card,
+                      color: VynkColors.surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: VynkColors.borderSubtle,
+                      boxShadow: VynkColors.surfaceShadow(
+                        opacity: 0.1,
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
                     ),
                     child: Column(
@@ -1122,7 +1096,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           entry.$1,
                           style: GoogleFonts.outfit(
                             color: VynkColors.primary,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             fontSize: 13,
                           ),
                         ),
@@ -1130,7 +1104,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Text(
                           entry.$2,
                           style: GoogleFonts.outfit(
-                            color: VynkColors.textSecondary,
+                            color: VynkColors.textPrimary,
                             height: 1.4,
                           ),
                         ),
@@ -1138,79 +1112,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
-
-                // MBTI Chemistry Calculator Banner
-                VynkScaleTap(
-                  semanticLabel: 'Open MBTI Chemistry Calculator',
-                  onTap: () => context.push('/calculator'),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      gradient: VynkColors.heroGradient,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: VynkColors.primaryGlow(opacity: 0.28),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.bolt_rounded,
-                            color: Colors.white, size: 24),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            'MBTI Chemistry Calculator',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Icon(Icons.arrow_forward_ios_rounded,
-                            color: Colors.white, size: 14),
-                      ],
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: VynkColors.surfaceShadow(
+                      opacity: 0.14,
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
                     ),
                   ),
-                ),
-                const SizedBox(height: 20),
-
-                // Action buttons
-                Row(
-                  children: [
-                    Expanded(
-                      child: VynkButton(
-                        label: 'Edit Profile',
-                        variant: VynkButtonVariant.outline,
-                        icon: Icons.edit_rounded,
-                        onPressed: () => _openEditProfileSheet(user),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: VynkButton(
-                        label: 'Add Photos',
-                        icon: Icons.camera_alt_rounded,
-                        onPressed: () => _openPhotoStyleSheet(user, avatarSeed),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                VynkGlassCard(
-                  padding: const EdgeInsets.all(16),
-                  borderRadius: 20,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Discovery & Security',
+                        'Safety & Account',
                         style: GoogleFonts.outfit(
-                          fontSize: 16,
+                          fontSize: 16.5,
                           fontWeight: FontWeight.w800,
                           color: VynkColors.textPrimary,
                         ),
@@ -1594,19 +1514,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  double _completion(UserProfile user) {
-    var filled = 0;
-    const total = 8;
-    if (user.firstName.trim().isNotEmpty) filled++;
-    if ((user.username ?? '').trim().isNotEmpty) filled++;
-    if ((user.photoVersion ?? '').isNotEmpty) filled++;
-    if ((user.age ?? 0) > 0) filled++;
-    if ((user.gender ?? '').trim().isNotEmpty) filled++;
-    if (user.interests.isNotEmpty) filled++;
-    if ((user.mbti ?? '').trim().isNotEmpty) filled++;
-    if (user.confidence != null) filled++;
-    return (filled / total).clamp(0, 1).toDouble();
-  }
+
 
   Future<void> _logout(BuildContext context) async {
     final confirm = await showDialog<bool>(
@@ -1723,14 +1631,12 @@ class _PreferenceRow extends StatelessWidget {
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final GlobalKey? toggleKey;
 
   const _PreferenceRow({
     required this.title,
     required this.subtitle,
     required this.value,
     required this.onChanged,
-    this.toggleKey,
   });
 
   @override
@@ -1764,7 +1670,6 @@ class _PreferenceRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           VynkTactileToggle(
-            key: toggleKey,
             value: value,
             onChanged: onChanged,
             semanticLabel: title,
@@ -2848,59 +2753,7 @@ class _PhotoPickerSheetState extends State<_PhotoPickerSheet> {
   }
 }
 
-class _StatCard extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
 
-  const _StatCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-        decoration: BoxDecoration(
-          color: VynkColors.card,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withValues(alpha: 0.2)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(
-                fontSize: 11,
-                color: VynkColors.textMuted,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class _HeaderMiniTag extends StatelessWidget {
   final IconData icon;
@@ -3463,9 +3316,17 @@ class _VoiceBioSectionState extends State<_VoiceBioSection> {
   @override
   Widget build(BuildContext context) {
     final hasVoice = widget.voiceBioId != null;
-    return VynkGlassCard(
+    return Container(
       padding: const EdgeInsets.all(16),
-      borderRadius: 18,
+      decoration: BoxDecoration(
+        color: VynkColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: VynkColors.surfaceShadow(
+          opacity: 0.14,
+          blurRadius: 14,
+          offset: const Offset(0, 4),
+        ),
+      ),
       child: Row(
         children: [
           Icon(

@@ -215,49 +215,32 @@ class _HomeScreenState extends State<HomeScreen> {
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
                   // Personal Header
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              greetingLine,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.outfit(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w800,
-                                color: VynkColors.textPrimary,
-                                letterSpacing: -0.4,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              _me?.isPaused == true
-                                  ? 'Discovery is paused — only active chats see you'
-                                  : 'Real people matched on personality & intent',
-                              style: GoogleFonts.outfit(
-                                fontSize: 13,
-                                color: VynkColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (_me?.mbti != null)
-                        VynkPersonalityBadge(
-                          mbti: _me!.mbti!,
-                          fontSize: 12,
-                        ),
-                    ],
+                  Text(
+                    greetingLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: VynkColors.textPrimary,
+                      letterSpacing: -0.4,
+                    ),
                   ),
-                  const SizedBox(height: 16),
+                  if (_me?.isPaused == true) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      'Discovery is paused — only active chats see you',
+                      style: GoogleFonts.outfit(
+                        fontSize: 12.5,
+                        color: VynkColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
 
                   // Quick Mood / Vibe Strip
                   SizedBox(
-                    height: 38,
+                    height: 36,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: _moodOptions.length,
@@ -271,27 +254,22 @@ class _HomeScreenState extends State<HomeScreen> {
                             duration:
                                 VynkMotion.resolve(context, VynkMotion.fast),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 13,
-                              vertical: 8,
+                              horizontal: 14,
+                              vertical: 7,
                             ),
                             decoration: BoxDecoration(
                               color: active
-                                  ? VynkColors.primary.withValues(alpha: 0.16)
-                                  : VynkColors.surface,
+                                  ? VynkColors.primary.withValues(alpha: 0.14)
+                                  : VynkColors.surfaceLight,
                               borderRadius: BorderRadius.circular(18),
-                              border: Border.all(
-                                color: active
-                                    ? VynkColors.primary
-                                    : Colors.white.withValues(alpha: 0.08),
-                              ),
                             ),
                             child: Text(
                               m,
                               style: GoogleFonts.outfit(
                                 color: active
-                                    ? Colors.white
+                                    ? VynkColors.primary
                                     : VynkColors.textSecondary,
-                                fontSize: 12,
+                                fontSize: 12.5,
                                 fontWeight:
                                     active ? FontWeight.w700 : FontWeight.w500,
                               ),
@@ -352,29 +330,60 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 22),
                   ],
 
-                  // Calm Utility Row
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _UtilityTile(
-                          icon: Icons.bolt_rounded,
-                          iconColor: VynkColors.accentLight,
-                          title: 'Chemistry Lab',
-                          subtitle: 'Check @username or MBTI',
-                          onTap: () => context.push('/calculator'),
-                        ),
+                  // Clean inline shortcut (replaces boxy SaaS card grid)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => context.push('/calculator'),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 10,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _UtilityTile(
-                          icon: Icons.bookmark_rounded,
-                          iconColor: VynkColors.gold,
-                          title: 'Saved Picks',
-                          subtitle: 'Profiles you bookmarked',
-                          onTap: _openSavedProfilesSheet,
-                        ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: VynkColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.bolt_rounded,
+                              color: VynkColors.primary,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Chemistry Lab',
+                                  style: GoogleFonts.outfit(
+                                    color: VynkColors.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                Text(
+                                  'Compare personality fit with @username or type',
+                                  style: GoogleFonts.outfit(
+                                    color: VynkColors.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: VynkColors.textMuted,
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ]),
               ),
@@ -498,9 +507,8 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         color: VynkColors.surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: VynkColors.borderSubtle),
         boxShadow: VynkColors.surfaceShadow(
-          opacity: 0.28,
+          opacity: 0.22,
           blurRadius: 18,
           offset: const Offset(0, 8),
         ),
@@ -711,8 +719,12 @@ class _HomeScreenState extends State<HomeScreen> {
               width: 152,
               decoration: BoxDecoration(
                 color: VynkColors.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: VynkColors.borderSubtle),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: VynkColors.surfaceShadow(
+                  opacity: 0.16,
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
@@ -913,77 +925,78 @@ class _HomeScreenState extends State<HomeScreen> {
       photoVersion: chat.photoVersion,
       fallbackSeed: chat.name,
     );
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        onTap: () => context.push(
-          '/chat/${chat.userId}',
-          extra: {
-            'name': chat.name,
-            'mbti': chat.mbti,
-            if (chat.photoVersion != null) 'photoVersion': chat.photoVersion!,
-            if (chat.username != null) 'username': chat.username!,
-          },
-        ),
-        leading: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            CircleAvatar(
-              radius: 22,
-              backgroundColor: VynkColors.surfaceLight,
-              backgroundImage: CachedNetworkImageProvider(url),
-            ),
-            if (chat.isOnline)
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: Container(
-                  width: 11,
-                  height: 11,
-                  decoration: BoxDecoration(
-                    color: VynkColors.success,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: VynkColors.surface, width: 2),
+    return Column(
+      children: [
+        ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          onTap: () => context.push(
+            '/chat/${chat.userId}',
+            extra: {
+              'name': chat.name,
+              'mbti': chat.mbti,
+              if (chat.photoVersion != null) 'photoVersion': chat.photoVersion!,
+              if (chat.username != null) 'username': chat.username!,
+            },
+          ),
+          leading: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              CircleAvatar(
+                radius: 23,
+                backgroundColor: VynkColors.surfaceLight,
+                backgroundImage: CachedNetworkImageProvider(url),
+              ),
+              if (chat.isOnline)
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 11,
+                    height: 11,
+                    decoration: BoxDecoration(
+                      color: VynkColors.success,
+                      shape: BoxShape.circle,
+                      border:
+                          Border.all(color: VynkColors.background, width: 2),
+                    ),
                   ),
                 ),
-              ),
-          ],
-        ),
-        title: Text(
-          chat.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.outfit(
-            color: VynkColors.textPrimary,
-            fontWeight: FontWeight.w700,
-            fontSize: 15,
+            ],
+          ),
+          title: Text(
+            chat.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.outfit(
+              color: VynkColors.textPrimary,
+              fontWeight: FontWeight.w700,
+              fontSize: 15.5,
+            ),
+          ),
+          subtitle: Text(
+            chat.isSender ? 'You: ${chat.lastMessage}' : chat.lastMessage,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.outfit(
+              color: chat.unreadCount > 0
+                  ? VynkColors.textPrimary
+                  : VynkColors.textSecondary,
+              fontWeight:
+                  chat.unreadCount > 0 ? FontWeight.w600 : FontWeight.normal,
+              fontSize: 13,
+            ),
+          ),
+          trailing: Text(
+            VynkTime.formatShortAgo(chat.timestamp),
+            style: GoogleFonts.outfit(
+              color: VynkColors.textMuted,
+              fontSize: 11,
+            ),
           ),
         ),
-        subtitle: Text(
-          chat.isSender ? 'You: ${chat.lastMessage}' : chat.lastMessage,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.outfit(
-            color: chat.unreadCount > 0
-                ? Colors.white
-                : VynkColors.textSecondary,
-            fontSize: 12.5,
-          ),
-        ),
-        trailing: Text(
-          VynkTime.formatShortAgo(chat.timestamp),
-          style: GoogleFonts.outfit(
-            color: VynkColors.textMuted,
-            fontSize: 11,
-          ),
-        ),
-      ),
+        Divider(height: 1, indent: 60, color: VynkColors.borderSubtle),
+      ],
     );
   }
 }
@@ -1043,63 +1056,7 @@ class _HeaderIconButton extends StatelessWidget {
     );
   }
 }
-class _UtilityTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
 
-  const _UtilityTile({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return VynkScaleTap(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: VynkColors.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: VynkColors.borderSubtle),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: iconColor, size: 22),
-            const SizedBox(height: 10),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(
-                color: VynkColors.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(
-                color: VynkColors.textMuted,
-                fontSize: 11.5,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 class _ActivitySheet extends StatelessWidget {
   final void Function(NotificationEventModel event) onTapEvent;
 

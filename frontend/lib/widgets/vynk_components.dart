@@ -152,11 +152,13 @@ class VynkWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final fontSize = height * 0.94;
+    final letterColor = VynkColors.textPrimary;
     final letterStyle = GoogleFonts.outfit(
       fontSize: fontSize,
       fontWeight: FontWeight.w900,
-      color: Colors.white,
+      color: letterColor,
       height: 1.0,
       letterSpacing: -0.5,
     );
@@ -172,7 +174,7 @@ class VynkWordmark extends StatelessWidget {
           VynkLetterY(
             height: height * 0.88,
             crescentGradient: VynkColors.heroGradient,
-            stemColor: Colors.white,
+            stemColor: letterColor,
           ),
           SizedBox(width: height * 0.08),
           Text('NK', style: letterStyle),
@@ -200,20 +202,24 @@ class VynkLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final double h = height ?? 38.0;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Image.asset(
-          'assets/images/vynk_wordmark_transparent.png',
-          height: h,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            return VynkWordmark(height: h);
-          },
-        ),
+        if (VynkColors.isDark)
+          Image.asset(
+            'assets/images/vynk_wordmark_transparent.png',
+            height: h,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) {
+              return VynkWordmark(height: h);
+            },
+          )
+        else
+          VynkWordmark(height: h),
         if (showTagline) ...[
           const SizedBox(height: 6),
           Text(

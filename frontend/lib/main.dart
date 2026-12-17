@@ -16,19 +16,17 @@ class VynkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return VynkThemeInkWipeHost(
-      child: ValueListenableBuilder<bool>(
-        valueListenable: VynkThemeController.instance.isDarkNotifier,
-        builder: (context, isDark, _) => MaterialApp.router(
-          title: 'Vynk',
-          debugShowCheckedModeBanner: false,
-          theme: buildTheme(isDark: isDark),
-          themeAnimationDuration: Duration.zero,
-          routerConfig: router,
-          builder: (context, child) => IncomingCallHost(
-            navigatorKey: rootNavigatorKey,
-            child: child ?? const SizedBox.shrink(),
-          ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: VynkThemeController.instance.isDarkNotifier,
+      builder: (context, isDark, _) => MaterialApp.router(
+        title: 'Vynk',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(isDark: isDark),
+        themeAnimationDuration: Duration.zero,
+        routerConfig: router,
+        builder: (context, child) => IncomingCallHost(
+          navigatorKey: rootNavigatorKey,
+          child: child ?? const SizedBox.shrink(),
         ),
       ),
     );

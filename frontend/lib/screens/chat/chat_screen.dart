@@ -1920,9 +1920,9 @@ class _ChatScreenState extends State<ChatScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.outfit(
-                        color: Colors.white,
+                        color: VynkColors.textPrimary,
                         fontWeight: FontWeight.w700,
-                        fontSize: 16,
+                        fontSize: 16.5,
                       ),
                     ),
                     Row(
@@ -1933,7 +1933,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: _otherTyping
-                                ? VynkColors.primaryLight
+                                ? VynkColors.primary
                                 : (_otherMatchItem?.isOnline ?? false)
                                     ? VynkColors.success
                                     : VynkColors.textMuted,
@@ -1951,22 +1951,24 @@ class _ChatScreenState extends State<ChatScreen> {
                                       lastActiveAt:
                                           _otherMatchItem?.lastActiveAt,
                                     );
-                                    if (_resolvedUsername != null &&
-                                        _resolvedUsername!.isNotEmpty) {
-                                      return '@$_resolvedUsername • $presence';
-                                    }
-                                    return presence;
+                                    final parts = <String>[
+                                      if (widget.otherUserMbti.isNotEmpty &&
+                                          widget.otherUserMbti != '----')
+                                        widget.otherUserMbti,
+                                      presence,
+                                    ];
+                                    return parts.join(' · ');
                                   }(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.outfit(
                               color: _otherTyping
-                                  ? VynkColors.primaryLight
+                                  ? VynkColors.primary
                                   : VynkColors.textSecondary,
                               fontWeight: _otherTyping
                                   ? FontWeight.w600
                                   : FontWeight.normal,
-                              fontSize: 11,
+                              fontSize: 11.5,
                             ),
                           ),
                         ),
@@ -1975,14 +1977,6 @@ class _ChatScreenState extends State<ChatScreen> {
                   ],
                 ),
               ),
-              if (widget.otherUserMbti.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: VynkPersonalityBadge(
-                    mbti: widget.otherUserMbti,
-                    fontSize: 11,
-                  ),
-                ),
             ],
           ),
         ),
@@ -1990,7 +1984,7 @@ class _ChatScreenState extends State<ChatScreen> {
           IconButton(
             tooltip: 'Voice call',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 38, minHeight: 40),
             icon: Icon(
               Icons.call_outlined,
               color: VynkColors.textPrimary,
@@ -2001,7 +1995,7 @@ class _ChatScreenState extends State<ChatScreen> {
           IconButton(
             tooltip: 'Video call',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 38, minHeight: 40),
             icon: Icon(
               Icons.videocam_outlined,
               color: VynkColors.textPrimary,
@@ -2009,30 +2003,19 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             onPressed: () => _startCall(true),
           ),
-          IconButton(
-            tooltip: _searching ? 'Close search' : 'Search messages',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
-            icon: Icon(
-              _searching ? Icons.close_rounded : Icons.search_rounded,
-              color: VynkColors.textPrimary,
-              size: 21,
-            ),
-            onPressed: () {
-              setState(() {
-                _searching = !_searching;
-                if (!_searching) {
-                  _searchController.clear();
-                  _searchQuery = '';
-                }
-              });
-            },
-          ),
           PopupMenuButton<String>(
             tooltip: 'Conversation options',
             onSelected: (v) {
               if (v == 'profile' && _otherMatchItem != null) {
                 context.push('/home/match-detail', extra: _otherMatchItem);
+              } else if (v == 'search') {
+                setState(() {
+                  _searching = !_searching;
+                  if (!_searching) {
+                    _searchController.clear();
+                    _searchQuery = '';
+                  }
+                });
               } else if (v == 'disappear') {
                 _openDisappearSheet();
               } else if (v == 'unmatch') {
@@ -2050,6 +2033,13 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Text('View Profile',
                       style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
                 ),
+              PopupMenuItem(
+                value: 'search',
+                child: Text(
+                  _searching ? 'Close Search' : 'Search Messages',
+                  style: GoogleFonts.outfit(color: VynkColors.textPrimary),
+                ),
+              ),
               PopupMenuItem(
                 value: 'disappear',
                 child: Text(

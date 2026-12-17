@@ -155,38 +155,22 @@ class _LikesScreenState extends State<LikesScreen> {
         titleSpacing: 20,
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: VynkColors.heroGradient,
-              ),
-              child: const Icon(Icons.favorite_rounded,
-                  color: Colors.white, size: 18),
-            ),
-            const SizedBox(width: 12),
             Text(
               'Likes You',
               style: GoogleFonts.outfit(
                 color: VynkColors.textPrimary,
                 fontWeight: FontWeight.w800,
                 fontSize: 22,
+                letterSpacing: -0.4,
               ),
             ),
             const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                color: VynkColors.primary.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: VynkAnimatedCounter(
-                value: _likes.length,
-                style: GoogleFonts.outfit(
-                  color: VynkColors.primary,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
-                ),
+            Text(
+              '${_likes.length}',
+              style: GoogleFonts.outfit(
+                color: VynkColors.textMuted,
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
               ),
             ),
           ],
@@ -335,22 +319,15 @@ class _LikesScreenState extends State<LikesScreen> {
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: VynkColors.card,
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                    color: item.isMatch
-                                        ? VynkColors.primary
-                                            .withValues(alpha: 0.6)
-                                        : Colors.white.withValues(alpha: 0.1),
-                                    width: item.isMatch ? 1.5 : 1,
-                                  ),
+                                  borderRadius: BorderRadius.circular(20),
                                   boxShadow: VynkColors.surfaceShadow(
-                                    opacity: 0.35,
+                                    opacity: 0.24,
                                     blurRadius: 14,
-                                    offset: const Offset(0, 4),
+                                    offset: const Offset(0, 6),
                                   ),
                                 ),
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(24),
+                                  borderRadius: BorderRadius.circular(20),
                                   child: Stack(
                                     children: [
                                       Positioned.fill(
@@ -360,13 +337,11 @@ class _LikesScreenState extends State<LikesScreen> {
                                           placeholder: (ctx, url) =>
                                               const VynkSkeletonBox(
                                             height: double.infinity,
-                                            borderRadius: 24,
+                                            borderRadius: 20,
                                           ),
                                           errorWidget: (ctx, url, err) =>
                                               Container(
-                                            decoration: BoxDecoration(
-                                              gradient: VynkColors.cardGradient,
-                                            ),
+                                            color: VynkColors.surfaceLight,
                                             child: const Icon(
                                               Icons.person_rounded,
                                               color: VynkColors.primary,
@@ -376,136 +351,126 @@ class _LikesScreenState extends State<LikesScreen> {
                                         ),
                                       ),
                                       Positioned.fill(
-                                        child: Container(
+                                        child: DecoratedBox(
                                           decoration: BoxDecoration(
                                             gradient: LinearGradient(
                                               begin: Alignment.topCenter,
                                               end: Alignment.bottomCenter,
-                                              stops: const [0.3, 0.68, 1.0],
+                                              stops: const [0.42, 0.72, 1.0],
                                               colors: [
                                                 Colors.transparent,
                                                 Colors.black
-                                                    .withValues(alpha: 0.38),
+                                                    .withValues(alpha: 0.32),
                                                 Colors.black
-                                                    .withValues(alpha: 0.94),
+                                                    .withValues(alpha: 0.88),
                                               ],
                                             ),
                                           ),
                                         ),
                                       ),
-                                      Positioned(
-                                        top: 10,
-                                        left: 10,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: item.isMatch
-                                                ? VynkColors.primary
-                                                : (item.action == 'super'
-                                                    ? VynkColors.superLike
-                                                    : Colors.black
-                                                        .withValues(alpha: 0.65)),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
-                                          child: Text(
-                                            item.isMatch
-                                                ? 'Match'
-                                                : (item.action == 'super'
-                                                    ? 'Super Like'
-                                                    : 'Liked You'),
-                                            style: GoogleFonts.outfit(
-                                              color: Colors.white,
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
+                                      if (item.isMatch ||
+                                          item.action == 'super')
+                                        Positioned(
+                                          top: 10,
+                                          left: 10,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 9,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: item.isMatch
+                                                  ? VynkColors.primary
+                                                  : VynkColors.superLike,
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              item.isMatch
+                                                  ? 'Matched'
+                                                  : 'Super Like',
+                                              style: GoogleFonts.outfit(
+                                                color: Colors.white,
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                      Positioned(
-                                        top: 10,
-                                        right: 10,
-                                        child: VynkCompatibilityBadge(
-                                            score: score),
-                                      ),
                                       Positioned(
                                         bottom: 12,
                                         left: 12,
                                         right: 12,
-                                        child: Column(
+                                        child: Row(
                                           crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                              CrossAxisAlignment.end,
                                           children: [
-                                            Text(
-                                              item.age != null
-                                                  ? '${m.name}, ${item.age}'
-                                                  : m.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.outfit(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 15,
-                                              ),
-                                            ),
-                                            if (m.username != null &&
-                                                m.username!.isNotEmpty) ...[
-                                              const SizedBox(height: 1),
-                                              Text(
-                                                '@${m.username}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: GoogleFonts.outfit(
-                                                  color:
-                                                      VynkColors.primaryLight,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ],
-                                            const SizedBox(height: 5),
-                                            Row(
-                                              children: [
-                                                VynkPersonalityBadge(
-                                                  mbti: m.mbti,
-                                                  fontSize: 10,
-                                                ),
-                                                const Spacer(),
-                                                VynkScaleTap(
-                                                  semanticLabel: item.isMatch
-                                                      ? 'Message ${m.name}'
-                                                      : 'Like ${m.name} back',
-                                                  onTap: item.isMatch
-                                                      ? () => _openChat(m)
-                                                      : () => _likeBack(item),
-                                                  child: Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 6,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      gradient:
-                                                          VynkColors.heroGradient,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              12),
-                                                    ),
-                                                    child: Icon(
-                                                      item.isMatch
-                                                          ? Icons
-                                                              .chat_bubble_rounded
-                                                          : Icons
-                                                              .favorite_rounded,
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    item.age != null
+                                                        ? '${m.name}, ${item.age}'
+                                                        : m.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: GoogleFonts.outfit(
                                                       color: Colors.white,
-                                                      size: 14,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      fontSize: 15,
                                                     ),
                                                   ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    m.mbti != '----'
+                                                        ? '${m.mbti} · $score% match'
+                                                        : '$score% match',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: GoogleFonts.outfit(
+                                                      color: Colors.white70,
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            VynkScaleTap(
+                                              semanticLabel: item.isMatch
+                                                  ? 'Message ${m.name}'
+                                                  : 'Like ${m.name} back',
+                                              onTap: item.isMatch
+                                                  ? () => _openChat(m)
+                                                  : () => _likeBack(item),
+                                              child: Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  color: item.isMatch
+                                                      ? Colors.white
+                                                      : VynkColors.primary,
+                                                  shape: BoxShape.circle,
                                                 ),
-                                              ],
+                                                child: Icon(
+                                                  item.isMatch
+                                                      ? Icons
+                                                          .chat_bubble_rounded
+                                                      : Icons.favorite_rounded,
+                                                  color: item.isMatch
+                                                      ? VynkColors.primary
+                                                      : Colors.white,
+                                                  size: 17,
+                                                ),
+                                              ),
                                             ),
                                           ],
                                         ),
