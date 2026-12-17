@@ -201,11 +201,84 @@ async def delete_my_account(user_id: str = Depends(get_current_user_id)):
     if ObjectId.is_valid(user_id):
         await db.users.delete_one({"_id": ObjectId(user_id)})
     await db.profile_photos.delete_many({"user_id": user_id})
+    await db.chat_images.delete_many({"user_id": user_id})
+    await db.chat_audio.delete_many({"user_id": user_id})
     await db.messages.delete_many({"$or": [{"sender_id": user_id}, {"receiver_id": user_id}]})
     await db.swipe_actions.delete_many({"$or": [{"user_id": user_id}, {"target_user_id": user_id}]})
     await db.notifications.delete_many({"$or": [{"user_id": user_id}, {"actor_id": user_id}]})
     await db.matches.delete_many({"users": user_id})
+    await db.password_resets.delete_many({"user_id": user_id})
+    await db.disappear_settings.delete_many({"users": user_id})
+    await db.feedback.delete_many({"user_id": user_id})
     return {"status": "account_deleted"}
+
+
+@router.post("/me/consent")
+async def update_legal_consent(
+    body: dict,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    ts = now_utc().isoformat()
+    legal_version = str(body.get("legal_version") or "2026-01")[:32]
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {
+            "$set": {
+                "terms_accepted_at": ts,
+                "privacy_accepted_at": ts,
+                "age_18_confirmed": True,
+                "legal_version": legal_version,
+            }
+        },
+    )
+    return {"status": "recorded", "legal_version": legal_version, "accepted_at": ts}
+
+
+@router.get("/me/export")
+async def export_my_data(user_id: str = Depends(get_current_user_id)):
+    """Export all personal data held for the authenticated user (GDPR / DPDP portability)."""
+    db = get_db()
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    profile = serialize_user(user)
+    profile["email"] = user.get("email")
+    profile["terms_accepted_at"] = user.get("terms_accepted_at")
+    profile["privacy_accepted_at"] = user.get("privacy_accepted_at")
+    profile["legal_version"] = user.get("legal_version")
+    profile["age_18_confirmed"] = bool(user.get("age_18_confirmed", True))
+
+    swipes = await db.swipe_actions.find({"user_id": user_id}).sort("_id", -1).to_list(length=500)
+    messages = await db.messages.find(
+        {"$or": [{"sender_id": user_id}, {"receiver_id": user_id}]}
+    ).sort("_id", -1).to_list(length=500)
+    notifs = await db.notifications.find({"user_id": user_id}).sort("_id", -1).to_list(length=200)
+
+    return {
+        "exported_at": now_utc().isoformat(),
+        "account": profile,
+        "assessment_responses": dict(user.get("responses") or {}),
+        "swipes": [
+            {
+                "target_user_id": s.get("target_user_id"),
+                "action": s.get("action"),
+                "timestamp": s.get("timestamp"),
+            }
+            for s in swipes
+        ],
+        "messages": [
+            {
+                "sender_id": m.get("sender_id"),
+                "receiver_id": m.get("receiver_id"),
+                "content": m.get("content", ""),
+                "timestamp": m.get("timestamp"),
+            }
+            for m in messages
+        ],
+        "notifications_count": len(notifs),
+    }
 
 
 @router.post("/me/verify", response_model=UserPublic)

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/api_models.dart';
 import '../../motion.dart';
@@ -29,6 +30,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   List<MatchItem> _mutualMatches = [];
   List<MatchItem> _suggestedMatches = [];
   final Set<String> _archivedIds = {};
+  Map<String, String> _drafts = {};
 
   bool _loading = true;
   String? _error;
@@ -93,10 +95,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
         } catch (_) {}
       }
       if (!mounted) return;
+      final drafts = await _loadDrafts();
+      if (!mounted) return;
       setState(() {
         _conversations = convs;
         _mutualMatches = mutuals;
         _suggestedMatches = matches;
+        _drafts = drafts;
         _loading = false;
         _error = null;
       });
@@ -112,6 +117,24 @@ class _ChatListScreenState extends State<ChatListScreen> {
         _loading = false;
         _error = msg;
       });
+    }
+  }
+
+  Future<Map<String, String>> _loadDrafts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final result = <String, String>{};
+      for (final k in prefs.getKeys()) {
+        if (k.startsWith('vynk_draft_')) {
+          final text = (prefs.getString(k) ?? '').trim();
+          if (text.isNotEmpty) {
+            result[k.substring('vynk_draft_'.length)] = text;
+          }
+        }
+      }
+      return result;
+    } catch (_) {
+      return {};
     }
   }
 
@@ -831,8 +854,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
         }
 
         final chat = visible[index];
-        final preview =
-            chat.isSender ? 'You: ${chat.lastMessage}' : chat.lastMessage;
+        final draft = _drafts[chat.userId];
+        final preview = draft != null && draft.isNotEmpty
+            ? 'Draft: $draft'
+            : (chat.isSender ? 'You: ${chat.lastMessage}' : chat.lastMessage);
 
         Widget row = Dismissible(
           key: ValueKey('chat_${chat.userId}'),
@@ -931,12 +956,20 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.outfit(
-                                      color: chat.unreadCount > 0
-                                          ? VynkColors.textPrimary
-                                          : VynkColors.textSecondary,
-                                      fontWeight: chat.unreadCount > 0
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
+                                      color: draft != null && draft.isNotEmpty
+                                          ? VynkColors.primary
+                                          : (chat.unreadCount > 0
+                                              ? VynkColors.textPrimary
+                                              : VynkColors.textSecondary),
+                                      fontStyle:
+                                          draft != null && draft.isNotEmpty
+                                              ? FontStyle.italic
+                                              : FontStyle.normal,
+                                      fontWeight:
+                                          (draft != null && draft.isNotEmpty) ||
+                                                  chat.unreadCount > 0
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
                                       fontSize: 13.5,
                                     ),
                                   ),

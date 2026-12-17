@@ -626,6 +626,75 @@ async def send_compliment(
     return {"status": "sent", "message_id": str(res.inserted_id)}
 
 
+@router.get("/legal")
+async def get_legal_documents():
+    """Return Vynk's Terms of Service, Privacy Policy, Community Guidelines, and Data Notices."""
+    return {
+        "version": "2026-01",
+        "effective_date": "2026-01-01",
+        "privacy_contact": "privacy@vynk.app",
+        "safety_contact": "safety@vynk.app",
+        "documents": [
+            {
+                "id": "terms",
+                "title": "Terms of Service",
+                "summary": "Eligibility (18+), acceptable use, user content license, and account termination rules.",
+                "body": (
+                    "1. Eligibility (18+ Only): You must be at least 18 years old and legally able to form a binding contract to register or use Vynk. "
+                    "Accounts created by or misrepresenting minors are permanently terminated immediately.\n\n"
+                    "2. Account Integrity & Conduct: You agree to provide accurate profile details and never impersonate others, scrape user data, "
+                    "solicit commercial services, send spam, or harass, threaten, or stalk any member.\n\n"
+                    "3. User Content & Moderation: You retain ownership of photos, voice prompts, and messages you upload, and grant Vynk a limited license "
+                    "to host and display them to potential matches. Vynk maintains a zero-tolerance policy for hate speech, non-consensual explicit imagery, "
+                    "scams, and child sexual abuse or exploitation (CSAE). Violators are banned and reported where required by law.\n\n"
+                    "4. Safety & Offline Meetings: Vynk does not perform criminal background checks. Use the in-app Trusted Contact Date Check-in, "
+                    "meet in public places, and exercise personal judgment when meeting matches.\n\n"
+                    "5. Termination & Disputes: You may delete your account anytime in Profile -> Hold to Delete Account, which permanently purges your profile, "
+                    "photos, voice bios, and conversations."
+                ),
+            },
+            {
+                "id": "privacy",
+                "title": "Privacy Policy (GDPR / DPDP / CCPA)",
+                "summary": "What data we collect, why we process it, voice/media handling, and your data rights.",
+                "body": (
+                    "1. Data We Collect: Account credentials (hashed password, email, @username), profile details (name, age, bio, photos, optional voice intro, "
+                    "MBTI personality responses, preferences), matches/swipes, and messages you send.\n\n"
+                    "2. Ephemeral Calls & Disappearing Media: Voice and video calls use peer-to-peer WebRTC signaling; Vynk does not record call audio or video. "
+                    "View-once photos are deleted upon viewing, and disappearing chat timers purge messages automatically upon expiration.\n\n"
+                    "3. Privacy Controls You Own: In Profile -> Privacy & Discovery you can toggle Online Status, Read Receipts, Voice/Video Call availability, "
+                    "Incognito Pause, and Hide Known @usernames at any time.\n\n"
+                    "4. No Sale of Personal Data: Vynk never sells your personal data or personality profile to data brokers or third-party advertisers.\n\n"
+                    "5. Your Legal Rights (Access, Portability & Erasure): Under GDPR, India DPDP Act 2023, and CCPA you may export a full JSON copy of your "
+                    "personal data (Profile -> Legal & Data -> Download My Data), correct details, or permanently erase your entire account anytime. "
+                    "Contact privacy@vynk.app for formal requests."
+                ),
+            },
+            {
+                "id": "safety",
+                "title": "Community & Child Safety Standards",
+                "summary": "Zero-tolerance moderation, CSAE prevention, blocking, reporting, and safe meetup standards.",
+                "body": (
+                    "• Strictly 18+: Any profile suspected of belonging to a minor must be reported immediately via chat options -> Report User or safety@vynk.app.\n"
+                    "• Consent & Respect: Respect boundaries in chats and calls. Unwanted sexual messages, coercion, extortion, or financial scams result in immediate ban.\n"
+                    "• Block & Report SLAs: Blocking a user hides both profiles instantly. Submitted reports are reviewed within 24 hours.\n"
+                    "• Safe Dating Checklist: Tell a Trusted Contact before meeting, arrange your own transport, and keep personal financial information private."
+                ),
+            },
+            {
+                "id": "cookies",
+                "title": "Local Storage & Cookie Notice",
+                "summary": "Strictly necessary session tokens, notification alerts, theme, and local draft storage.",
+                "body": (
+                    "Vynk uses strictly necessary local storage (SharedPreferences / Web localStorage) for your authentication token, Light/Dark theme selection, "
+                    "notification quiet-hours settings, trusted safety check-in reminders, and unsent chat message drafts. "
+                    "No third-party cross-site advertising trackers are used."
+                ),
+            },
+        ],
+    }
+
+
 @router.get("/waitlist/count")
 async def waitlist_count():
     """Get total count of waitlist signups."""

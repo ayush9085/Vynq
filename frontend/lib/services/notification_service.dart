@@ -31,10 +31,13 @@ class NotificationService with WidgetsBindingObserver {
   final ValueNotifier<int> unreadTotal = ValueNotifier<int>(0);
   final ValueNotifier<List<NotificationEventModel>> events =
       ValueNotifier<List<NotificationEventModel>>(const []);
+  final ValueNotifier<Map<String, dynamic>?> dueSafetyCheckIn =
+      ValueNotifier<Map<String, dynamic>?>(null);
 
   bool _initialized = false;
   bool _running = false;
   Timer? _pollTimer;
+  Timer? _safetyTimer;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   String? activeChatUserId;
   final Set<String> _seenIds = {};
@@ -84,6 +87,7 @@ class NotificationService with WidgetsBindingObserver {
     _wsSub?.cancel();
     _wsSub = RealtimeService.instance.events.listen(_handleRealtimeEvent);
     unawaited(refreshNow());
+    unawaited(checkDueSafetyReminder());
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(
       const Duration(seconds: 6),
@@ -138,7 +142,86 @@ class NotificationService with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _running) {
       unawaited(refreshNow());
+      unawaited(checkDueSafetyReminder());
     }
+  }
+
+  Future<void> scheduleDateSafetyReminder({
+    required String matchName,
+    required String plan,
+    required int afterHours,
+  }) async {
+    final dueAt = DateTime.now().add(Duration(hours: afterHours));
+    final payload = {
+      'match_name': matchName,
+      'plan': plan,
+      'due_at': dueAt.toIso8601String(),
+    };
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('vynk_safety_checkin', jsonEncode(payload));
+    } catch (_) {}
+    dueSafetyCheckIn.value = null;
+    _safetyTimer?.cancel();
+    _safetyTimer = Timer(Duration(hours: afterHours), () {
+      dueSafetyCheckIn.value = payload;
+      _showSafetyCheckInAlert(matchName);
+    });
+  }
+
+  Future<void> checkDueSafetyReminder() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('vynk_safety_checkin');
+      if (raw == null || raw.isEmpty) {
+        dueSafetyCheckIn.value = null;
+        return;
+      }
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final dueAt = DateTime.tryParse((data['due_at'] as String?) ?? '');
+      if (dueAt == null) return;
+      final remaining = dueAt.difference(DateTime.now());
+      if (remaining <= Duration.zero) {
+        dueSafetyCheckIn.value = data;
+      } else {
+        _safetyTimer?.cancel();
+        _safetyTimer = Timer(remaining, () {
+          dueSafetyCheckIn.value = data;
+          _showSafetyCheckInAlert(
+            (data['match_name'] as String?) ?? 'your date',
+          );
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> markHomeSafe() async {
+    _safetyTimer?.cancel();
+    dueSafetyCheckIn.value = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('vynk_safety_checkin');
+    } catch (_) {}
+  }
+
+  Future<void> _showSafetyCheckInAlert(String matchName) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      const androidDetails = AndroidNotificationDetails(
+        _channelId,
+        _channelName,
+        channelDescription: _channelDesc,
+        importance: Importance.high,
+        priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
+      );
+      await _plugin.show(
+        90421,
+        'Did you get home safe?',
+        'Tap to confirm after meeting $matchName.',
+        const NotificationDetails(android: androidDetails),
+      );
+    } catch (_) {}
   }
 
   Future<void> refreshNow() async {

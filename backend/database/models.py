@@ -35,6 +35,16 @@ class RegisterRequest(BaseModel):
     last_name: str = Field(min_length=1, max_length=60)
     username: str | None = Field(default=None, max_length=32)
     password: str = Field(min_length=6, max_length=128)
+    terms_accepted: bool = True
+    age_confirmed: bool = True
+    legal_version: str = Field(default="2026-01", max_length=32)
+
+
+class LegalConsentRequest(BaseModel):
+    terms_accepted: bool = True
+    privacy_accepted: bool = True
+    age_confirmed: bool = True
+    legal_version: str = Field(default="2026-01", max_length=32)
 
 
 class LoginRequest(BaseModel):

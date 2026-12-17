@@ -214,6 +214,63 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
+                  ValueListenableBuilder<Map<String, dynamic>?>(
+                    valueListenable:
+                        NotificationService.instance.dueSafetyCheckIn,
+                    builder: (_, checkIn, _) {
+                      if (checkIn == null) return const SizedBox.shrink();
+                      final who =
+                          (checkIn['match_name'] as String?) ?? 'your match';
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: VynkColors.success.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: VynkColors.success.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.shield_rounded,
+                              color: VynkColors.success,
+                              size: 22,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Did you get home safe?',
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Scheduled check-in after meeting $who',
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.textSecondary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  NotificationService.instance.markHomeSafe(),
+                              child: const Text("I'm Safe"),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                   // Personal Header
                   Text(
                     greetingLine,

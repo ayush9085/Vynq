@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/models/api_models.dart';
 import 'package:frontend/screens/analytics/analytics_screen.dart';
+import 'package:frontend/screens/auth/register_screen.dart';
 import 'package:frontend/screens/calculator/chemistry_screen.dart';
 import 'package:frontend/screens/chat/chat_list_screen.dart';
 import 'package:frontend/screens/chat/chat_screen.dart';
@@ -328,5 +329,50 @@ void main() {
     await tester.tap(find.byIcon(Icons.light_mode_rounded));
     await tester.pump();
     expect(VynkThemeController.instance.isDarkNotifier.value, isFalse);
+  });
+
+  testWidgets('RegisterScreen enforces 18+ Terms acceptance before creating account',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(_wrapScreen(const RegisterScreen()));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'Riya');
+    await tester.enterText(fields.at(1), 'Sharma');
+    await tester.enterText(fields.at(2), 'riyasharma');
+    await tester.enterText(fields.at(3), 'riya@example.com');
+    await tester.enterText(fields.at(4), 'secret123');
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Create Account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create Account'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Please confirm you are 18+ and accept the Terms & Privacy Policy',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('ChatScreen restores saved message draft locally',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({
+      'vynk_draft_user_99': 'Hey, see you at 6!',
+    });
+    await tester.pumpWidget(
+      _wrapScreen(
+        const ChatScreen(
+          otherUserId: 'user_99',
+          otherUserName: 'Alex Rivera',
+          otherUserMbti: 'INFJ',
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Hey, see you at 6!'), findsOneWidget);
   });
 }

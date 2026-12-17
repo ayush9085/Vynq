@@ -61,6 +61,8 @@ class ApiService {
     required String lastName,
     String? username,
     required String password,
+    bool termsAccepted = true,
+    bool ageConfirmed = true,
   }) async {
     final response = await http.post(
       Uri.parse('$baseUrl/api/auth/register'),
@@ -72,6 +74,9 @@ class ApiService {
         if (username != null && username.trim().isNotEmpty)
           'username': username.trim(),
         'password': password,
+        'terms_accepted': termsAccepted,
+        'age_confirmed': ageConfirmed,
+        'legal_version': '2026-01',
       }),
     );
 
@@ -1070,6 +1075,55 @@ class ApiService {
     if (response.statusCode != 200) {
       throw Exception(_errorFromResponse(response));
     }
+  }
+
+  Future<Map<String, dynamic>> getLegalDocuments() async {
+    try {
+      final response = await http.get(Uri.parse('$baseUrl/api/extras/legal'));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return {
+      'version': '2026-01',
+      'privacy_contact': 'privacy@vynk.app',
+      'safety_contact': 'safety@vynk.app',
+      'documents': [
+        {
+          'id': 'terms',
+          'title': 'Terms of Service',
+          'summary': 'Eligibility (18+), community conduct, and account deletion.',
+          'body':
+              'You must be 18 years or older to use Vynk. Harassment, impersonation, commercial spam, scams, and minor accounts are strictly prohibited. You may permanently delete your account anytime in Profile -> Safety & Account.',
+        },
+        {
+          'id': 'privacy',
+          'title': 'Privacy Policy (GDPR / DPDP / CCPA)',
+          'summary': 'Personal data processing, WebRTC ephemeral calls, and your export/erasure rights.',
+          'body':
+              'Vynk collects only profile, personality, match, and chat data needed to run the service. Calls use peer-to-peer WebRTC without server recording. Contact privacy@vynk.app for privacy inquiries or use Download My Data.',
+        },
+        {
+          'id': 'safety',
+          'title': 'Community & Child Safety Standards',
+          'summary': 'Zero tolerance for CSAE, abuse reporting within 24h, and safe meetup standards.',
+          'body':
+              'Vynk is strictly for adults 18+. Suspected underage or abusive accounts can be reported or blocked in one tap, or reported to safety@vynk.app.',
+        },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> exportMyData() async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/users/me/export'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
   // ── Compatibility Matrix ──

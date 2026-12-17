@@ -40,7 +40,19 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest):
+    if not payload.age_confirmed:
+        raise HTTPException(
+            status_code=400,
+            detail="You must confirm you are 18 years or older to join Vynk.",
+        )
+    if not payload.terms_accepted:
+        raise HTTPException(
+            status_code=400,
+            detail="Please accept the Terms of Service and Privacy Policy to continue.",
+        )
+
     db = get_db()
+    ts = now_utc().isoformat()
 
     doc = {
         "email": payload.email.lower().strip(),
@@ -52,6 +64,10 @@ async def register(payload: RegisterRequest):
         "mbti": None,
         "mbti_confidence": None,
         "keyword_counts": {},
+        "age_18_confirmed": True,
+        "terms_accepted_at": ts,
+        "privacy_accepted_at": ts,
+        "legal_version": payload.legal_version.strip() or "2026-01",
     }
 
     if payload.username is not None and payload.username.strip():

@@ -11,6 +11,8 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/api_models.dart';
 import '../../motion.dart';
@@ -58,6 +60,9 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _recordingVoice = false;
   int _recordSeconds = 0;
   Timer? _recordTimer;
+  Timer? _ampTimer;
+  Timer? _draftSaveTimer;
+  final List<double> _recordAmps = [];
   AudioRecorder? _recorder;
   AudioPlayer? _audioPlayer;
   StreamSubscription<PlayerState>? _playerStateSub;
@@ -123,6 +128,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (next != _hasText) {
       setState(() => _hasText = next);
     }
+    _scheduleDraftSave(_messageController.text);
 
     if (next) {
       if (!_sentTypingTrue) {
@@ -156,6 +162,9 @@ class _ChatScreenState extends State<ChatScreen> {
     _typingIdleTimer?.cancel();
     _otherTypingClearTimer?.cancel();
     _recordTimer?.cancel();
+    _ampTimer?.cancel();
+    _draftSaveTimer?.cancel();
+    _persistDraft(_messageController.text);
     _playerStateSub?.cancel();
     _playerPosSub?.cancel();
     _playerDurSub?.cancel();
@@ -175,6 +184,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _initChat() async {
+    unawaited(_restoreDraft());
     _myUserId = await _api.userId();
     await _loadMessages();
     _loadIcebreakers();
@@ -413,6 +423,42 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  String get _draftKey => 'vynk_draft_${widget.otherUserId}';
+
+  Future<void> _restoreDraft() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_draftKey);
+      if (!mounted || saved == null || saved.trim().isEmpty) return;
+      if (_messageController.text.isEmpty) {
+        _messageController.text = saved;
+        _messageController.selection = TextSelection.fromPosition(
+          TextPosition(offset: saved.length),
+        );
+      }
+    } catch (_) {}
+  }
+
+  void _scheduleDraftSave(String text) {
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(
+      const Duration(milliseconds: 220),
+      () => _persistDraft(text),
+    );
+  }
+
+  Future<void> _persistDraft(String raw) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) {
+        await prefs.remove(_draftKey);
+      } else {
+        await prefs.setString(_draftKey, raw);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _sendMessage({
     String? imageId,
     String? audioId,
@@ -428,6 +474,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final reply = _replyTarget;
     if (overrideText == null) {
       _messageController.clear();
+      _draftSaveTimer?.cancel();
+      unawaited(_persistDraft(''));
     }
     if (reply != null) {
       setState(() => _replyTarget = null);
@@ -481,9 +529,22 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       HapticFeedback.mediumImpact();
       _recordTimer?.cancel();
+      _ampTimer?.cancel();
+      _recordAmps.clear();
       setState(() {
         _recordingVoice = true;
         _recordSeconds = 0;
+      });
+      _ampTimer = Timer.periodic(const Duration(milliseconds: 110), (_) async {
+        if (!_recordingVoice || !mounted) return;
+        try {
+          final amp = await _recorder?.getAmplitude();
+          final db = amp?.current ?? -45.0;
+          final norm = ((db + 55.0) / 52.0).clamp(0.15, 1.0);
+          if (mounted) {
+            setState(() => _recordAmps.add(norm));
+          }
+        } catch (_) {}
       });
       _recordTimer = Timer.periodic(const Duration(seconds: 1), (t) {
         if (!mounted) {
@@ -506,6 +567,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _cancelVoiceRecording() async {
     _recordTimer?.cancel();
+    _ampTimer?.cancel();
+    _recordAmps.clear();
     try {
       await _recorder?.cancel();
     } catch (_) {}
@@ -517,9 +580,30 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  List<double> _resampleWaveform(List<double> raw, {int targetCount = 24}) {
+    if (raw.isEmpty) {
+      return List<double>.filled(targetCount, 0.35);
+    }
+    if (raw.length == targetCount) return List<double>.from(raw);
+    final out = <double>[];
+    for (var i = 0; i < targetCount; i++) {
+      final start = (i * raw.length) ~/ targetCount;
+      final end = (((i + 1) * raw.length) ~/ targetCount).clamp(start + 1, raw.length);
+      var sum = 0.0;
+      for (var j = start; j < end; j++) {
+        sum += raw[j];
+      }
+      out.add((sum / (end - start)).clamp(0.15, 1.0));
+    }
+    return out;
+  }
+
   Future<void> _stopAndSendVoice() async {
     _recordTimer?.cancel();
+    _ampTimer?.cancel();
     final durationMs = (_recordSeconds * 1000).clamp(500, 120000);
+    final bars = _resampleWaveform(_recordAmps);
+    _recordAmps.clear();
     setState(() {
       _recordingVoice = false;
       _uploadingAudio = true;
@@ -551,7 +635,11 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       if (!mounted) return;
       setState(() => _uploadingAudio = false);
-      await _sendMessage(audioId: audioId, audioDurationMs: durationMs);
+      await _sendMessage(
+        audioId: audioId,
+        audioDurationMs: durationMs,
+        meta: {'type': 'voice_note', 'waveform': bars},
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _uploadingAudio = false);
@@ -2342,13 +2430,49 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            'Recording · ${(_recordSeconds ~/ 60).toString().padLeft(2, '0')}:${(_recordSeconds % 60).toString().padLeft(2, '0')}',
-                            style: GoogleFonts.outfit(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                            ),
+                          child: Row(
+                            children: [
+                              Text(
+                                '${(_recordSeconds ~/ 60).toString().padLeft(2, '0')}:${(_recordSeconds % 60).toString().padLeft(2, '0')}',
+                                style: GoogleFonts.outfit(
+                                  color: VynkColors.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 24,
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceEvenly,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: () {
+                                      final tail = _recordAmps.length > 22
+                                          ? _recordAmps.sublist(
+                                              _recordAmps.length - 22)
+                                          : _recordAmps;
+                                      return List<Widget>.generate(22, (i) {
+                                        final amp = i < tail.length
+                                            ? tail[i]
+                                            : 0.18;
+                                        return Container(
+                                          width: 2.5,
+                                          height: 4 + amp * 18,
+                                          decoration: BoxDecoration(
+                                            color: VynkColors.primary,
+                                            borderRadius:
+                                                BorderRadius.circular(2),
+                                          ),
+                                        );
+                                      });
+                                    }(),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         VynkScaleTap(
@@ -2791,7 +2915,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 _buildVoiceNoteContent(msg),
                 if (msg.text.isNotEmpty) const SizedBox(height: 6),
               ],
-              if (msg.meta != null) ...[
+              if (msg.meta != null && msg.meta!['type'] != 'voice_note') ...[
                 _buildInteractiveMeta(msg),
                 const SizedBox(height: 6),
               ] else if (msg.text.isNotEmpty)
@@ -3371,25 +3495,11 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             const SizedBox(height: 6),
             GestureDetector(
-              onTap: () {
-                Clipboard.setData(
-                  ClipboardData(
-                    text:
-                        'Vynk Date Check-in: "$title" ($timeHint) with ${widget.otherUserName}.',
-                  ),
-                );
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Date plan copied so you can share it with a friend.',
-                    ),
-                  ),
-                );
-              },
+              onTap: () => _openDateSafetyCheckInSheet(title, timeHint),
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 5,
+                  vertical: 6,
                 ),
                 decoration: BoxDecoration(
                   color: pillBg,
@@ -3401,11 +3511,11 @@ class _ChatScreenState extends State<ChatScreen> {
                     Icon(Icons.shield_outlined, size: 13, color: fg),
                     const SizedBox(width: 5),
                     Text(
-                      'Copy Date Safety Check-in',
+                      'Share Check-in & Reminder',
                       style: GoogleFonts.outfit(
                         color: fg,
                         fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -3491,6 +3601,263 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Future<void> _openDateSafetyCheckInSheet(
+    String title,
+    String timeHint,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final contactNameCtrl =
+        TextEditingController(text: prefs.getString('vynk_trusted_name') ?? '');
+    final contactPhoneCtrl =
+        TextEditingController(text: prefs.getString('vynk_trusted_phone') ?? '');
+    final detailsCtrl = TextEditingController(
+      text: timeHint.isNotEmpty ? '$title · $timeHint' : title,
+    );
+    bool scheduleReminder = true;
+    int reminderHours = 2;
+
+    String buildAlertText() {
+      final friend = contactNameCtrl.text.trim();
+      final greeting = friend.isNotEmpty ? 'Hey $friend, ' : '';
+      return '${greeting}Vynk Date Check-in: Meeting ${widget.otherUserName} for ${detailsCtrl.text.trim()}. '
+          "I'll text you once I'm back safe!";
+    }
+
+    Future<void> saveTrusted() async {
+      await prefs.setString('vynk_trusted_name', contactNameCtrl.text.trim());
+      await prefs.setString('vynk_trusted_phone', contactPhoneCtrl.text.trim());
+      if (scheduleReminder) {
+        await NotificationService.instance.scheduleDateSafetyReminder(
+          matchName: widget.otherUserName,
+          plan: detailsCtrl.text.trim(),
+          afterHours: reminderHours,
+        );
+      }
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final preview = buildAlertText();
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                MediaQuery.viewInsetsOf(ctx).bottom + 22,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.shield_rounded,
+                          color: VynkColors.success,
+                          size: 22,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Trusted Contact Date Check-in',
+                            style: GoogleFonts.outfit(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: VynkColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: contactNameCtrl,
+                            onChanged: (_) => setSheet(() {}),
+                            style: TextStyle(color: VynkColors.textPrimary),
+                            decoration: const InputDecoration(
+                              labelText: 'Trusted Contact Name',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: contactPhoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            onChanged: (_) => setSheet(() {}),
+                            style: TextStyle(color: VynkColors.textPrimary),
+                            decoration: const InputDecoration(
+                              labelText: 'Phone / WhatsApp',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: detailsCtrl,
+                      onChanged: (_) => setSheet(() {}),
+                      style: TextStyle(color: VynkColors.textPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'Place & Time Details',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: VynkColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        preview,
+                        style: GoogleFonts.outfit(
+                          color: VynkColors.textPrimary,
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Checkbox(
+                          value: scheduleReminder,
+                          activeColor: VynkColors.success,
+                          onChanged: (v) =>
+                              setSheet(() => scheduleReminder = v ?? false),
+                        ),
+                        Expanded(
+                          child: Text(
+                            '"Did you get home safe?" reminder in',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        DropdownButton<int>(
+                          value: reminderHours,
+                          underline: const SizedBox.shrink(),
+                          items: const [1, 2, 3, 4]
+                              .map(
+                                (h) => DropdownMenuItem(
+                                  value: h,
+                                  child: Text('${h}h'),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: scheduleReminder
+                              ? (v) => setSheet(() => reminderHours = v ?? 2)
+                              : null,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () async {
+                              await saveTrusted();
+                              final digits = contactPhoneCtrl.text
+                                  .replaceAll(RegExp(r'[^0-9]'), '');
+                              final msg = Uri.encodeComponent(preview);
+                              final uri = Uri.parse(
+                                digits.isNotEmpty
+                                    ? 'https://wa.me/$digits?text=$msg'
+                                    : 'https://wa.me/?text=$msg',
+                              );
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                              if (ctx.mounted) Navigator.pop(ctx);
+                            },
+                            icon: const Icon(Icons.chat_rounded, size: 17),
+                            label: const Text('WhatsApp'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              await saveTrusted();
+                              final phone = contactPhoneCtrl.text.trim();
+                              final msg = Uri.encodeComponent(preview);
+                              final uri = Uri.parse(
+                                phone.isNotEmpty
+                                    ? 'sms:$phone?body=$msg'
+                                    : 'sms:?body=$msg',
+                              );
+                              await launchUrl(uri);
+                              if (ctx.mounted) Navigator.pop(ctx);
+                            },
+                            icon: const Icon(Icons.sms_outlined, size: 17),
+                            label: const Text('SMS'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await saveTrusted();
+                        await Clipboard.setData(ClipboardData(text: preview));
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                scheduleReminder
+                                    ? 'Check-in copied & ${reminderHours}h safety reminder scheduled.'
+                                    : 'Date safety check-in copied.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text('Copy & Save Check-in'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    contactNameCtrl.dispose();
+    contactPhoneCtrl.dispose();
+    detailsCtrl.dispose();
+  }
+
+  List<double> _waveformForMessage(_UiMessage msg) {
+    final raw = msg.meta?['waveform'];
+    if (raw is List && raw.isNotEmpty) {
+      return raw
+          .map((e) => ((e as num?)?.toDouble() ?? 0.35).clamp(0.15, 1.0))
+          .toList();
+    }
+    final seed = msg.audioId.hashCode;
+    return List<double>.generate(24, (i) {
+      final v = (((seed ^ (i * 2654435761)) & 0xff) / 255.0);
+      return 0.22 + (v * 0.72);
+    });
+  }
+
   Widget _buildVoiceNoteContent(_UiMessage msg) {
     final audioId = msg.audioId!;
     final isCurrent = _playingAudioId == audioId;
@@ -3509,6 +3876,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final speedLabel = _audioSpeed == 1.0
         ? '1x'
         : (_audioSpeed == 1.5 ? '1.5x' : '2x');
+    final bars = _waveformForMessage(msg);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -3533,17 +3901,36 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         const SizedBox(width: 10),
         SizedBox(
-          width: 118,
+          width: 128,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 4,
-                  backgroundColor: fg.withValues(alpha: 0.2),
-                  valueColor: AlwaysStoppedAnimation<Color>(fg),
+              GestureDetector(
+                onTapDown: (details) async {
+                  if (!isCurrent || totalMs <= 0) return;
+                  final frac = (details.localPosition.dx / 128.0).clamp(0.0, 1.0);
+                  await _audioPlayer?.seek(
+                    Duration(milliseconds: (totalMs * frac).round()),
+                  );
+                },
+                child: SizedBox(
+                  height: 24,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: List<Widget>.generate(bars.length, (i) {
+                      final barPos = (i + 1) / bars.length;
+                      final active = barPos <= progress;
+                      return Container(
+                        width: 2.8,
+                        height: 5 + bars[i] * 18,
+                        decoration: BoxDecoration(
+                          color: active ? fg : fg.withValues(alpha: 0.34),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      );
+                    }),
+                  ),
                 ),
               ),
               const SizedBox(height: 4),

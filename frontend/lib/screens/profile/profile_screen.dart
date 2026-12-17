@@ -20,6 +20,7 @@ import '../../services/notification_service.dart';
 import '../../theme.dart';
 import '../../theme_controller.dart';
 import '../../utils/vynk_images.dart';
+import '../../widgets/legal_center_sheet.dart';
 import '../../widgets/vynk_components.dart';
 import '../../widgets/vynk_photo_gallery.dart';
 
@@ -1245,6 +1246,63 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         onTap: _openFeedbackSheet,
                       ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.shield_outlined,
+                          color: VynkColors.success,
+                        ),
+                        title: Text(
+                          'Trusted Safety Contact',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Used for 1-tap Date Check-in alerts via WhatsApp or SMS',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openTrustedContactSheet,
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.gavel_rounded,
+                          color: VynkColors.superLike,
+                        ),
+                        title: Text(
+                          'Legal, Privacy & My Data',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Terms, Privacy Policy, Community Safety & Data Export',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: () => showLegalCenterSheet(
+                          context,
+                          showDataExport: true,
+                        ),
+                      ),
                       Divider(color: VynkColors.borderSubtle, height: 14),
                       Text(
                         'Danger Zone — Press and hold to permanently delete your account.',
@@ -1585,6 +1643,95 @@ class _ProfileScreenState extends State<ProfileScreen> {
         'Building a meaningful connection, one honest chat at a time.',
       ),
     ];
+  }
+
+  Future<void> _openTrustedContactSheet() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final nameCtrl =
+        TextEditingController(text: prefs.getString('vynk_trusted_name') ?? '');
+    final phoneCtrl =
+        TextEditingController(text: prefs.getString('vynk_trusted_phone') ?? '');
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            MediaQuery.viewInsetsOf(ctx).bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Trusted Safety Contact',
+                style: GoogleFonts.outfit(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: VynkColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Set a friend or family member to notify quickly with one tap from any accepted date plan.',
+                style: GoogleFonts.outfit(
+                  fontSize: 12.5,
+                  color: VynkColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: nameCtrl,
+                style: TextStyle(color: VynkColors.textPrimary),
+                decoration: const InputDecoration(
+                  labelText: 'Contact Name (e.g. Riya)',
+                  prefixIcon: Icon(Icons.person_outline_rounded),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                style: TextStyle(color: VynkColors.textPrimary),
+                decoration: const InputDecoration(
+                  labelText: 'Phone / WhatsApp Number (with country code)',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+              ),
+              const SizedBox(height: 16),
+              VynkButton(
+                label: 'Save Trusted Contact',
+                onPressed: () async {
+                  await prefs.setString(
+                    'vynk_trusted_name',
+                    nameCtrl.text.trim(),
+                  );
+                  await prefs.setString(
+                    'vynk_trusted_phone',
+                    phoneCtrl.text.trim(),
+                  );
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Trusted contact saved.'),
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
   }
 }
 

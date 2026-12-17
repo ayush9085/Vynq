@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +10,7 @@ import '../../motion.dart';
 import '../../services/api_service.dart';
 import '../../services/notification_service.dart';
 import '../../theme.dart';
+import '../../widgets/legal_center_sheet.dart';
 import '../../widgets/vynk_components.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -29,6 +31,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _success = false;
   String? _error;
   bool _obscure = true;
+  bool _acceptedLegal = false;
 
   Timer? _usernameDebounce;
   bool _checkingUsername = false;
@@ -118,6 +121,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _error = 'Password must be at least 6 characters');
       return;
     }
+    if (!_acceptedLegal) {
+      setState(() => _error = 'Please confirm you are 18+ and accept the Terms & Privacy Policy');
+      return;
+    }
 
     setState(() {
       _loading = true;
@@ -131,6 +138,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         lastName: last,
         username: uname,
         password: pass,
+        termsAccepted: true,
+        ageConfirmed: true,
       );
       NotificationService.instance.startPolling();
       if (!mounted) return;
@@ -349,7 +358,67 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: Checkbox(
+                  value: _acceptedLegal,
+                  activeColor: VynkColors.primary,
+                  onChanged: (v) => setState(() => _acceptedLegal = v ?? false),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: RichText(
+                  text: TextSpan(
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textSecondary,
+                      fontSize: 12.5,
+                      height: 1.35,
+                    ),
+                    children: [
+                      const TextSpan(
+                        text: 'I confirm I am 18+ and agree to the ',
+                      ),
+                      TextSpan(
+                        text: 'Terms of Service',
+                        style: const TextStyle(
+                          color: VynkColors.primary,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                        ),
+                        recognizer: TapGestureRecognizer()
+                          ..onTap = () => showLegalCenterSheet(
+                                context,
+                                initialDocId: 'terms',
+                              ),
+                      ),
+                      const TextSpan(text: ' and '),
+                      TextSpan(
+                        text: 'Privacy Policy',
+                        style: const TextStyle(
+                          color: VynkColors.primary,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                        ),
+                        recognizer: TapGestureRecognizer()
+                          ..onTap = () => showLegalCenterSheet(
+                                context,
+                                initialDocId: 'privacy',
+                              ),
+                      ),
+                      const TextSpan(text: '.'),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
           VynkButton(
             label: 'Create Account',
             successLabel: 'Account Created',
