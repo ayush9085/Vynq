@@ -241,7 +241,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   controller: _firstName,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.givenName],
-                  style: const TextStyle(color: VynkColors.textPrimary),
+                  style: TextStyle(color: VynkColors.textPrimary),
                   decoration: const InputDecoration(
                     hintText: 'First name',
                     prefixIcon: Icon(Icons.person_outline),
@@ -254,7 +254,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   controller: _lastName,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.familyName],
-                  style: const TextStyle(color: VynkColors.textPrimary),
+                  style: TextStyle(color: VynkColors.textPrimary),
                   decoration: const InputDecoration(
                     hintText: 'Last name',
                   ),
@@ -269,7 +269,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             autocorrect: false,
             enableSuggestions: false,
             onChanged: _onUsernameChanged,
-            style: const TextStyle(color: VynkColors.textPrimary),
+            style: TextStyle(color: VynkColors.textPrimary),
             decoration: InputDecoration(
               hintText: 'Choose @username (e.g. aaradhya_01)',
               prefixIcon: const Icon(Icons.alternate_email_rounded),
@@ -315,7 +315,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.email],
-            style: const TextStyle(color: VynkColors.textPrimary),
+            style: TextStyle(color: VynkColors.textPrimary),
             decoration: const InputDecoration(
               hintText: 'Email address',
               prefixIcon: Icon(Icons.email_outlined),
@@ -327,7 +327,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             obscureText: _obscure,
             textInputAction: TextInputAction.done,
             autofillHints: const [AutofillHints.newPassword],
-            style: const TextStyle(color: VynkColors.textPrimary),
+            style: TextStyle(color: VynkColors.textPrimary),
             onSubmitted: (_) => _submit(),
             decoration: InputDecoration(
               hintText: 'Password (min 6 characters)',

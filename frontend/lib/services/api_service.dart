@@ -211,6 +211,14 @@ class ApiService {
     bool? isPaused,
     bool? allowVoiceCalls,
     bool? allowVideoCalls,
+    String? intent,
+    String? work,
+    String? hometown,
+    int? heightCm,
+    List<String>? languages,
+    bool? showOnlineStatus,
+    bool? sendReadReceipts,
+    List<String>? hiddenUsernames,
   }) async {
     final headers = await _authHeaders();
     final body = <String, dynamic>{
@@ -233,6 +241,14 @@ class ApiService {
       'is_paused': ?isPaused,
       'allow_voice_calls': ?allowVoiceCalls,
       'allow_video_calls': ?allowVideoCalls,
+      'intent': ?intent,
+      'work': ?work,
+      'hometown': ?hometown,
+      'height_cm': ?heightCm,
+      'languages': ?languages,
+      'show_online_status': ?showOnlineStatus,
+      'send_read_receipts': ?sendReadReceipts,
+      'hidden_usernames': ?hiddenUsernames,
     };
 
     final response = await http.patch(
@@ -260,6 +276,115 @@ class ApiService {
     return UserProfile.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
+  }
+
+  Future<UserProfile> verifyWithSelfie(
+    Uint8List bytes, {
+    String contentType = 'image/jpeg',
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/users/me/verify-selfie'),
+      headers: headers,
+      body: jsonEncode({
+        'image_base64': base64Encode(bytes),
+        'content_type': contentType,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return UserProfile.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<List<String>> reorderPhotos(List<String> photoIds) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/users/me/photos/reorder'),
+      headers: headers,
+      body: jsonEncode({'photo_ids': photoIds}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return List<String>.from((data['photos'] as List?) ?? const []);
+  }
+
+  Future<void> updatePhotoCaption(String photoId, String caption) async {
+    final headers = await _authHeaders();
+    final response = await http.patch(
+      Uri.parse('$baseUrl/api/users/me/photo-caption'),
+      headers: headers,
+      body: jsonEncode({'photo_id': photoId, 'caption': caption}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<String> uploadVoiceBio(
+    Uint8List bytes, {
+    String contentType = 'audio/mp4',
+    int durationMs = 0,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/users/me/voice-bio'),
+      headers: headers,
+      body: jsonEncode({
+        'audio_base64': base64Encode(bytes),
+        'content_type': contentType,
+        'duration_ms': durationMs,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return data['voice_bio_id'] as String;
+  }
+
+  Future<void> deleteVoiceBio() async {
+    final headers = await _authHeaders();
+    await http.delete(
+      Uri.parse('$baseUrl/api/users/me/voice-bio'),
+      headers: headers,
+    );
+  }
+
+  Future<String?> forgotPassword(String emailOrUsername) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/auth/forgot-password'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'email': emailOrUsername.trim()}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return data['dev_code'] as String?;
+  }
+
+  Future<void> resetPassword({
+    required String emailOrUsername,
+    required String code,
+    required String newPassword,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/auth/reset-password'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'email': emailOrUsername.trim(),
+        'code': code.trim(),
+        'new_password': newPassword,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
   }
 
   Future<void> changePassword({
@@ -404,6 +529,8 @@ class ApiService {
     String? interest,
     String? mbtiGroup,
     String? mood,
+    String? intent,
+    String? city,
     bool activeOnly = false,
   }) async {
     final headers = await _authHeaders();
@@ -414,6 +541,8 @@ class ApiService {
         if (interest != null && interest.isNotEmpty) 'interest': interest,
         if (mbtiGroup != null && mbtiGroup.isNotEmpty) 'mbti_group': mbtiGroup,
         if (mood != null && mood.isNotEmpty) 'mood': mood,
+        if (intent != null && intent.isNotEmpty) 'intent': intent,
+        if (city != null && city.isNotEmpty) 'city': city,
         if (activeOnly) 'active_only': 'true',
       },
     );
@@ -857,6 +986,90 @@ class ApiService {
     return list
         .map((e) => MatchItem.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getIceServers() async {
+    try {
+      final headers = await _authHeaders();
+      final response = await http.get(
+        Uri.parse('$baseUrl/api/chat/ice-servers'),
+        headers: headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final raw = (data['iceServers'] as List?) ?? const [];
+        return raw.whereType<Map<String, dynamic>>().toList();
+      }
+    } catch (_) {}
+    return [
+      {'urls': 'stun:stun.l.google.com:19302'},
+      {'urls': 'stun:stun1.l.google.com:19302'},
+      {'urls': 'stun:stun.cloudflare.com:3478'},
+    ];
+  }
+
+  Future<int> getDisappearTimer(String otherUserId) async {
+    try {
+      final headers = await _authHeaders();
+      final response = await http.get(
+        Uri.parse('$baseUrl/api/chat/disappear/${Uri.encodeComponent(otherUserId)}'),
+        headers: headers,
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['disappear_hours'] as int?) ?? 0;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  Future<void> setDisappearTimer(String otherUserId, int hours) async {
+    final headers = await _authHeaders();
+    final response = await http.patch(
+      Uri.parse('$baseUrl/api/chat/disappear/${Uri.encodeComponent(otherUserId)}'),
+      headers: headers,
+      body: jsonEncode({'hours': hours}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> sendCompliment({
+    required String targetUserId,
+    required String targetType,
+    String targetLabel = '',
+    required String comment,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/extras/compliment'),
+      headers: headers,
+      body: jsonEncode({
+        'target_user_id': targetUserId,
+        'target_type': targetType,
+        'target_label': targetLabel,
+        'comment': comment,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> submitFeedback({
+    String category = 'feedback',
+    required String message,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/extras/feedback'),
+      headers: headers,
+      body: jsonEncode({'category': category, 'message': message}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
   }
 
   // ── Compatibility Matrix ──

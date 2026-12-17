@@ -165,7 +165,7 @@ class _LikesScreenState extends State<LikesScreen> {
             Text(
               'Likes You',
               style: GoogleFonts.outfit(
-                color: Colors.white,
+                color: VynkColors.textPrimary,
                 fontWeight: FontWeight.w800,
                 fontSize: 22,
               ),
@@ -263,7 +263,7 @@ class _LikesScreenState extends State<LikesScreen> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
+                                    Icon(
                                       Icons.favorite_border_rounded,
                                       size: 56,
                                       color: VynkColors.textMuted,
@@ -361,7 +361,7 @@ class _LikesScreenState extends State<LikesScreen> {
                                           ),
                                           errorWidget: (ctx, url, err) =>
                                               Container(
-                                            decoration: const BoxDecoration(
+                                            decoration: BoxDecoration(
                                               gradient: VynkColors.cardGradient,
                                             ),
                                             child: const Icon(

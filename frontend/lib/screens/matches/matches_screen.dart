@@ -206,6 +206,9 @@ class _MatchesScreenState extends State<MatchesScreen>
       if (_filter == 'Top Picks') return m.compatibilityScore >= 80;
       if (_filter == 'Active Now') return m.isOnline;
       if (_filter == 'Elite 90+') return m.compatibilityScore >= 90;
+      if (_filter == 'Long-term' || _filter == 'New friends') {
+        return (m.intent ?? '').toLowerCase() == _filter.toLowerCase();
+      }
       if (groups.containsKey(_filter)) {
         return groups[_filter]!.contains(m.mbti.toUpperCase());
       }
@@ -655,7 +658,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(18),
                       borderSide:
-                          const BorderSide(color: VynkColors.borderSubtle),
+                          BorderSide(color: VynkColors.borderSubtle),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(18),
@@ -678,7 +681,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                     Text(
                       'Discover',
                       style: GoogleFonts.outfit(
-                        color: Colors.white,
+                        color: VynkColors.textPrimary,
                         fontWeight: FontWeight.w800,
                         fontSize: 22,
                         letterSpacing: -0.5,
@@ -769,6 +772,8 @@ class _MatchesScreenState extends State<MatchesScreen>
                   'All',
                   'Top Picks',
                   'Active Now',
+                  'Long-term',
+                  'New friends',
                   'Analysts',
                   'Diplomats',
                   'Sentinels',
@@ -964,7 +969,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                                   minHeight: 32,
                                 ),
                                 padding: EdgeInsets.zero,
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.close_rounded,
                                   color: VynkColors.textMuted,
                                   size: 18,
@@ -1088,7 +1093,7 @@ class _MatchesScreenState extends State<MatchesScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.person_search_rounded,
                 size: 52,
                 color: VynkColors.textMuted,
@@ -1134,7 +1139,7 @@ class _MatchesScreenState extends State<MatchesScreen>
           decoration: BoxDecoration(
             color: VynkColors.surface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            border: Border.all(color: VynkColors.borderSubtle),
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
@@ -1161,7 +1166,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.outfit(
-                                  color: Colors.white,
+                                  color: VynkColors.textPrimary,
                                   fontWeight: FontWeight.w700,
                                   fontSize: 15,
                                 ),
@@ -1273,7 +1278,7 @@ class _MatchesScreenState extends State<MatchesScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.search_off_rounded,
             size: 56,
             color: VynkColors.textMuted,
@@ -1581,6 +1586,25 @@ class _SwipeCardState extends State<_SwipeCard> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+                if ((match.intent ?? '').isNotEmpty)
+                  Text(
+                    '· ${match.intent!}',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white.withValues(alpha: 0.86),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                if ((match.work ?? '').isNotEmpty)
+                  Text(
+                    '· ${match.work!}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      fontSize: 11,
+                    ),
+                  ),
               ],
             ),
           ],
@@ -1687,7 +1711,7 @@ class _SwipeCardState extends State<_SwipeCard> {
                       color: VynkColors.surfaceLight,
                     ),
                     errorWidget: (ctx, url, err) => Container(
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         gradient: VynkColors.cardGradient,
                       ),
                       child: const Icon(

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../services/api_service.dart';
 import '../../services/realtime_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
@@ -360,13 +361,9 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   }
 
   Future<void> _createPeerConnection() async {
+    final iceServers = await ApiService().getIceServers();
     final config = {
-      'iceServers': [
-        {'urls': 'stun:stun.l.google.com:19302'},
-        {'urls': 'stun:stun1.l.google.com:19302'},
-        {'urls': 'stun:stun2.l.google.com:19302'},
-        {'urls': 'stun:stun.cloudflare.com:3478'},
-      ],
+      'iceServers': iceServers,
       'sdpSemantics': 'unified-plan',
       'iceCandidatePoolSize': 10,
     };
@@ -546,6 +543,24 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       'to': widget.otherUserId,
       'call_id': widget.callId,
     });
+    if (!widget.isIncoming) {
+      final kindLabel = widget.isVideo ? 'Video call' : 'Voice call';
+      final summary = _elapsedSeconds > 0
+          ? '$kindLabel · ${_formatDuration(_elapsedSeconds)}'
+          : 'Missed $kindLabel';
+      ApiService()
+          .sendMessage(
+            receiverId: widget.otherUserId,
+            content: summary,
+            meta: {
+              'type': 'call_log',
+              'call_type': widget.isVideo ? 'video' : 'voice',
+              'duration_s': _elapsedSeconds,
+              'missed': _elapsedSeconds == 0,
+            },
+          )
+          .catchError((_) => throw Exception());
+    }
     _finishWithStatus(status, delayMs: 250);
   }
 
@@ -633,7 +648,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
                 child: RTCVideoView(_remoteRenderer),
               ),
             Container(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,

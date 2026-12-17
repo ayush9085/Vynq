@@ -1520,12 +1520,14 @@ class VynkBackButton extends StatelessWidget {
                   : VynkColors.surfaceLight.withValues(alpha: 0.85),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: Colors.white.withValues(alpha: overMedia ? 0.18 : 0.08),
+                color: overMedia
+                    ? Colors.white.withValues(alpha: 0.18)
+                    : VynkColors.borderSubtle,
               ),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.arrow_back_ios_new_rounded,
-              color: Colors.white,
+              color: overMedia ? Colors.white : VynkColors.textPrimary,
               size: 18,
             ),
           ),

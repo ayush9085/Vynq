@@ -26,6 +26,8 @@ async def find_matches(
     interest: str | None = Query(default=None),
     mbti_group: str | None = Query(default=None),
     mood: str | None = Query(default=None),
+    intent: str | None = Query(default=None),
+    city: str | None = Query(default=None),
     active_only: bool = Query(default=False),
     user_id: str = Depends(get_current_user_id),
 ):
@@ -73,9 +75,19 @@ async def find_matches(
 
     interest_lower = (interest or "").strip().lower()
     mood_lower = (mood or "").strip().lower()
+    intent_lower = (intent or "").strip().lower()
+    city_lower = (city or "").strip().lower()
+    my_hidden = {h.lower() for h in (current_user.get("hidden_usernames") or [])}
+    my_username = (current_user.get("username") or "").lower()
 
     matches: list[tuple[bool, float, MatchResult]] = []
     for user in users:
+        other_uname = (user.get("username") or "").lower()
+        other_hidden = {h.lower() for h in (user.get("hidden_usernames") or [])}
+        if other_uname and other_uname in my_hidden:
+            continue
+        if my_username and my_username in other_hidden:
+            continue
         age = user.get("age")
         if age is not None and (age < min_age or age > max_age):
             continue
@@ -85,6 +97,13 @@ async def find_matches(
                 continue
         if mood_lower:
             if mood_lower not in (user.get("mood_tag") or "").lower():
+                continue
+        if intent_lower:
+            if intent_lower not in (user.get("intent") or "").lower():
+                continue
+        if city_lower:
+            loc = f"{user.get('location_tag') or ''} {user.get('hometown') or ''}".lower()
+            if city_lower not in loc:
                 continue
 
         uid = str(user["_id"])

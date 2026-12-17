@@ -65,8 +65,11 @@ class _ChatScreenState extends State<ChatScreen> {
   StreamSubscription<Duration>? _playerDurSub;
   String? _playingAudioId;
   bool _isPlayingAudio = false;
+  double _audioSpeed = 1.0;
   Duration _playPos = Duration.zero;
   Duration _playDur = Duration.zero;
+  int _disappearHours = 0;
+  bool _showScrollDown = false;
   bool _otherTyping = false;
   bool _searching = false;
   String _searchQuery = '';
@@ -101,8 +104,18 @@ class _ChatScreenState extends State<ChatScreen> {
     _resolvedPhotoVersion = widget.otherUserPhotoVersion;
     NotificationService.instance.activeChatUserId = widget.otherUserId;
     _messageController.addListener(_onTextChanged);
+    _scrollController.addListener(_onChatScroll);
     _wsSub = RealtimeService.instance.events.listen(_handleRealtimeEvent);
     _initChat();
+  }
+
+  void _onChatScroll() {
+    if (!_scrollController.hasClients) return;
+    final max = _scrollController.position.maxScrollExtent;
+    final away = (max - _scrollController.offset) > 260;
+    if (away != _showScrollDown && mounted) {
+      setState(() => _showScrollDown = away);
+    }
   }
 
   void _onTextChanged() {
@@ -153,6 +166,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _audioPlayer?.dispose();
     } catch (_) {}
     _messageController.removeListener(_onTextChanged);
+    _scrollController.removeListener(_onChatScroll);
     _messageController.dispose();
     _searchController.dispose();
     _scrollController.dispose();
@@ -282,12 +296,18 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _loadOtherProfileMeta() async {
     try {
-      final detail = await _api.getMatchDetail(widget.otherUserId);
+      final results = await Future.wait<dynamic>([
+        _api.getMatchDetail(widget.otherUserId),
+        _api.getDisappearTimer(widget.otherUserId),
+      ]);
       if (!mounted) return;
+      final detail = results[0] as MatchItem;
+      final hours = results[1] as int;
       setState(() {
         _otherMatchItem = detail;
         _resolvedUsername ??= detail.username;
         _resolvedPhotoVersion ??= detail.photoVersion;
+        _disappearHours = hours;
       });
     } catch (_) {}
   }
@@ -352,6 +372,7 @@ class _ChatScreenState extends State<ChatScreen> {
       isMe: isMe,
       text: m.content,
       time: _formatMessageTime(m.timestamp),
+      rawTimestamp: m.timestamp,
       read: m.read,
       imageId: m.imageId,
       audioId: m.audioId,
@@ -550,6 +571,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (_playingAudioId == audioId && !_isPlayingAudio) {
+      await player.setPlaybackRate(_audioSpeed);
       await player.resume();
       return;
     }
@@ -559,7 +581,21 @@ class _ChatScreenState extends State<ChatScreen> {
       _playDur = Duration(milliseconds: msg.audioDurationMs ?? 0);
     });
     await player.stop();
+    await player.setPlaybackRate(_audioSpeed);
     await player.play(UrlSource(VynkImages.chatAudioUrl(audioId)));
+  }
+
+  Future<void> _cycleAudioSpeed() async {
+    HapticFeedback.selectionClick();
+    final next = _audioSpeed == 1.0
+        ? 1.5
+        : (_audioSpeed == 1.5 ? 2.0 : 1.0);
+    setState(() => _audioSpeed = next);
+    if (_audioPlayer != null) {
+      try {
+        await _audioPlayer!.setPlaybackRate(next);
+      } catch (_) {}
+    }
   }
 
   AudioPlayer _ensureAudioPlayer() {
@@ -772,6 +808,7 @@ class _ChatScreenState extends State<ChatScreen> {
             isMe: true,
             text: text,
             time: 'Sending...',
+            rawTimestamp: DateTime.now().toUtc().toIso8601String(),
             pending: true,
             imageId: imageId,
             audioId: audioId,
@@ -974,7 +1011,7 @@ class _ChatScreenState extends State<ChatScreen> {
         title: Text(
           'Edit Message',
           style: GoogleFonts.outfit(
-            color: Colors.white,
+            color: VynkColors.textPrimary,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -982,7 +1019,7 @@ class _ChatScreenState extends State<ChatScreen> {
           controller: ctrl,
           autofocus: true,
           maxLines: 3,
-          style: const TextStyle(color: VynkColors.textPrimary),
+          style: TextStyle(color: VynkColors.textPrimary),
           decoration: const InputDecoration(hintText: 'Update message...'),
         ),
         actions: [
@@ -1100,7 +1137,7 @@ class _ChatScreenState extends State<ChatScreen> {
         title: Text(
           'Unmatch ${widget.otherUserName}?',
           style: GoogleFonts.outfit(
-            color: Colors.white,
+            color: VynkColors.textPrimary,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -1229,6 +1266,272 @@ class _ChatScreenState extends State<ChatScreen> {
                   Navigator.pop(ctx);
                   _openWingmanSheet();
                 },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.quiz_rounded,
+                  color: VynkColors.success,
+                ),
+                title: Text(
+                  'Play 3-Q Duo Quiz',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.w700,
+                    color: VynkColors.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  'Send blind prompts that reveal answers together',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    color: VynkColors.textMuted,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openDuoQuizPicker();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDuoQuizPicker() async {
+    const packs = [
+      (
+        '3-Q Evening Vibes',
+        [
+          'Ideal comfort food after a long week?',
+          'One green flag you always notice first?',
+          'Go-to late night topic you never get tired of?',
+        ],
+      ),
+      (
+        '3-Q Weekend Adventure',
+        [
+          'Window seat playlist or spontaneous pit stops?',
+          'Sunset rooftop chai or 7 AM coastal run?',
+          'Dream city we should explore first?',
+        ],
+      ),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '3-Question Duo Quiz',
+                style: GoogleFonts.outfit(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: VynkColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Sends 3 blind question cards — answers unlock once both reply.',
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  color: VynkColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...packs.map(
+                (pack) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.auto_awesome_rounded,
+                    color: VynkColors.success,
+                  ),
+                  title: Text(
+                    pack.$1,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    pack.$2.first,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing: const Icon(
+                    Icons.send_rounded,
+                    color: VynkColors.primary,
+                    size: 18,
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    for (var i = 0; i < pack.$2.length; i++) {
+                      await _sendMessage(
+                        overrideText: 'Duo Quiz Q${i + 1}/3: ${pack.$2[i]}',
+                        meta: {
+                          'type': 'duo_quiz',
+                          'step': 'Q${i + 1} of 3',
+                          'question': pack.$2[i],
+                          'answers': <String, dynamic>{},
+                          'votes': <String, dynamic>{},
+                        },
+                      );
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _answerDuoQuiz(_UiMessage msg) async {
+    final ctrl = TextEditingController();
+    final question = (msg.meta?['question'] as String?) ?? msg.text;
+    final answer = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Your Answer',
+          style: GoogleFonts.outfit(
+            color: VynkColors.textPrimary,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              question,
+              style: GoogleFonts.outfit(
+                color: VynkColors.textSecondary,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              maxLength: 200,
+              style: TextStyle(color: VynkColors.textPrimary),
+              decoration: const InputDecoration(hintText: 'Type your answer...'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Lock Answer'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (answer == null || answer.isEmpty) return;
+    await _voteGame(msg, answer);
+  }
+
+  Future<void> _openDisappearSheet() async {
+    const options = [
+      (0, 'Off', 'Messages stay until deleted'),
+      (24, '24 hours', 'New messages expire after 24 hours'),
+      (168, '7 days', 'New messages expire after 7 days'),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Disappearing Messages',
+                style: GoogleFonts.outfit(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: VynkColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Applies to messages sent after changing this setting.',
+                style: GoogleFonts.outfit(
+                  fontSize: 12,
+                  color: VynkColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ...options.map(
+                (opt) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    _disappearHours == opt.$1
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_off_rounded,
+                    color: _disappearHours == opt.$1
+                        ? VynkColors.primary
+                        : VynkColors.textMuted,
+                  ),
+                  title: Text(
+                    opt.$2,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    opt.$3,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    try {
+                      await _api.setDisappearTimer(widget.otherUserId, opt.$1);
+                      if (mounted) {
+                        setState(() => _disappearHours = opt.$1);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              opt.$1 == 0
+                                  ? 'Disappearing messages turned off'
+                                  : 'Disappearing messages set to ${opt.$2}',
+                            ),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            e.toString().replaceFirst('Exception: ', ''),
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
               ),
             ],
           ),
@@ -1490,7 +1793,7 @@ class _ChatScreenState extends State<ChatScreen> {
         content: TextField(
           controller: controller,
           maxLines: 3,
-          style: const TextStyle(color: VynkColors.textPrimary),
+          style: TextStyle(color: VynkColors.textPrimary),
           decoration: const InputDecoration(
             hintText: 'Briefly describe the issue...',
           ),
@@ -1687,7 +1990,7 @@ class _ChatScreenState extends State<ChatScreen> {
             tooltip: 'Voice call',
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
-            icon: const Icon(
+            icon: Icon(
               Icons.call_outlined,
               color: VynkColors.textPrimary,
               size: 21,
@@ -1698,7 +2001,7 @@ class _ChatScreenState extends State<ChatScreen> {
             tooltip: 'Video call',
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
-            icon: const Icon(
+            icon: Icon(
               Icons.videocam_outlined,
               color: VynkColors.textPrimary,
               size: 23,
@@ -1729,6 +2032,8 @@ class _ChatScreenState extends State<ChatScreen> {
             onSelected: (v) {
               if (v == 'profile' && _otherMatchItem != null) {
                 context.push('/home/match-detail', extra: _otherMatchItem);
+              } else if (v == 'disappear') {
+                _openDisappearSheet();
               } else if (v == 'unmatch') {
                 _confirmUnmatch();
               } else if (v == 'report') {
@@ -1744,6 +2049,15 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Text('View Profile',
                       style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
                 ),
+              PopupMenuItem(
+                value: 'disappear',
+                child: Text(
+                  _disappearHours > 0
+                      ? 'Disappearing: ${_disappearHours == 24 ? "24h" : "7d"}'
+                      : 'Disappearing Messages',
+                  style: GoogleFonts.outfit(color: VynkColors.textPrimary),
+                ),
+              ),
               PopupMenuItem(
                 value: 'unmatch',
                 child: Text('Unmatch',
@@ -1835,39 +2149,108 @@ class _ChatScreenState extends State<ChatScreen> {
                   );
                 },
               ),
+            if (_disappearHours > 0)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                color: VynkColors.primary.withValues(alpha: 0.12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.timer_outlined,
+                      size: 13,
+                      color: VynkColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Disappearing messages: ${_disappearHours == 24 ? "24 hours" : "7 days"}',
+                      style: GoogleFonts.outfit(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: VynkColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
-              child: AnimatedSwitcher(
-                duration: VynkMotion.resolve(context, VynkMotion.normal),
-                child: _loading
-                    ? _buildMessagesSkeleton()
-                    : _loadError != null && _messages.isEmpty
-                        ? _buildErrorState()
-                        : _messages.isEmpty
-                            ? _buildEmptyState()
-                            : () {
-                                final visibleMsgs = _searchQuery.isEmpty
-                                    ? _messages
-                                    : _messages
-                                        .where(
-                                          (m) => m.text
-                                              .toLowerCase()
-                                              .contains(_searchQuery.toLowerCase()),
-                                        )
-                                        .toList();
-                                return ListView.builder(
-                                  key: const ValueKey('chat_messages'),
-                                  controller: _scrollController,
-                                  keyboardDismissBehavior:
-                                      ScrollViewKeyboardDismissBehavior.onDrag,
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 14),
-                                  itemCount: visibleMsgs.length,
-                                  itemBuilder: (context, index) {
-                                    final msg = visibleMsgs[index];
-                                    return _buildBubble(msg, reduce);
-                                  },
-                                );
-                              }(),
+              child: Stack(
+                children: [
+                  AnimatedSwitcher(
+                    duration: VynkMotion.resolve(context, VynkMotion.normal),
+                    child: _loading
+                        ? _buildMessagesSkeleton()
+                        : _loadError != null && _messages.isEmpty
+                            ? _buildErrorState()
+                            : _messages.isEmpty
+                                ? _buildEmptyState()
+                                : () {
+                                    final visibleMsgs = _searchQuery.isEmpty
+                                        ? _messages
+                                        : _messages
+                                            .where(
+                                              (m) => m.text
+                                                  .toLowerCase()
+                                                  .contains(_searchQuery.toLowerCase()),
+                                            )
+                                            .toList();
+                                    return ListView.builder(
+                                      key: const ValueKey('chat_messages'),
+                                      controller: _scrollController,
+                                      keyboardDismissBehavior:
+                                          ScrollViewKeyboardDismissBehavior.onDrag,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 16, vertical: 14),
+                                      itemCount: visibleMsgs.length,
+                                      itemBuilder: (context, index) {
+                                        final msg = visibleMsgs[index];
+                                        final dateLabel = _dateHeaderIfChanged(
+                                          visibleMsgs,
+                                          index,
+                                        );
+                                        final bubble = _buildBubble(msg, reduce);
+                                        if (dateLabel == null) return bubble;
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            _buildDateDivider(dateLabel),
+                                            bubble,
+                                          ],
+                                        );
+                                      },
+                                    );
+                                  }(),
+                  ),
+                  if (_showScrollDown && _messages.isNotEmpty)
+                    Positioned(
+                      right: 14,
+                      bottom: 10,
+                      child: VynkScaleTap(
+                        onTap: () => _scrollToBottom(),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: VynkColors.card,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: VynkColors.borderSubtle),
+                            boxShadow: VynkColors.surfaceShadow(
+                              opacity: 0.25,
+                              blurRadius: 10,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             // Contextual Icebreaker Quick Chips
@@ -1878,7 +2261,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 color: VynkColors.surface.withValues(alpha: 0.65),
                 border: Border(
                   top: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.05),
+                    color: VynkColors.borderSubtle,
                   ),
                 ),
               ),
@@ -1929,7 +2312,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded,
+                      icon: Icon(Icons.close_rounded,
                           size: 18, color: VynkColors.textMuted),
                       onPressed: () => setState(() => _replyTarget = null),
                     ),
@@ -2008,7 +2391,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   child:
                                       CircularProgressIndicator(strokeWidth: 2),
                                 )
-                              : const Icon(
+                              : Icon(
                                   Icons.add_photo_alternate_rounded,
                                   color: VynkColors.textSecondary,
                                 ),
@@ -2141,10 +2524,70 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  String? _dateHeaderIfChanged(List<_UiMessage> msgs, int index) {
+    final curRaw = msgs[index].rawTimestamp;
+    if (curRaw == null) return null;
+    final curDt = DateTime.tryParse(curRaw)?.toLocal();
+    if (curDt == null) return null;
+    final curDay = DateTime(curDt.year, curDt.month, curDt.day);
+
+    if (index > 0) {
+      final prevRaw = msgs[index - 1].rawTimestamp;
+      final prevDt = prevRaw != null ? DateTime.tryParse(prevRaw)?.toLocal() : null;
+      if (prevDt != null) {
+        final prevDay = DateTime(prevDt.year, prevDt.month, prevDt.day);
+        if (prevDay == curDay) return null;
+      }
+    }
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (curDay == today) return 'Today';
+    if (curDay == today.subtract(const Duration(days: 1))) return 'Yesterday';
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final mName = months[curDay.month - 1];
+    return curDay.year == today.year
+        ? '$mName ${curDay.day}'
+        : '$mName ${curDay.day}, ${curDay.year}';
+  }
+
+  Widget _buildDateDivider(String label) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: VynkColors.surfaceLight,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: VynkColors.borderSubtle),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.outfit(
+              color: VynkColors.textMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBubble(_UiMessage msg, bool reduce) {
     final imageUrl =
         msg.imageId != null ? VynkImages.chatImageUrl(msg.imageId!) : null;
     final reply = msg.replyTo;
+    final onBubble = msg.isMe && !msg.failed;
+    final fg = onBubble ? Colors.white : VynkColors.textPrimary;
+    final fgSub = onBubble ? Colors.white70 : VynkColors.textSecondary;
+    final quoteBg = onBubble
+        ? Colors.black.withValues(alpha: 0.22)
+        : VynkColors.borderSubtle.withValues(alpha: 0.45);
 
     Widget bubble = Align(
       alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -2199,11 +2642,13 @@ class _ChatScreenState extends State<ChatScreen> {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.22),
+                    color: quoteBg,
                     borderRadius: BorderRadius.circular(10),
                     border: Border(
                       left: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.7),
+                        color: onBubble
+                            ? Colors.white.withValues(alpha: 0.7)
+                            : VynkColors.primary,
                         width: 2.5,
                       ),
                     ),
@@ -2214,7 +2659,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       Text(
                         (reply['sender_name'] as String?) ?? 'Reply',
                         style: GoogleFonts.outfit(
-                          color: Colors.white.withValues(alpha: 0.9),
+                          color: fg.withValues(alpha: 0.9),
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
                         ),
@@ -2224,7 +2669,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.outfit(
-                          color: Colors.white.withValues(alpha: 0.75),
+                          color: fgSub,
                           fontSize: 11,
                         ),
                       ),
@@ -2362,7 +2807,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 Text(
                   msg.text,
                   style: GoogleFonts.outfit(
-                    color: Colors.white,
+                    color: fg,
                     fontSize: 14,
                     height: 1.35,
                   ),
@@ -2372,9 +2817,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (msg.pinned) ...[
-                    const Icon(
+                    Icon(
                       Icons.push_pin_rounded,
-                      color: Colors.white70,
+                      color: fgSub,
                       size: 11,
                     ),
                     const SizedBox(width: 4),
@@ -2395,7 +2840,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       style: GoogleFonts.outfit(
                         color: msg.failed
                             ? VynkColors.nope
-                            : Colors.white.withValues(alpha: 0.7),
+                            : fgSub,
                         fontSize: 10,
                         fontWeight:
                             msg.failed ? FontWeight.w600 : FontWeight.normal,
@@ -2409,7 +2854,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       size: 13,
                       color: msg.read
                           ? const Color(0xFF7DD3FC)
-                          : Colors.white.withValues(alpha: 0.65),
+                          : fgSub,
                     ),
                   ],
                 ],
@@ -2639,6 +3084,183 @@ class _ChatScreenState extends State<ChatScreen> {
     final kind = meta['type'] as String? ?? '';
     final votesRaw = (meta['votes'] as Map?) ?? const {};
     final myVote = _myUserId != null ? votesRaw[_myUserId] as String? : null;
+    final onBubble = msg.isMe && !msg.failed;
+    final fg = onBubble ? Colors.white : VynkColors.textPrimary;
+    final fgSub = onBubble ? Colors.white70 : VynkColors.textSecondary;
+    final pillBg = onBubble
+        ? Colors.black.withValues(alpha: 0.24)
+        : VynkColors.borderSubtle.withValues(alpha: 0.45);
+
+    if (kind == 'call_log') {
+      final isVideo = meta['call_type'] == 'video';
+      final missed = meta['missed'] == true;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: missed
+                  ? VynkColors.nope.withValues(alpha: 0.18)
+                  : pillBg,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              isVideo ? Icons.videocam_rounded : Icons.call_rounded,
+              size: 18,
+              color: missed ? VynkColors.nope : fg,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  msg.text.isNotEmpty
+                      ? msg.text
+                      : (isVideo ? 'Video call' : 'Voice call'),
+                  style: GoogleFonts.outfit(
+                    color: fg,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  missed ? 'Tap to call back' : 'Completed call',
+                  style: GoogleFonts.outfit(
+                    color: fgSub,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          GestureDetector(
+            onTap: () => _startCall(isVideo),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: onBubble
+                    ? Colors.white.withValues(alpha: 0.22)
+                    : VynkColors.primary.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                'Call',
+                style: GoogleFonts.outfit(
+                  color: onBubble ? Colors.white : VynkColors.primary,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (kind == 'duo_quiz') {
+      final step = (meta['step'] as String?) ?? 'DUO QUIZ';
+      final question = (meta['question'] as String?) ?? msg.text;
+      final answers = (meta['answers'] as Map?) ?? const {};
+      final myAns =
+          _myUserId != null ? answers[_myUserId]?.toString() : null;
+      final otherAns = answers[widget.otherUserId]?.toString();
+      final bothAnswered =
+          myAns != null && myAns.isNotEmpty && otherAns != null && otherAns.isNotEmpty;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'DUO QUIZ · ${step.toUpperCase()}',
+            style: GoogleFonts.outfit(
+              color: fgSub,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            question,
+            style: GoogleFonts.outfit(
+              color: fg,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (bothAnswered) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: pillBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'You: $myAns',
+                    style: GoogleFonts.outfit(
+                      color: fg,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${widget.otherUserName.split(' ').first}: $otherAns',
+                    style: GoogleFonts.outfit(
+                      color: fg,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else if (myAns != null && myAns.isNotEmpty) ...[
+            Text(
+              '✓ Locked: "$myAns"\nWaiting for ${widget.otherUserName.split(' ').first} to unlock both answers...',
+              style: GoogleFonts.outfit(
+                color: fgSub,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ] else
+            GestureDetector(
+              onTap: msg.pending ? null : () => _answerDuoQuiz(msg),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: onBubble
+                      ? Colors.white.withValues(alpha: 0.25)
+                      : VynkColors.primary.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  otherAns != null && otherAns.isNotEmpty
+                      ? '${widget.otherUserName.split(' ').first} answered — Tap to unlock!'
+                      : 'Answer Blindly',
+                  style: GoogleFonts.outfit(
+                    color: onBubble ? Colors.white : VynkColors.primary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
 
     if (kind == 'this_or_that') {
       final prompt = (meta['prompt'] as String?) ?? 'This or That';
@@ -2652,7 +3274,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Text(
             'THIS OR THAT · $prompt',
             style: GoogleFonts.outfit(
-              color: Colors.white,
+              color: fg,
               fontSize: 12,
               fontWeight: FontWeight.w800,
             ),
@@ -2670,13 +3292,15 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: myVote == opt.$1
-                      ? Colors.white.withValues(alpha: 0.28)
-                      : Colors.black.withValues(alpha: 0.24),
+                      ? (onBubble
+                          ? Colors.white.withValues(alpha: 0.28)
+                          : VynkColors.primary.withValues(alpha: 0.18))
+                      : pillBg,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
                     color: myVote == opt.$1
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.16),
+                        ? (onBubble ? Colors.white : VynkColors.primary)
+                        : fg.withValues(alpha: 0.16),
                   ),
                 ),
                 child: Row(
@@ -2685,7 +3309,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       child: Text(
                         opt.$1,
                         style: GoogleFonts.outfit(
-                          color: Colors.white,
+                          color: fg,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
@@ -2695,7 +3319,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       Text(
                         '${opt.$2} ✓',
                         style: GoogleFonts.outfit(
-                          color: Colors.white,
+                          color: fg,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
@@ -2719,7 +3343,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Text(
             'DATE VIBE INVITE',
             style: GoogleFonts.outfit(
-              color: Colors.white70,
+              color: fgSub,
               fontSize: 10,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.6,
@@ -2729,7 +3353,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Text(
             title,
             style: GoogleFonts.outfit(
-              color: Colors.white,
+              color: fg,
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -2739,26 +3363,69 @@ class _ChatScreenState extends State<ChatScreen> {
             Text(
               timeHint,
               style: GoogleFonts.outfit(
-                color: Colors.white70,
+                color: fgSub,
                 fontSize: 12,
               ),
             ),
           ],
           const SizedBox(height: 8),
-          if (status == 'accepted')
+          if (status == 'accepted') ...[
             Text(
               '✓ Accepted — Date locked in!',
               style: GoogleFonts.outfit(
-                color: Colors.white,
+                color: fg,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
-            )
-          else if (status == 'reschedule')
+            ),
+            const SizedBox(height: 6),
+            GestureDetector(
+              onTap: () {
+                Clipboard.setData(
+                  ClipboardData(
+                    text:
+                        'Vynk Date Check-in: "$title" ($timeHint) with ${widget.otherUserName}.',
+                  ),
+                );
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Date plan copied so you can share it with a friend.',
+                    ),
+                  ),
+                );
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: pillBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.shield_outlined, size: 13, color: fg),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Copy Date Safety Check-in',
+                      style: GoogleFonts.outfit(
+                        color: fg,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ] else if (status == 'reschedule')
             Text(
               '↺ Let us pick another time',
               style: GoogleFonts.outfit(
-                color: Colors.white70,
+                color: fgSub,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -2775,13 +3442,15 @@ class _ChatScreenState extends State<ChatScreen> {
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.25),
+                      color: onBubble
+                          ? Colors.white.withValues(alpha: 0.25)
+                          : VynkColors.primary.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       "I'm in",
                       style: GoogleFonts.outfit(
-                        color: Colors.white,
+                        color: onBubble ? Colors.white : VynkColors.primary,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2797,13 +3466,13 @@ class _ChatScreenState extends State<ChatScreen> {
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.25),
+                      color: pillBg,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       'Another day',
                       style: GoogleFonts.outfit(
-                        color: Colors.white70,
+                        color: fgSub,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -2816,7 +3485,7 @@ class _ChatScreenState extends State<ChatScreen> {
             Text(
               'Waiting for response...',
               style: GoogleFonts.outfit(
-                color: Colors.white70,
+                color: fgSub,
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
@@ -2827,7 +3496,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Text(
       msg.text,
-      style: GoogleFonts.outfit(color: Colors.white, fontSize: 14),
+      style: GoogleFonts.outfit(color: fg, fontSize: 14),
     );
   }
 
@@ -2843,6 +3512,12 @@ class _ChatScreenState extends State<ChatScreen> {
     final shownSecs = ((isCurrent && playing ? posMs : totalMs) / 1000).round();
     final mins = (shownSecs ~/ 60).toString();
     final secs = (shownSecs % 60).toString().padLeft(2, '0');
+    final onBubble = msg.isMe && !msg.failed;
+    final fg = onBubble ? Colors.white : VynkColors.textPrimary;
+    final fgSub = onBubble ? Colors.white70 : VynkColors.textSecondary;
+    final speedLabel = _audioSpeed == 1.0
+        ? '1x'
+        : (_audioSpeed == 1.5 ? '1.5x' : '2x');
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -2853,19 +3528,21 @@ class _ChatScreenState extends State<ChatScreen> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
+              color: onBubble
+                  ? Colors.white.withValues(alpha: 0.2)
+                  : VynkColors.primary.withValues(alpha: 0.14),
               shape: BoxShape.circle,
             ),
             child: Icon(
               playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: Colors.white,
+              color: onBubble ? Colors.white : VynkColors.primary,
               size: 22,
             ),
           ),
         ),
         const SizedBox(width: 10),
         SizedBox(
-          width: 120,
+          width: 118,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2874,20 +3551,41 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: LinearProgressIndicator(
                   value: progress,
                   minHeight: 4,
-                  backgroundColor: Colors.white.withValues(alpha: 0.25),
-                  valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                  backgroundColor: fg.withValues(alpha: 0.2),
+                  valueColor: AlwaysStoppedAnimation<Color>(fg),
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 '$mins:$secs · Voice note',
                 style: GoogleFonts.outfit(
-                  color: Colors.white70,
+                  color: fgSub,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        GestureDetector(
+          onTap: _cycleAudioSpeed,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: onBubble
+                  ? Colors.white.withValues(alpha: 0.2)
+                  : VynkColors.borderSubtle.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              speedLabel,
+              style: GoogleFonts.outfit(
+                color: fg,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ),
         ),
       ],
@@ -2900,6 +3598,7 @@ class _UiMessage {
   final bool isMe;
   final String text;
   final String time;
+  final String? rawTimestamp;
   final bool pending;
   final bool failed;
   final String? errorText;
@@ -2920,6 +3619,7 @@ class _UiMessage {
     required this.isMe,
     required this.text,
     required this.time,
+    this.rawTimestamp,
     this.pending = false,
     this.failed = false,
     this.errorText,
@@ -2941,6 +3641,7 @@ class _UiMessage {
     bool? isMe,
     String? text,
     String? time,
+    String? rawTimestamp,
     bool? pending,
     bool? failed,
     String? errorText,
@@ -2961,6 +3662,7 @@ class _UiMessage {
       isMe: isMe ?? this.isMe,
       text: text ?? this.text,
       time: time ?? this.time,
+      rawTimestamp: rawTimestamp ?? this.rawTimestamp,
       pending: pending ?? this.pending,
       failed: failed ?? this.failed,
       errorText: errorText ?? this.errorText,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,7 +14,9 @@ import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../utils/vynk_time.dart';
+import '../../widgets/mbti_spectrum_card.dart';
 import '../../widgets/vynk_components.dart';
+import '../../widgets/vynk_photo_gallery.dart';
 
 class MatchDetailScreen extends StatefulWidget {
   final MatchItem match;
@@ -31,6 +34,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   bool _saved = false;
   int? _copiedIndex;
   Timer? _copyResetTimer;
+  String? _myMbti;
+  AudioPlayer? _voicePlayer;
+  bool _playingVoiceBio = false;
 
   MatchItem get match => widget.match;
 
@@ -44,10 +50,18 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   @override
   void dispose() {
     _copyResetTimer?.cancel();
+    try {
+      _voicePlayer?.dispose();
+    } catch (_) {}
     super.dispose();
   }
 
   Future<void> _loadIcebreakers() async {
+    _api.myProfile().then((me) {
+      if (mounted && me.mbti != null) {
+        setState(() => _myMbti = me.mbti);
+      }
+    }).catchError((_) {});
     try {
       final icebreakers = await _api.getIcebreakers(match.matchUserId);
       if (mounted) {
@@ -58,6 +72,107 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _loadingIcebreakers = false);
+    }
+  }
+
+  Future<void> _toggleVoiceBio() async {
+    final vid = match.voiceBioId;
+    if (vid == null) return;
+    final p = _voicePlayer ??= AudioPlayer();
+    if (_playingVoiceBio) {
+      await p.pause();
+      if (mounted) setState(() => _playingVoiceBio = false);
+      return;
+    }
+    setState(() => _playingVoiceBio = true);
+    p.onPlayerComplete.first.then((_) {
+      if (mounted) setState(() => _playingVoiceBio = false);
+    });
+    await p.play(UrlSource(VynkImages.chatAudioUrl(vid)));
+  }
+
+  Future<void> _openComplimentSheet({
+    required String targetType,
+    required String targetLabel,
+  }) async {
+    final ctrl = TextEditingController();
+    final comment = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          decoration: BoxDecoration(
+            color: VynkColors.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Send Compliment to ${match.name}',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'On: $targetLabel',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  color: VynkColors.primaryLight,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                maxLines: 2,
+                maxLength: 200,
+                style: TextStyle(color: VynkColors.textPrimary),
+                decoration: const InputDecoration(
+                  hintText: 'Write a thoughtful opener...',
+                ),
+              ),
+              const SizedBox(height: 12),
+              VynkButton(
+                label: 'Like & Send Compliment',
+                icon: Icons.favorite_rounded,
+                onPressed: () {
+                  final text = ctrl.text.trim();
+                  if (text.isNotEmpty) Navigator.pop(ctx, text);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (comment == null || comment.isEmpty) return;
+    try {
+      await _api.sendCompliment(
+        targetUserId: match.matchUserId,
+        targetType: targetType,
+        targetLabel: targetLabel,
+        comment: comment,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Compliment sent to ${match.name}!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
     }
   }
 
@@ -319,29 +434,90 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   PageView.builder(
                     itemCount: photos.length,
                     onPageChanged: (i) => setState(() => _photoIndex = i),
-                    itemBuilder: (_, i) => ImageFiltered(
-                      imageFilter: match.shouldBlurPhoto
-                          ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
-                          : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-                      child: CachedNetworkImage(
-                        imageUrl: photos[i],
-                        fit: BoxFit.cover,
-                        placeholder: (ctx, url) => Container(
-                          color: VynkColors.surfaceLight,
-                        ),
-                        errorWidget: (ctx, url, err) => Container(
-                          decoration: const BoxDecoration(
-                            gradient: VynkColors.cardGradient,
+                    itemBuilder: (_, i) => GestureDetector(
+                      onTap: match.shouldBlurPhoto
+                          ? null
+                          : () => VynkPhotoGalleryScreen.open(
+                                context,
+                                urls: photos,
+                                captions: match.photos
+                                    .map((pid) => match.photoCaptions[pid] ?? '')
+                                    .toList(),
+                                initialIndex: i,
+                                title: match.name,
+                              ),
+                      child: ImageFiltered(
+                        imageFilter: match.shouldBlurPhoto
+                            ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
+                            : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                        child: CachedNetworkImage(
+                          imageUrl: photos[i],
+                          fit: BoxFit.cover,
+                          placeholder: (ctx, url) => Container(
+                            color: VynkColors.surfaceLight,
                           ),
-                          child: const Icon(
-                            Icons.person_rounded,
-                            color: VynkColors.primary,
-                            size: 64,
+                          errorWidget: (ctx, url, err) => Container(
+                            decoration: BoxDecoration(
+                              gradient: VynkColors.cardGradient,
+                            ),
+                            child: const Icon(
+                              Icons.person_rounded,
+                              color: VynkColors.primary,
+                              size: 64,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
+                  if (!match.shouldBlurPhoto)
+                    Positioned(
+                      right: 16,
+                      bottom: 58,
+                      child: VynkScaleTap(
+                        onTap: () {
+                          final pid = _photoIndex < match.photos.length
+                              ? match.photos[_photoIndex]
+                              : '';
+                          final cap = match.photoCaptions[pid] ?? '';
+                          _openComplimentSheet(
+                            targetType: 'photo',
+                            targetLabel:
+                                cap.isNotEmpty ? cap : 'Photo ${_photoIndex + 1}',
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.favorite_rounded,
+                                color: VynkColors.primaryLight,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Compliment photo',
+                                style: GoogleFonts.outfit(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   IgnorePointer(
                     child: Container(
                       decoration: BoxDecoration(
@@ -513,7 +689,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                             color: Colors.white.withValues(alpha: 0.08),
                           ),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.more_horiz_rounded,
                           color: VynkColors.textSecondary,
                         ),
@@ -611,7 +787,83 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                           text:
                               'Blind Vibe (${3 - match.messageCount} msgs to unblur)',
                         ),
+                      if ((match.intent ?? '').isNotEmpty)
+                        _MetaPill(
+                          icon: Icons.favorite_border_rounded,
+                          color: VynkColors.primary,
+                          text: match.intent!,
+                        ),
+                      if ((match.work ?? '').isNotEmpty)
+                        _MetaPill(
+                          icon: Icons.work_outline_rounded,
+                          color: VynkColors.textSecondary,
+                          text: match.work!,
+                        ),
+                      if ((match.hometown ?? '').isNotEmpty)
+                        _MetaPill(
+                          icon: Icons.home_outlined,
+                          color: VynkColors.textSecondary,
+                          text: match.hometown!,
+                        ),
+                      if (match.heightCm != null)
+                        _MetaPill(
+                          icon: Icons.height_rounded,
+                          color: VynkColors.textSecondary,
+                          text: '${match.heightCm} cm',
+                        ),
                     ],
+                  ),
+                ],
+                if (match.voiceBioId != null) ...[
+                  const SizedBox(height: 16),
+                  VynkGlassCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    borderRadius: 18,
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: _playingVoiceBio
+                              ? 'Pause voice intro'
+                              : 'Play voice intro',
+                          onPressed: _toggleVoiceBio,
+                          icon: Icon(
+                            _playingVoiceBio
+                                ? Icons.pause_circle_rounded
+                                : Icons.play_circle_rounded,
+                            color: VynkColors.primary,
+                            size: 34,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "${match.name}'s Voice Intro",
+                                style: GoogleFonts.outfit(
+                                  color: VynkColors.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                _playingVoiceBio
+                                    ? 'Playing audio prompt...'
+                                    : 'Tap play to hear their vibe',
+                                style: GoogleFonts.outfit(
+                                  color: VynkColors.textMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
                 if (match.prompts.isNotEmpty) ...[
@@ -625,21 +877,44 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                         color: VynkColors.surface,
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.08),
+                          color: VynkColors.borderSubtle,
                         ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            p['question'] ?? '',
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.primaryLight,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  p['question'] ?? '',
+                                  style: GoogleFonts.outfit(
+                                    color: VynkColors.primaryLight,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Compliment this prompt',
+                                constraints: const BoxConstraints(
+                                  minWidth: 32,
+                                  minHeight: 32,
+                                ),
+                                padding: EdgeInsets.zero,
+                                onPressed: () => _openComplimentSheet(
+                                  targetType: 'prompt',
+                                  targetLabel: p['question'] ?? 'Prompt',
+                                ),
+                                icon: const Icon(
+                                  Icons.favorite_border_rounded,
+                                  color: VynkColors.primary,
+                                  size: 18,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 4),
                           Text(
                             p['answer'] ?? '',
                             style: GoogleFonts.outfit(
@@ -654,7 +929,13 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 28),
+                const SizedBox(height: 24),
+                MbtiSpectrumComparisonCard(
+                  myMbti: _myMbti ?? 'ENFP',
+                  theirMbti: match.mbti,
+                  theirName: match.name,
+                ),
+                const SizedBox(height: 24),
 
                 // Why you click
                 _sectionTitle('Why You Two Click'),
@@ -1198,7 +1479,7 @@ class _ReportProfileDialogState extends State<_ReportProfileDialog> {
         children: [
           TextField(
             controller: _controller,
-            style: const TextStyle(color: VynkColors.textPrimary),
+            style: TextStyle(color: VynkColors.textPrimary),
             maxLines: 3,
             decoration: const InputDecoration(hintText: 'Describe the issue...'),
           ),

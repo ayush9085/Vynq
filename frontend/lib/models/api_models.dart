@@ -69,6 +69,13 @@ class MatchItem {
   final bool isVerified;
   final bool allowVoiceCalls;
   final bool allowVideoCalls;
+  final String? intent;
+  final String? work;
+  final String? hometown;
+  final int? heightCm;
+  final List<String> languages;
+  final String? voiceBioId;
+  final Map<String, String> photoCaptions;
 
   MatchItem({
     required this.matchUserId,
@@ -95,6 +102,13 @@ class MatchItem {
     this.isVerified = false,
     this.allowVoiceCalls = true,
     this.allowVideoCalls = true,
+    this.intent,
+    this.work,
+    this.hometown,
+    this.heightCm,
+    this.languages = const [],
+    this.voiceBioId,
+    this.photoCaptions = const {},
   });
 
   bool get shouldBlurPhoto => blindMode && messageCount < 3;
@@ -131,6 +145,14 @@ class MatchItem {
       isVerified: (json['is_verified'] as bool?) ?? false,
       allowVoiceCalls: (json['allow_voice_calls'] as bool?) ?? true,
       allowVideoCalls: (json['allow_video_calls'] as bool?) ?? true,
+      intent: json['intent'] as String?,
+      work: json['work'] as String?,
+      hometown: json['hometown'] as String?,
+      heightCm: json['height_cm'] as int?,
+      languages: List<String>.from((json['languages'] as List?) ?? const []),
+      voiceBioId: json['voice_bio_id'] as String?,
+      photoCaptions: ((json['photo_captions'] as Map?) ?? const {})
+          .map((k, v) => MapEntry(k.toString(), v.toString())),
     );
   }
 }
@@ -162,6 +184,16 @@ class UserProfile {
   final String? lastActiveAt;
   final bool allowVoiceCalls;
   final bool allowVideoCalls;
+  final String? intent;
+  final String? work;
+  final String? hometown;
+  final int? heightCm;
+  final List<String> languages;
+  final String? voiceBioId;
+  final Map<String, String> photoCaptions;
+  final bool showOnlineStatus;
+  final bool sendReadReceipts;
+  final List<String> hiddenUsernames;
 
   UserProfile({
     required this.id,
@@ -190,6 +222,16 @@ class UserProfile {
     this.lastActiveAt,
     this.allowVoiceCalls = true,
     this.allowVideoCalls = true,
+    this.intent,
+    this.work,
+    this.hometown,
+    this.heightCm,
+    this.languages = const [],
+    this.voiceBioId,
+    this.photoCaptions = const {},
+    this.showOnlineStatus = true,
+    this.sendReadReceipts = true,
+    this.hiddenUsernames = const [],
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -226,6 +268,18 @@ class UserProfile {
       lastActiveAt: json['last_active_at'] as String?,
       allowVoiceCalls: (json['allow_voice_calls'] as bool?) ?? true,
       allowVideoCalls: (json['allow_video_calls'] as bool?) ?? true,
+      intent: json['intent'] as String?,
+      work: json['work'] as String?,
+      hometown: json['hometown'] as String?,
+      heightCm: json['height_cm'] as int?,
+      languages: List<String>.from((json['languages'] as List?) ?? const []),
+      voiceBioId: json['voice_bio_id'] as String?,
+      photoCaptions: ((json['photo_captions'] as Map?) ?? const {})
+          .map((k, v) => MapEntry(k.toString(), v.toString())),
+      showOnlineStatus: (json['show_online_status'] as bool?) ?? true,
+      sendReadReceipts: (json['send_read_receipts'] as bool?) ?? true,
+      hiddenUsernames:
+          List<String>.from((json['hidden_usernames'] as List?) ?? const []),
     );
   }
 }
@@ -307,6 +361,7 @@ class Conversation {
   final String lastMessage;
   final String timestamp;
   final bool isSender;
+  final bool yourTurn;
   final int unreadCount;
   final bool isOnline;
   final String? lastActiveAt;
@@ -320,12 +375,14 @@ class Conversation {
     required this.lastMessage,
     required this.timestamp,
     required this.isSender,
+    this.yourTurn = false,
     this.unreadCount = 0,
     this.isOnline = false,
     this.lastActiveAt,
   });
 
   factory Conversation.fromJson(Map<String, dynamic> json) {
+    final sender = (json['is_sender'] as bool?) ?? false;
     return Conversation(
       userId: json['user_id'] as String,
       name: json['name'] as String,
@@ -334,7 +391,8 @@ class Conversation {
       photoVersion: json['photo_version'] as String?,
       lastMessage: json['last_message'] as String,
       timestamp: json['timestamp'] as String,
-      isSender: (json['is_sender'] as bool?) ?? false,
+      isSender: sender,
+      yourTurn: (json['your_turn'] as bool?) ?? !sender,
       unreadCount: (json['unread_count'] as int?) ?? 0,
       isOnline: (json['is_online'] as bool?) ?? false,
       lastActiveAt: json['last_active_at'] as String?,

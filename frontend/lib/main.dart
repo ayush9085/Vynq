@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'router.dart';
 import 'screens/chat/call_screen.dart';
 import 'theme.dart';
+import 'theme_controller.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await VynkThemeController.instance.loadSavedTheme();
   runApp(const VynkApp());
 }
 
@@ -14,14 +16,19 @@ class VynkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp.router(
-      title: 'Vynk',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      routerConfig: router,
-      builder: (context, child) => IncomingCallHost(
-        navigatorKey: rootNavigatorKey,
-        child: child ?? const SizedBox.shrink(),
+    return VynkThemeInkWipeHost(
+      child: ValueListenableBuilder<bool>(
+        valueListenable: VynkThemeController.instance.isDarkNotifier,
+        builder: (context, isDark, _) => MaterialApp.router(
+          title: 'Vynk',
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(isDark: isDark),
+          routerConfig: router,
+          builder: (context, child) => IncomingCallHost(
+            navigatorKey: rootNavigatorKey,
+            child: child ?? const SizedBox.shrink(),
+          ),
+        ),
       ),
     );
   }

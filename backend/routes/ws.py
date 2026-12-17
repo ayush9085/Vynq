@@ -104,6 +104,15 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
                 other_id = str(msg.get("to") or "")
                 if other_id:
                     db = get_db()
+                    me_doc = (
+                        await db.users.find_one(
+                            {"_id": ObjectId(user_id)},
+                            {"send_read_receipts": 1},
+                        )
+                        if ObjectId.is_valid(user_id)
+                        else None
+                    )
+                    send_receipts = bool((me_doc or {}).get("send_read_receipts", True))
                     res = await db.messages.update_many(
                         {"sender_id": other_id, "receiver_id": user_id, "read": {"$ne": True}},
                         {"$set": {"read": True}},
@@ -112,7 +121,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
                         {"user_id": user_id, "type": "message", "actor_id": other_id, "read": False},
                         {"$set": {"read": True}},
                     )
-                    if res.modified_count > 0:
+                    if res.modified_count > 0 and send_receipts:
                         await ws_manager.send_to_user(
                             other_id,
                             {"type": "read_receipt", "reader_id": user_id},

@@ -27,7 +27,7 @@ class AnalyticsDashboardScreen extends StatelessWidget {
         title: Text(
           'Analytics & Insights',
           style: GoogleFonts.outfit(
-            color: Colors.white,
+            color: VynkColors.textPrimary,
             fontWeight: FontWeight.w800,
             fontSize: 20,
           ),
@@ -83,7 +83,7 @@ class AnalyticsDashboardScreen extends StatelessWidget {
             Text(
               'MBTI Spectrum Breakdown',
               style: GoogleFonts.outfit(
-                color: Colors.white,
+                color: VynkColors.textPrimary,
                 fontWeight: FontWeight.w800,
                 fontSize: 18,
               ),
@@ -127,7 +127,7 @@ class AnalyticsDashboardScreen extends StatelessWidget {
                         child: Text(
                           'Synthesis Methodology',
                           style: GoogleFonts.outfit(
-                            color: Colors.white,
+                            color: VynkColors.textPrimary,
                             fontWeight: FontWeight.w800,
                             fontSize: 16,
                           ),
@@ -184,7 +184,7 @@ class AnalyticsDashboardScreen extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.outfit(
-                    color: Colors.white,
+                    color: VynkColors.textPrimary,
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
                   ),

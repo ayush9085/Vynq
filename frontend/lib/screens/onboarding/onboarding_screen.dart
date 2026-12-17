@@ -341,7 +341,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   controller: _age,
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.done,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: VynkColors.textPrimary, fontSize: 16),
                   decoration: const InputDecoration(
                     hintText: 'Enter your age (e.g. 22)',
@@ -362,7 +362,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   initialValue: _gender,
                   isExpanded: true,
                   dropdownColor: VynkColors.surface,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: VynkColors.textPrimary, fontSize: 15),
                   items: const [
                     DropdownMenuItem(value: 'Male', child: Text('Male')),
@@ -730,7 +730,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           TextField(
             controller: _responseControllers[id],
             maxLines: 3,
-            style: const TextStyle(
+            style: TextStyle(
               color: VynkColors.textPrimary,
               fontSize: 14,
             ),

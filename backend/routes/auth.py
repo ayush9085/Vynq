@@ -1,3 +1,6 @@
+from datetime import timedelta
+import random
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
@@ -6,9 +9,12 @@ if __package__ and __package__.startswith("backend"):
     from ..database.models import (
         AuthResponse,
         ChangePasswordRequest,
+        ForgotPasswordRequest,
         LoginRequest,
         RegisterRequest,
+        ResetPasswordRequest,
         normalize_username,
+        now_utc,
         validate_username,
     )
     from ..security import create_access_token, hash_password, verify_password
@@ -18,9 +24,12 @@ else:
     from database.models import (
         AuthResponse,
         ChangePasswordRequest,
+        ForgotPasswordRequest,
         LoginRequest,
         RegisterRequest,
+        ResetPasswordRequest,
         normalize_username,
+        now_utc,
         validate_username,
     )
     from security import create_access_token, hash_password, verify_password
@@ -103,3 +112,62 @@ async def change_password(
         {"$set": {"password_hash": hash_password(payload.new_password)}},
     )
     return {"status": "password_updated"}
+
+
+@router.post("/forgot-password")
+async def forgot_password(payload: ForgotPasswordRequest):
+    db = get_db()
+    identifier = payload.email.strip().lower()
+    handle = normalize_username(identifier)
+    user = await db.users.find_one(
+        {"$or": [{"email": identifier}, {"username": handle}]}
+    )
+    if not user:
+        return {"status": "sent", "message": "If an account exists, a reset code was issued."}
+
+    code = f"{random.randint(100000, 999999)}"
+    expires_at = (now_utc() + timedelta(minutes=15)).isoformat()
+    await db.password_resets.delete_many({"user_id": str(user["_id"])})
+    await db.password_resets.insert_one(
+        {
+            "user_id": str(user["_id"]),
+            "email": user.get("email"),
+            "code_hash": hash_password(code),
+            "expires_at": expires_at,
+        }
+    )
+    return {
+        "status": "sent",
+        "message": "Use your 6-digit recovery code to reset your password.",
+        "dev_code": code,
+    }
+
+
+@router.post("/reset-password")
+async def reset_password(payload: ResetPasswordRequest):
+    from bson import ObjectId
+
+    db = get_db()
+    identifier = payload.email.strip().lower()
+    handle = normalize_username(identifier)
+    user = await db.users.find_one(
+        {"$or": [{"email": identifier}, {"username": handle}]}
+    )
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid recovery request")
+
+    uid = str(user["_id"])
+    rec = await db.password_resets.find_one({"user_id": uid})
+    if not rec:
+        raise HTTPException(status_code=400, detail="No active reset code found")
+    if (rec.get("expires_at") or "") < now_utc().isoformat():
+        raise HTTPException(status_code=400, detail="Recovery code expired")
+    if not verify_password(payload.code.strip(), rec["code_hash"]):
+        raise HTTPException(status_code=400, detail="Invalid recovery code")
+
+    await db.users.update_one(
+        {"_id": ObjectId(uid)},
+        {"$set": {"password_hash": hash_password(payload.new_password)}},
+    )
+    await db.password_resets.delete_many({"user_id": uid})
+    return {"status": "password_reset"}

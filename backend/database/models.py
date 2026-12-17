@@ -47,6 +47,41 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=6, max_length=128)
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=120)
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=120)
+    code: str = Field(min_length=4, max_length=12)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class PhotoReorderRequest(BaseModel):
+    photo_ids: list[str] = Field(min_length=1, max_length=6)
+
+
+class PhotoCaptionRequest(BaseModel):
+    photo_id: str = Field(min_length=1, max_length=100)
+    caption: str = Field(default="", max_length=120)
+
+
+class ComplimentRequest(BaseModel):
+    target_user_id: str
+    target_type: str = Field(default="prompt", pattern="^(photo|prompt)$")
+    target_label: str = Field(default="", max_length=120)
+    comment: str = Field(min_length=1, max_length=400)
+
+
+class FeedbackRequest(BaseModel):
+    category: str = Field(default="feedback", max_length=40)
+    message: str = Field(min_length=3, max_length=1500)
+
+
+class DisappearSettingsRequest(BaseModel):
+    hours: int = Field(ge=0, le=720)
+
+
 class UpdateProfileRequest(BaseModel):
     first_name: str | None = Field(default=None, min_length=1, max_length=60)
     last_name: str | None = Field(default=None, min_length=1, max_length=60)
@@ -67,6 +102,14 @@ class UpdateProfileRequest(BaseModel):
     is_paused: bool | None = None
     allow_voice_calls: bool | None = None
     allow_video_calls: bool | None = None
+    intent: str | None = Field(default=None, max_length=60)
+    work: str | None = Field(default=None, max_length=80)
+    hometown: str | None = Field(default=None, max_length=80)
+    height_cm: int | None = Field(default=None, ge=120, le=230)
+    languages: list[str] | None = None
+    show_online_status: bool | None = None
+    send_read_receipts: bool | None = None
+    hidden_usernames: list[str] | None = None
 
 
 class PhotoUploadRequest(BaseModel):
@@ -137,6 +180,16 @@ class UserPublic(BaseModel):
     last_active_at: str | None = None
     allow_voice_calls: bool = True
     allow_video_calls: bool = True
+    intent: str | None = None
+    work: str | None = None
+    hometown: str | None = None
+    height_cm: int | None = None
+    languages: list[str] = Field(default_factory=list)
+    voice_bio_id: str | None = None
+    photo_captions: dict[str, str] = Field(default_factory=dict)
+    show_online_status: bool = True
+    send_read_receipts: bool = True
+    hidden_usernames: list[str] = Field(default_factory=list)
 
 
 class MatchResult(BaseModel):
@@ -164,6 +217,13 @@ class MatchResult(BaseModel):
     is_verified: bool = False
     allow_voice_calls: bool = True
     allow_video_calls: bool = True
+    intent: str | None = None
+    work: str | None = None
+    hometown: str | None = None
+    height_cm: int | None = None
+    languages: list[str] = Field(default_factory=list)
+    voice_bio_id: str | None = None
+    photo_captions: dict[str, str] = Field(default_factory=dict)
 
 
 class NotificationEvent(BaseModel):
@@ -212,7 +272,7 @@ class ChatEditRequest(BaseModel):
 
 
 class ChatGameVoteRequest(BaseModel):
-    choice: str = Field(min_length=1, max_length=32)
+    choice: str = Field(min_length=1, max_length=240)
 
 
 class ChatReactionRequest(BaseModel):
@@ -311,4 +371,14 @@ def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
         "last_active_at": doc.get("last_active_at"),
         "allow_voice_calls": bool(doc.get("allow_voice_calls", True)),
         "allow_video_calls": bool(doc.get("allow_video_calls", True)),
+        "intent": doc.get("intent"),
+        "work": doc.get("work"),
+        "hometown": doc.get("hometown"),
+        "height_cm": doc.get("height_cm"),
+        "languages": list(doc.get("languages") or []),
+        "voice_bio_id": doc.get("voice_bio_id"),
+        "photo_captions": dict(doc.get("photo_captions") or {}),
+        "show_online_status": bool(doc.get("show_online_status", True)),
+        "send_read_receipts": bool(doc.get("send_read_receipts", True)),
+        "hidden_usernames": list(doc.get("hidden_usernames") or []),
     }

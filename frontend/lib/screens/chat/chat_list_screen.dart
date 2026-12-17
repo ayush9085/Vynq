@@ -296,7 +296,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(18),
                       borderSide:
-                          const BorderSide(color: VynkColors.borderSubtle),
+                          BorderSide(color: VynkColors.borderSubtle),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(18),
@@ -313,7 +313,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   child: Text(
                     'Messages',
                     style: GoogleFonts.outfit(
-                      color: Colors.white,
+                      color: VynkColors.textPrimary,
                       fontWeight: FontWeight.w800,
                       fontSize: 22,
                     ),
@@ -536,7 +536,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.outfit(
-                                color: Colors.white,
+                                color: VynkColors.textPrimary,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 15,
                               ),
@@ -788,7 +788,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.outfit(
-                              color: Colors.white,
+                              color: VynkColors.textPrimary,
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),
@@ -919,7 +919,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.outfit(
-                                          color: Colors.white,
+                                          color: VynkColors.textPrimary,
                                           fontWeight: FontWeight.w700,
                                           fontSize: 16,
                                         ),
@@ -943,6 +943,28 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                   ],
                                 ),
                               ),
+                              if (chat.yourTurn && chat.unreadCount == 0) ...[
+                                Container(
+                                  margin: const EdgeInsets.only(left: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: VynkColors.success
+                                        .withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'Your turn',
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.success,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                               if (chat.mbti.isNotEmpty) ...[
                                 const SizedBox(width: 8),
                                 VynkPersonalityBadge(
@@ -962,7 +984,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                   overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.outfit(
                                     color: chat.unreadCount > 0
-                                        ? Colors.white
+                                        ? VynkColors.textPrimary
                                         : VynkColors.textSecondary,
                                     fontWeight: chat.unreadCount > 0
                                         ? FontWeight.w600

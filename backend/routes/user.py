@@ -11,9 +11,12 @@ if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import (
         AssessmentQuestion,
+        ChatAudioUploadRequest,
         MBTIResult,
         MatchResult,
         OnboardingRequest,
+        PhotoCaptionRequest,
+        PhotoReorderRequest,
         PhotoUploadRequest,
         UpdateProfileRequest,
         UserPublic,
@@ -30,9 +33,12 @@ else:
     from database.connection import get_db
     from database.models import (
         AssessmentQuestion,
+        ChatAudioUploadRequest,
         MBTIResult,
         MatchResult,
         OnboardingRequest,
+        PhotoCaptionRequest,
+        PhotoReorderRequest,
         PhotoUploadRequest,
         UpdateProfileRequest,
         UserPublic,
@@ -137,6 +143,7 @@ def build_match_result(
         user_photos = [other_user["photo_version"]]
     saved_set = set(current_user.get("saved_profiles", []))
     blind = bool(other_user.get("blind_mode", False) or current_user.get("blind_mode", False))
+    show_online = bool(other_user.get("show_online_status", True))
 
     return MatchResult(
         match_user_id=other_id,
@@ -158,12 +165,19 @@ def build_match_result(
         prompts=list(other_user.get("prompts") or []),
         blind_mode=blind,
         message_count=message_count,
-        is_online=ws_manager.is_online(other_id),
-        last_active_at=other_user.get("last_active_at"),
+        is_online=ws_manager.is_online(other_id) if show_online else False,
+        last_active_at=other_user.get("last_active_at") if show_online else None,
         is_saved=other_id in saved_set,
         is_verified=bool(other_user.get("is_verified", False)),
         allow_voice_calls=bool(other_user.get("allow_voice_calls", True)),
         allow_video_calls=bool(other_user.get("allow_video_calls", True)),
+        intent=other_user.get("intent"),
+        work=other_user.get("work"),
+        hometown=other_user.get("hometown"),
+        height_cm=other_user.get("height_cm"),
+        languages=list(other_user.get("languages") or []),
+        voice_bio_id=other_user.get("voice_bio_id"),
+        photo_captions=dict(other_user.get("photo_captions") or {}),
     )
 
 
@@ -334,6 +348,32 @@ async def update_my_profile(
     if payload.allow_video_calls is not None:
         updates["allow_video_calls"] = payload.allow_video_calls
 
+    if payload.intent is not None:
+        updates["intent"] = payload.intent.strip()
+
+    if payload.work is not None:
+        updates["work"] = payload.work.strip()
+
+    if payload.hometown is not None:
+        updates["hometown"] = payload.hometown.strip()
+
+    if payload.height_cm is not None:
+        updates["height_cm"] = payload.height_cm
+
+    if payload.languages is not None:
+        updates["languages"] = [l.strip() for l in payload.languages if l.strip()][:8]
+
+    if payload.show_online_status is not None:
+        updates["show_online_status"] = payload.show_online_status
+
+    if payload.send_read_receipts is not None:
+        updates["send_read_receipts"] = payload.send_read_receipts
+
+    if payload.hidden_usernames is not None:
+        updates["hidden_usernames"] = [
+            h.strip().lstrip("@").lower() for h in payload.hidden_usernames if h.strip()
+        ][:30]
+
     if updates:
         try:
             res = await db.users.update_one(
@@ -464,6 +504,120 @@ async def set_primary_photo(
         {"$set": {"photos": new_photos, "photo_version": photo_id}},
     )
     return {"photo_version": photo_id, "photos": new_photos}
+
+
+@router.post("/me/photos/reorder")
+async def reorder_my_photos(
+    payload: PhotoReorderRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    current_photos = list(user.get("photos") or [])
+    current_set = set(current_photos)
+    reordered = [pid for pid in payload.photo_ids if pid in current_set]
+    for pid in current_photos:
+        if pid not in reordered:
+            reordered.append(pid)
+    if not reordered:
+        return {"photo_version": user.get("photo_version"), "photos": current_photos}
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"photos": reordered, "photo_version": reordered[0]}},
+    )
+    return {"photo_version": reordered[0], "photos": reordered}
+
+
+@router.patch("/me/photo-caption")
+async def update_photo_caption(
+    payload: PhotoCaptionRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$set": {f"photo_captions.{payload.photo_id}": payload.caption.strip()}},
+    )
+    return {"photo_id": payload.photo_id, "caption": payload.caption.strip()}
+
+
+@router.post("/me/verify-selfie", response_model=UserPublic)
+async def verify_with_selfie(
+    payload: PhotoUploadRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    raw_b64 = payload.image_base64.strip()
+    content_type = payload.content_type
+    if raw_b64.startswith("data:") and ";base64," in raw_b64:
+        header, raw_b64 = raw_b64.split(";base64,", 1)
+        content_type = header.replace("data:", "") or content_type
+    try:
+        image_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid selfie image")
+    if len(image_bytes) < 64 or len(image_bytes) > 2_000_000:
+        raise HTTPException(status_code=400, detail="Selfie image size invalid")
+    detected_ct = _detect_image_content_type(image_bytes, content_type.lower())
+    if not detected_ct:
+        raise HTTPException(status_code=400, detail="Unsupported selfie format")
+
+    db = get_db()
+    updated = await db.users.find_one_and_update(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"is_verified": True, "selfie_verified_at": now_utc().isoformat()}},
+        return_document=True,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found")
+    return UserPublic(**serialize_user(updated))
+
+
+@router.post("/me/voice-bio")
+async def upload_voice_bio(
+    payload: ChatAudioUploadRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    raw_b64 = payload.audio_base64.strip()
+    content_type = payload.content_type.strip().lower()
+    if raw_b64.startswith("data:") and ";base64," in raw_b64:
+        header, raw_b64 = raw_b64.split(";base64,", 1)
+        content_type = header.replace("data:", "").strip().lower() or content_type
+    try:
+        audio_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid audio data")
+    if len(audio_bytes) < 32 or len(audio_bytes) > 2_000_000:
+        raise HTTPException(status_code=400, detail="Voice bio must be under 2 MB")
+
+    db = get_db()
+    audio_id = f"vbio_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
+    await db.chat_audio.insert_one(
+        {
+            "audio_id": audio_id,
+            "user_id": user_id,
+            "content_type": content_type,
+            "duration_ms": int(payload.duration_ms),
+            "data": Binary(audio_bytes),
+            "created_at": now_utc().isoformat(),
+        }
+    )
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"voice_bio_id": audio_id}},
+    )
+    return {"voice_bio_id": audio_id}
+
+
+@router.delete("/me/voice-bio")
+async def delete_voice_bio(user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$unset": {"voice_bio_id": ""}},
+    )
+    return {"status": "deleted"}
 
 
 @router.delete("/me/photo/{photo_id}")

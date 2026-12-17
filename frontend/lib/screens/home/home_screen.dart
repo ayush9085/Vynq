@@ -429,7 +429,7 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           color: VynkColors.surface,
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          border: Border.all(color: VynkColors.borderSubtle),
         ),
         child: Row(
           children: [
@@ -495,7 +495,7 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         color: VynkColors.surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+        border: Border.all(color: VynkColors.borderSubtle),
         boxShadow: VynkColors.surfaceShadow(
           opacity: 0.28,
           blurRadius: 18,
@@ -709,7 +709,7 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: BoxDecoration(
                 color: VynkColors.surface,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                border: Border.all(color: VynkColors.borderSubtle),
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
@@ -815,7 +815,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: Row(
           children: [
-            const Icon(
+            Icon(
               Icons.favorite_border_rounded,
               color: VynkColors.textMuted,
               size: 22,
@@ -1064,7 +1064,7 @@ class _UtilityTile extends StatelessWidget {
         decoration: BoxDecoration(
           color: VynkColors.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+          border: Border.all(color: VynkColors.borderSubtle),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1168,7 +1168,7 @@ class _ActivitySheet extends StatelessWidget {
                   return ListView.separated(
                     shrinkWrap: true,
                     itemCount: list.length,
-                    separatorBuilder: (_, _) => const Divider(
+                    separatorBuilder: (_, _) => Divider(
                       color: VynkColors.borderSubtle,
                       height: 1,
                     ),
@@ -1349,7 +1349,7 @@ class _SavedProfilesSheetState extends State<_SavedProfilesSheet> {
                         ),
                         trailing: IconButton(
                           tooltip: 'Remove bookmark',
-                          icon: const Icon(Icons.bookmark_remove_outlined,
+                          icon: Icon(Icons.bookmark_remove_outlined,
                               color: VynkColors.textMuted),
                           onPressed: () async {
                             await _api.unsaveProfile(m.matchUserId);

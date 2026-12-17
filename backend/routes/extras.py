@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import (
+        ComplimentRequest,
+        FeedbackRequest,
         IcebreakerResponse,
         ReportRequest,
         ReportResponse,
@@ -21,6 +23,8 @@ if __package__ and __package__.startswith("backend"):
 else:
     from database.connection import get_db
     from database.models import (
+        ComplimentRequest,
+        FeedbackRequest,
         IcebreakerResponse,
         ReportRequest,
         ReportResponse,
@@ -537,6 +541,89 @@ async def add_to_waitlist(payload: dict):
         
     res = await insert_waitlist_entry(email, campus_domain)
     return res
+
+
+@router.post("/feedback")
+async def submit_feedback(
+    payload: FeedbackRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    await db.feedback.insert_one(
+        {
+            "user_id": user_id,
+            "category": payload.category.strip(),
+            "message": payload.message.strip(),
+            "created_at": now_utc().isoformat(),
+        }
+    )
+    return {"status": "received", "message": "Thanks for your feedback!"}
+
+
+@router.post("/compliment")
+async def send_compliment(
+    payload: ComplimentRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    if payload.target_user_id == user_id or not ObjectId.is_valid(payload.target_user_id):
+        raise HTTPException(status_code=400, detail="Invalid target user")
+    db = get_db()
+    me = await db.users.find_one({"_id": ObjectId(user_id)})
+    other = await db.users.find_one({"_id": ObjectId(payload.target_user_id)})
+    if not me or not other:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    ts = now_utc().isoformat()
+    await db.swipe_actions.insert_one(
+        {
+            "user_id": user_id,
+            "target_user_id": payload.target_user_id,
+            "action": "like",
+            "timestamp": ts,
+        }
+    )
+    target_desc = f"your {payload.target_type}"
+    if payload.target_label.strip():
+        target_desc = f'"{payload.target_label.strip()}"'
+    content = f"💬 Compliment on {target_desc}: {payload.comment.strip()}"
+
+    msg_doc = {
+        "sender_id": user_id,
+        "receiver_id": payload.target_user_id,
+        "content": content,
+        "timestamp": ts,
+        "read": False,
+        "reactions": [],
+        "edited": False,
+        "pinned": False,
+        "view_once": False,
+        "viewed_once": False,
+        "meta": {
+            "type": "compliment",
+            "target_type": payload.target_type,
+            "target_label": payload.target_label.strip(),
+        },
+    }
+    res = await db.messages.insert_one(msg_doc)
+    me_name = f"{me.get('first_name', '')} {me.get('last_name', '')}".strip() or "Someone"
+    await ws_manager.send_to_user(
+        payload.target_user_id,
+        {
+            "type": "message",
+            "data": {
+                "id": str(res.inserted_id),
+                "sender_id": user_id,
+                "receiver_id": payload.target_user_id,
+                "content": content,
+                "timestamp": ts,
+                "sender_name": me_name,
+                "read": False,
+                "reactions": [],
+                "meta": msg_doc["meta"],
+            },
+        },
+    )
+    return {"status": "sent", "message_id": str(res.inserted_id)}
 
 
 @router.get("/waitlist/count")

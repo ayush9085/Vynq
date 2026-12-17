@@ -168,7 +168,7 @@ class _LoginScreenState extends State<LoginScreen> {
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.email],
-            style: const TextStyle(color: VynkColors.textPrimary),
+            style: TextStyle(color: VynkColors.textPrimary),
             decoration: InputDecoration(
               hintText: 'Email or @username',
               prefixIcon: Icon(
@@ -183,7 +183,7 @@ class _LoginScreenState extends State<LoginScreen> {
             obscureText: _obscure,
             textInputAction: TextInputAction.done,
             autofillHints: const [AutofillHints.password],
-            style: const TextStyle(color: VynkColors.textPrimary),
+            style: TextStyle(color: VynkColors.textPrimary),
             onSubmitted: (_) => _submit(),
             decoration: InputDecoration(
               hintText: 'Password',
@@ -207,7 +207,27 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _loading ? null : _openForgotPasswordSheet,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                'Forgot password?',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.primary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
           VynkButton(
             label: 'Enter Vynk',
             successLabel: 'Signed In',
@@ -366,6 +386,196 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+
+  Future<void> _openForgotPasswordSheet() async {
+    final idCtrl = TextEditingController(text: _email.text.trim());
+    final codeCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    bool codeSent = false;
+    bool busy = false;
+    String? sheetError;
+    String? infoMsg;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              22,
+              18,
+              22,
+              MediaQuery.viewInsetsOf(ctx).bottom + 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  codeSent ? 'Enter Recovery Code' : 'Reset Password',
+                  style: GoogleFonts.outfit(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: VynkColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  codeSent
+                      ? 'Enter the 6-digit recovery code and choose a new password.'
+                      : 'Enter your account email or @username to receive a 6-digit reset code.',
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    color: VynkColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: idCtrl,
+                  enabled: !codeSent && !busy,
+                  style: TextStyle(color: VynkColors.textPrimary),
+                  decoration: const InputDecoration(
+                    labelText: 'Email or @username',
+                    prefixIcon: Icon(Icons.alternate_email_rounded, size: 19),
+                  ),
+                ),
+                if (codeSent) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: codeCtrl,
+                    keyboardType: TextInputType.number,
+                    style: TextStyle(color: VynkColors.textPrimary),
+                    decoration: const InputDecoration(
+                      labelText: '6-digit code',
+                      prefixIcon: Icon(Icons.pin_rounded, size: 19),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: true,
+                    style: TextStyle(color: VynkColors.textPrimary),
+                    decoration: const InputDecoration(
+                      labelText: 'New password (min 6 chars)',
+                      prefixIcon: Icon(Icons.lock_reset_rounded, size: 19),
+                    ),
+                  ),
+                ],
+                if (infoMsg != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: VynkColors.success.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: VynkColors.success.withValues(alpha: 0.38),
+                      ),
+                    ),
+                    child: Text(
+                      infoMsg!,
+                      style: GoogleFonts.outfit(
+                        color: VynkColors.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+                if (sheetError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    sheetError!,
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.nope,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final ident = idCtrl.text.trim();
+                          if (ident.isEmpty) {
+                            setSheetState(
+                              () => sheetError = 'Enter your email or @username.',
+                            );
+                            return;
+                          }
+                          setSheetState(() {
+                            busy = true;
+                            sheetError = null;
+                          });
+                          try {
+                            if (!codeSent) {
+                              final devCode = await _api.forgotPassword(ident);
+                              if (devCode != null && devCode.isNotEmpty) {
+                                codeCtrl.text = devCode;
+                              }
+                              setSheetState(() {
+                                codeSent = true;
+                                busy = false;
+                                infoMsg = devCode != null
+                                    ? 'Recovery code generated: $devCode (valid 15 min).'
+                                    : 'Recovery code issued if the account exists.';
+                              });
+                            } else {
+                              if (codeCtrl.text.trim().length < 4 ||
+                                  passCtrl.text.length < 6) {
+                                setSheetState(() {
+                                  busy = false;
+                                  sheetError =
+                                      'Enter the 6-digit code and a password of 6+ characters.';
+                                });
+                                return;
+                              }
+                              await _api.resetPassword(
+                                emailOrUsername: ident,
+                                code: codeCtrl.text.trim(),
+                                newPassword: passCtrl.text,
+                              );
+                              if (!ctx.mounted) return;
+                              Navigator.pop(ctx);
+                              if (mounted) {
+                                _email.text = ident;
+                                _password.text = passCtrl.text;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Password updated! You can sign in now.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
+                          } catch (e) {
+                            setSheetState(() {
+                              busy = false;
+                              sheetError =
+                                  e.toString().replaceFirst('Exception: ', '');
+                            });
+                          }
+                        },
+                  child: Text(
+                    busy
+                        ? 'Please wait...'
+                        : (codeSent ? 'Reset Password' : 'Send Recovery Code'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    idCtrl.dispose();
+    codeCtrl.dispose();
+    passCtrl.dispose();
+  }
 }
 
 class _SocialIconBtn extends StatelessWidget {
@@ -387,14 +597,14 @@ class _SocialIconBtn extends StatelessWidget {
       child: Container(
         height: 48,
         decoration: BoxDecoration(
-          color: const Color(0xFF1E1E2E),
+          color: VynkColors.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.16),
+            color: VynkColors.borderSubtle,
             width: 1.2,
           ),
           boxShadow: VynkColors.surfaceShadow(
-            opacity: 0.28,
+            opacity: 0.14,
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -402,14 +612,14 @@ class _SocialIconBtn extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: Colors.white, size: 22),
+            Icon(icon, color: VynkColors.textPrimary, size: 22),
             const SizedBox(width: 8),
             Text(
               label,
               maxLines: 1,
               softWrap: false,
               style: GoogleFonts.outfit(
-                color: Colors.white,
+                color: VynkColors.textPrimary,
                 fontWeight: FontWeight.w600,
                 fontSize: 13,
               ),

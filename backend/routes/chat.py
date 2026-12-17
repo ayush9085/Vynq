@@ -1,6 +1,8 @@
 """Chat routes — MongoDB message store + real-time WebSocket push."""
 
 import base64
+from datetime import timedelta
+import os
 import time
 import uuid
 
@@ -16,6 +18,7 @@ if __package__ and __package__.startswith("backend"):
         ChatMessageRequest,
         ChatMessageResponse,
         ChatReactionRequest,
+        DisappearSettingsRequest,
         PhotoUploadRequest,
         now_utc,
     )
@@ -30,6 +33,7 @@ else:
         ChatMessageRequest,
         ChatMessageResponse,
         ChatReactionRequest,
+        DisappearSettingsRequest,
         PhotoUploadRequest,
         now_utc,
     )
@@ -37,6 +41,52 @@ else:
     from routes.ws import ws_manager
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
+
+
+@router.get("/ice-servers")
+async def get_ice_servers(user_id: str = Depends(get_current_user_id)):
+    servers: list[dict] = [
+        {"urls": "stun:stun.l.google.com:19302"},
+        {"urls": "stun:stun1.l.google.com:19302"},
+        {"urls": "stun:stun2.l.google.com:19302"},
+        {"urls": "stun:stun.cloudflare.com:3478"},
+    ]
+    turn_url = os.getenv("TURN_URLS", "").strip()
+    if turn_url:
+        entry: dict = {"urls": [u.strip() for u in turn_url.split(",") if u.strip()]}
+        if os.getenv("TURN_USERNAME"):
+            entry["username"] = os.getenv("TURN_USERNAME")
+        if os.getenv("TURN_CREDENTIAL"):
+            entry["credential"] = os.getenv("TURN_CREDENTIAL")
+        servers.append(entry)
+    return {"iceServers": servers}
+
+
+@router.patch("/disappear/{other_user_id}")
+async def set_disappear_timer(
+    other_user_id: str,
+    payload: DisappearSettingsRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    pair = sorted([user_id, other_user_id])
+    db = get_db()
+    await db.chat_settings.update_one(
+        {"pair": pair},
+        {"$set": {"pair": pair, "disappear_hours": payload.hours, "updated_by": user_id}},
+        upsert=True,
+    )
+    return {"disappear_hours": payload.hours}
+
+
+@router.get("/disappear/{other_user_id}")
+async def get_disappear_timer(
+    other_user_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    pair = sorted([user_id, other_user_id])
+    db = get_db()
+    doc = await db.chat_settings.find_one({"pair": pair})
+    return {"disappear_hours": int((doc or {}).get("disappear_hours") or 0)}
 
 
 @router.post("/upload-image")
@@ -202,6 +252,15 @@ async def send_message(
 
     now = now_utc()
     ts = now.isoformat()
+    pair = sorted([user_id, payload.receiver_id])
+    chat_cfg = await db.chat_settings.find_one({"pair": pair})
+    disappear_hours = int((chat_cfg or {}).get("disappear_hours") or 0)
+    expires_at = (
+        (now + timedelta(hours=disappear_hours)).isoformat()
+        if disappear_hours > 0
+        else None
+    )
+
     doc = {
         "sender_id": user_id,
         "receiver_id": payload.receiver_id,
@@ -218,6 +277,7 @@ async def send_message(
         "view_once": bool(payload.view_once),
         "viewed_once": False,
         "meta": payload.meta,
+        "expires_at": expires_at,
     }
     result = await db.messages.insert_one(doc)
     msg_id = str(result.inserted_id)
@@ -426,6 +486,10 @@ async def vote_chat_game(
     meta["votes"] = votes
     if meta.get("type") == "date_invite":
         meta["status"] = payload.choice
+    elif meta.get("type") == "duo_quiz":
+        answers = dict(meta.get("answers") or {})
+        answers[user_id] = payload.choice
+        meta["answers"] = answers
 
     await db.messages.update_one(
         {"_id": ObjectId(message_id)},
@@ -491,17 +555,31 @@ async def get_conversation(
 ):
     db = get_db()
 
+    now_iso = now_utc().isoformat()
     cursor = db.messages.find(
         {
-            "$or": [
-                {"sender_id": user_id, "receiver_id": other_user_id},
-                {"sender_id": other_user_id, "receiver_id": user_id},
+            "$and": [
+                {
+                    "$or": [
+                        {"sender_id": user_id, "receiver_id": other_user_id},
+                        {"sender_id": other_user_id, "receiver_id": user_id},
+                    ]
+                },
+                {
+                    "$or": [
+                        {"expires_at": None},
+                        {"expires_at": {"$exists": False}},
+                        {"expires_at": {"$gt": now_iso}},
+                    ]
+                },
             ]
         }
     ).sort("_id", 1)
 
     messages = await cursor.to_list(length=200)
 
+    me_doc = await db.users.find_one({"_id": ObjectId(user_id)}, {"send_read_receipts": 1})
+    send_receipts = bool((me_doc or {}).get("send_read_receipts", True))
     read_update = await db.messages.update_many(
         {"sender_id": other_user_id, "receiver_id": user_id, "read": {"$ne": True}},
         {"$set": {"read": True}},
@@ -515,7 +593,7 @@ async def get_conversation(
         },
         {"$set": {"read": True}},
     )
-    if read_update.modified_count > 0:
+    if read_update.modified_count > 0 and send_receipts:
         await ws_manager.send_to_user(
             other_user_id,
             {"type": "read_receipt", "reader_id": user_id},
@@ -593,6 +671,7 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
                 "mbti": 1,
                 "photo_version": 1,
                 "last_active_at": 1,
+                "show_online_status": 1,
             },
         ).to_list(length=len(other_oids))
         users_by_id = {str(u["_id"]): u for u in user_docs}
@@ -615,12 +694,14 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
         username = None
         photo_version = None
         last_active_at = None
+        show_online = True
         if other:
             name = f"{other.get('first_name', '')} {other.get('last_name', '')}".strip() or "Vynk Member"
             mbti = other.get("mbti") or ""
             username = other.get("username")
             photo_version = other.get("photo_version")
-            last_active_at = other.get("last_active_at")
+            show_online = bool(other.get("show_online_status", True))
+            last_active_at = other.get("last_active_at") if show_online else None
 
         preview = msg.get("content") or (
             "🎤 Voice note"
@@ -641,8 +722,9 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
                 "last_message": preview,
                 "timestamp": msg["timestamp"],
                 "is_sender": msg["sender_id"] == user_id,
+                "your_turn": msg["sender_id"] != user_id,
                 "unread_count": unread_counts.get(other_id, 0),
-                "is_online": ws_manager.is_online(other_id),
+                "is_online": ws_manager.is_online(other_id) if show_online else False,
                 "last_active_at": last_active_at,
             }
         )

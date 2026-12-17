@@ -164,7 +164,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
         title: Text(
           'MBTI Chemistry Calculator',
           style: GoogleFonts.outfit(
-            color: Colors.white,
+            color: VynkColors.textPrimary,
             fontWeight: FontWeight.w800,
             fontSize: 20,
           ),
@@ -292,7 +292,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                           initialValue: _mbti1,
                           dropdownColor: VynkColors.cardElevated,
                           style: GoogleFonts.outfit(
-                            color: Colors.white,
+                            color: VynkColors.textPrimary,
                             fontWeight: FontWeight.w800,
                             fontSize: 16,
                           ),
@@ -306,12 +306,12 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
                               borderSide:
-                                  const BorderSide(color: VynkColors.borderSubtle),
+                                  BorderSide(color: VynkColors.borderSubtle),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
                               borderSide:
-                                  const BorderSide(color: VynkColors.borderSubtle),
+                                  BorderSide(color: VynkColors.borderSubtle),
                             ),
                           ),
                           items: _types
@@ -376,7 +376,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                           initialValue: _mbti2,
                           dropdownColor: VynkColors.cardElevated,
                           style: GoogleFonts.outfit(
-                            color: Colors.white,
+                            color: VynkColors.textPrimary,
                             fontWeight: FontWeight.w800,
                             fontSize: 16,
                           ),
@@ -390,12 +390,12 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
                               borderSide:
-                                  const BorderSide(color: VynkColors.borderSubtle),
+                                  BorderSide(color: VynkColors.borderSubtle),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
                               borderSide:
-                                  const BorderSide(color: VynkColors.borderSubtle),
+                                  BorderSide(color: VynkColors.borderSubtle),
                             ),
                           ),
                           items: _types
@@ -469,7 +469,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
               child: Text(
                 'Chemistry Dimensions',
                 style: GoogleFonts.outfit(
-                  color: Colors.white,
+                  color: VynkColors.textPrimary,
                   fontWeight: FontWeight.w800,
                   fontSize: 18,
                 ),
@@ -504,7 +504,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
                       Text(
                         'Dating Advice & Tips',
                         style: GoogleFonts.outfit(
-                          color: Colors.white,
+                          color: VynkColors.textPrimary,
                           fontWeight: FontWeight.w800,
                           fontSize: 16,
                         ),
@@ -569,7 +569,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
               Text(
                 label,
                 style: GoogleFonts.outfit(
-                  color: Colors.white,
+                  color: VynkColors.textPrimary,
                   fontWeight: FontWeight.w600,
                   fontSize: 14,
                 ),

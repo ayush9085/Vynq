@@ -163,7 +163,7 @@ class _AnalysisScreenState extends State<AnalysisScreen>
                   Container(
                     width: 104,
                     height: 104,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: VynkColors.background,
                     ),
@@ -313,7 +313,7 @@ class _AnalysisScreenState extends State<AnalysisScreen>
           Container(
             width: 150,
             height: 150,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: VynkColors.background,
             ),
