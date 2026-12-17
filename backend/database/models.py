@@ -50,11 +50,16 @@ class UpdateProfileRequest(BaseModel):
     gender: str | None = Field(default=None, min_length=1, max_length=40)
     bio: str | None = Field(default=None, max_length=300)
     interests: list[str] | None = None
+    preferred_gender: str | None = Field(default=None, max_length=40)
+    min_age: int | None = Field(default=None, ge=18, le=99)
+    max_age: int | None = Field(default=None, ge=18, le=99)
+    only_real_photos: bool | None = None
 
 
 class PhotoUploadRequest(BaseModel):
     image_base64: str = Field(min_length=16, max_length=3_000_000)
     content_type: str = Field(default="image/jpeg", max_length=40)
+    set_primary: bool = False
 
 
 class AuthResponse(BaseModel):
@@ -98,12 +103,18 @@ class UserPublic(BaseModel):
     mbti: str | None = None
     mbti_confidence: float | None = None
     photo_version: str | None = None
+    photos: list[str] = Field(default_factory=list)
+    preferred_gender: str | None = None
+    min_age: int = 18
+    max_age: int = 99
+    only_real_photos: bool = False
 
 
 class MatchResult(BaseModel):
     match_user_id: str
     name: str
     username: str | None = None
+    age: int | None = None
     mbti: str
     compatibility_score: float
     shared_interests: list[str]
@@ -111,6 +122,7 @@ class MatchResult(BaseModel):
     reasons: list[str]
     bio: str | None = None
     photo_version: str | None = None
+    photos: list[str] = Field(default_factory=list)
 
 
 class NotificationEvent(BaseModel):
@@ -145,7 +157,13 @@ class MarkNotificationsReadRequest(BaseModel):
 
 class ChatMessageRequest(BaseModel):
     receiver_id: str
-    content: str = Field(min_length=1, max_length=2000)
+    content: str = Field(default="", max_length=2000)
+    image_id: str | None = None
+    reply_to_id: str | None = None
+
+
+class ChatReactionRequest(BaseModel):
+    emoji: str = Field(min_length=1, max_length=16)
 
 
 class ChatMessageResponse(BaseModel):
@@ -155,6 +173,10 @@ class ChatMessageResponse(BaseModel):
     content: str
     timestamp: str
     sender_name: str = ""
+    read: bool = False
+    image_id: str | None = None
+    reply_to: dict[str, Any] | None = None
+    reactions: list[dict[str, str]] = Field(default_factory=list)
 
 
 # ── Icebreakers ──
@@ -199,6 +221,9 @@ def now_utc() -> datetime:
 
 
 def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
+    photos = list(doc.get("photos") or [])
+    if not photos and doc.get("photo_version"):
+        photos = [doc["photo_version"]]
     return {
         "id": str(doc["_id"]),
         "first_name": doc.get("first_name", ""),
@@ -210,5 +235,10 @@ def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
         "interests": doc.get("interests", []),
         "mbti": doc.get("mbti"),
         "mbti_confidence": doc.get("mbti_confidence"),
-        "photo_version": doc.get("photo_version"),
+        "photo_version": doc.get("photo_version") or (photos[0] if photos else None),
+        "photos": photos,
+        "preferred_gender": doc.get("preferred_gender"),
+        "min_age": int(doc.get("min_age", 18)),
+        "max_age": int(doc.get("max_age", 99)),
+        "only_real_photos": bool(doc.get("only_real_photos", False)),
     }

@@ -35,8 +35,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // Local optimistic edits applied on top of fetched profile.
   UserProfile? _editedProfile;
   String? _photoVersionOverride;
+  List<String>? _photosOverride;
   bool _photoRemoved = false;
   String? _avatarSeedOverride;
+
+  String? _prefGenderOverride;
+  RangeValues? _prefAgeRangeOverride;
+  bool? _prefOnlyRealPhotosOverride;
 
   @override
   void initState() {
@@ -222,9 +227,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             );
           } else {
             final fetched = _editedProfile ?? snapshot.data!;
+            final effectivePhotos = _photoRemoved
+                ? const <String>[]
+                : (_photosOverride ?? fetched.photos);
             final effectivePhotoVersion = _photoRemoved
                 ? null
-                : (_photoVersionOverride ?? fetched.photoVersion);
+                : (_photoVersionOverride ??
+                    fetched.photoVersion ??
+                    (effectivePhotos.isNotEmpty ? effectivePhotos.first : null));
             final user = UserProfile(
               id: fetched.id,
               firstName: fetched.firstName,
@@ -237,6 +247,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
               mbti: fetched.mbti,
               confidence: fetched.confidence,
               photoVersion: effectivePhotoVersion,
+              photos: effectivePhotos,
+              preferredGender:
+                  _prefGenderOverride ?? fetched.preferredGender ?? 'Everyone',
+              minAge: _prefAgeRangeOverride?.start.round() ?? fetched.minAge,
+              maxAge: _prefAgeRangeOverride?.end.round() ?? fetched.maxAge,
+              onlyRealPhotos:
+                  _prefOnlyRealPhotosOverride ?? fetched.onlyRealPhotos,
             );
             final completion = _completion(user);
             final avatarSeed =
@@ -622,6 +639,118 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           _setBoolPref('vynk_pref_alerts', v);
                         },
                       ),
+                      const Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Real Photos Only',
+                        subtitle: 'Show only people who uploaded a real PFP',
+                        value: user.onlyRealPhotos,
+                        onChanged: (v) async {
+                          setState(() => _prefOnlyRealPhotosOverride = v);
+                          try {
+                            await _api.updateProfile(onlyRealPhotos: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      const Divider(color: VynkColors.borderSubtle, height: 18),
+                      Text(
+                        'Interested In',
+                        style: GoogleFonts.outfit(
+                          color: VynkColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: ['Everyone', 'Female', 'Male', 'Non-binary']
+                            .map((g) {
+                          final active = (user.preferredGender ?? 'Everyone')
+                                  .toLowerCase() ==
+                              g.toLowerCase();
+                          return VynkScaleTap(
+                            onTap: () async {
+                              setState(() => _prefGenderOverride = g);
+                              try {
+                                await _api.updateProfile(preferredGender: g);
+                              } catch (_) {}
+                            },
+                            child: AnimatedContainer(
+                              duration:
+                                  VynkMotion.resolve(context, VynkMotion.fast),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient:
+                                    active ? VynkColors.heroGradient : null,
+                                color: active ? null : VynkColors.surfaceLight,
+                                borderRadius: BorderRadius.circular(16),
+                                border: active
+                                    ? null
+                                    : Border.all(color: VynkColors.borderSubtle),
+                              ),
+                              child: Text(
+                                g,
+                                style: GoogleFonts.outfit(
+                                  color: active
+                                      ? Colors.white
+                                      : VynkColors.textSecondary,
+                                  fontWeight: active
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Age Range',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Text(
+                            '${user.minAge} – ${user.maxAge >= 65 ? "65+" : user.maxAge}',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.primaryLight,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                      RangeSlider(
+                        values: RangeValues(
+                          user.minAge.clamp(18, 65).toDouble(),
+                          user.maxAge.clamp(18, 65).toDouble(),
+                        ),
+                        min: 18,
+                        max: 65,
+                        divisions: 47,
+                        activeColor: VynkColors.primary,
+                        inactiveColor: VynkColors.surfaceLight,
+                        onChanged: (rv) {
+                          setState(() => _prefAgeRangeOverride = rv);
+                        },
+                        onChangeEnd: (rv) async {
+                          final minA = rv.start.round();
+                          final maxA = rv.end.round() >= 65 ? 99 : rv.end.round();
+                          try {
+                            await _api.updateProfile(minAge: minA, maxAge: maxA);
+                          } catch (_) {}
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -766,24 +895,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     UserProfile user,
     String currentSeed,
   ) async {
-    final res = await showModalBottomSheet<({String? photoVersion, bool removed})>(
+    final res = await showModalBottomSheet<
+        ({String? photoVersion, List<String> photos})>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => _PhotoPickerSheet(
         userId: user.id,
+        initialPhotos: user.photos,
         currentPhotoVersion: user.photoVersion,
         currentSeed: currentSeed,
       ),
     );
     if (res != null && mounted) {
       setState(() {
-        if (res.removed) {
-          _photoRemoved = true;
-          _photoVersionOverride = null;
-        } else if (res.photoVersion != null) {
-          _photoRemoved = false;
-          _photoVersionOverride = res.photoVersion;
-        }
+        _photosOverride = res.photos;
+        _photoRemoved = res.photos.isEmpty && res.photoVersion == null;
+        _photoVersionOverride = res.photoVersion;
       });
     }
   }
@@ -1411,11 +1538,13 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
 
 class _PhotoPickerSheet extends StatefulWidget {
   final String userId;
+  final List<String> initialPhotos;
   final String? currentPhotoVersion;
   final String currentSeed;
 
   const _PhotoPickerSheet({
     required this.userId,
+    required this.initialPhotos,
     this.currentPhotoVersion,
     required this.currentSeed,
   });
@@ -1428,13 +1557,27 @@ class _PhotoPickerSheetState extends State<_PhotoPickerSheet> {
   final _api = ApiService();
   final _picker = ImagePicker();
 
-  Uint8List? _previewBytes;
-  String _contentType = 'image/jpeg';
-  bool _uploading = false;
-  bool _done = false;
+  late List<String> _photos;
+  String? _primaryVersion;
+  bool _busy = false;
   String? _error;
 
-  Future<void> _pickImage(ImageSource source) async {
+  @override
+  void initState() {
+    super.initState();
+    _photos = List<String>.from(widget.initialPhotos);
+    if (_photos.isEmpty && widget.currentPhotoVersion != null) {
+      _photos = [widget.currentPhotoVersion!];
+    }
+    _primaryVersion = widget.currentPhotoVersion ??
+        (_photos.isNotEmpty ? _photos.first : null);
+  }
+
+  Future<void> _pickAndUpload(ImageSource source) async {
+    if (_photos.length >= 6) {
+      setState(() => _error = 'Maximum 6 photos allowed. Delete one first.');
+      return;
+    }
     try {
       final picked = await _picker.pickImage(
         source: source,
@@ -1455,67 +1598,70 @@ class _PhotoPickerSheetState extends State<_PhotoPickerSheet> {
           : nameLower.endsWith('.webp')
               ? 'image/webp'
               : 'image/jpeg';
+
       setState(() {
-        _previewBytes = bytes;
-        _contentType = ct;
+        _busy = true;
         _error = null;
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = 'Could not access photo: $e');
-    }
-  }
-
-  Future<void> _upload() async {
-    final bytes = _previewBytes;
-    if (bytes == null) return;
-    setState(() {
-      _uploading = true;
-      _error = null;
-    });
-    try {
-      final version = await _api.uploadProfilePhoto(
+      final res = await _api.uploadProfilePhoto(
         bytes,
-        contentType: _contentType,
+        contentType: ct,
+        setPrimary: _photos.isEmpty,
       );
       if (!mounted) return;
       setState(() {
-        _uploading = false;
-        _done = true;
+        _busy = false;
+        _photos = res.photos;
+        _primaryVersion = res.photoVersion;
       });
-      await Future<void>.delayed(VynkMotion.confirmPause);
-      if (mounted) {
-        Navigator.of(context).pop((photoVersion: version, removed: false));
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _uploading = false;
+        _busy = false;
         _error = e.toString().replaceAll('Exception: ', '');
       });
     }
   }
 
-  Future<void> _removePhoto() async {
+  Future<void> _makePrimary(String photoId) async {
     setState(() {
-      _uploading = true;
+      _busy = true;
       _error = null;
     });
     try {
-      await _api.deleteProfilePhoto();
+      final res = await _api.setPrimaryPhoto(photoId);
       if (!mounted) return;
       setState(() {
-        _uploading = false;
-        _done = true;
+        _busy = false;
+        _photos = res.photos;
+        _primaryVersion = res.photoVersion;
       });
-      await Future<void>.delayed(VynkMotion.confirmPause);
-      if (mounted) {
-        Navigator.of(context).pop((photoVersion: null, removed: true));
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _uploading = false;
+        _busy = false;
+        _error = e.toString().replaceAll('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _deletePhoto(String photoId) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final res = await _api.deletePhotoById(photoId);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _photos = res.photos;
+        _primaryVersion = res.photoVersion;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
         _error = e.toString().replaceAll('Exception: ', '');
       });
     }
@@ -1523,124 +1669,234 @@ class _PhotoPickerSheetState extends State<_PhotoPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final currentUrl = VynkImages.userPhoto(
-      userId: widget.userId,
-      photoVersion: widget.currentPhotoVersion,
-      fallbackSeed: widget.currentSeed,
-    );
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'Profile Photo',
-              style: GoogleFonts.outfit(
-                fontSize: 21,
-                fontWeight: FontWeight.w800,
-                color: VynkColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Upload a real photo so matches recognize you on Discover and in chats.',
-              style: GoogleFonts.outfit(
-                color: VynkColors.textSecondary,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 18),
-            Center(
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: VynkColors.heroGradient,
-                  boxShadow: VynkColors.primaryGlow(opacity: 0.24),
-                ),
-                child: CircleAvatar(
-                  radius: 56,
-                  backgroundColor: VynkColors.surfaceLight,
-                  backgroundImage: _previewBytes != null
-                      ? MemoryImage(_previewBytes!) as ImageProvider
-                      : CachedNetworkImageProvider(currentUrl),
-                ),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 14),
-              Text(
-                _error!,
-                style: GoogleFonts.outfit(
-                  color: VynkColors.nope,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: VynkButton(
-                    label: 'Gallery',
-                    icon: Icons.photo_library_rounded,
-                    height: 48,
-                    variant: VynkButtonVariant.secondary,
-                    onPressed: _uploading
-                        ? null
-                        : () => _pickImage(ImageSource.gallery),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          Navigator.of(context).pop((
+            photoVersion: _primaryVersion,
+            photos: _photos,
+          ));
+        }
+      },
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: VynkButton(
-                    label: 'Camera',
-                    icon: Icons.camera_alt_rounded,
-                    height: 48,
-                    variant: VynkButtonVariant.secondary,
-                    onPressed: _uploading
-                        ? null
-                        : () => _pickImage(ImageSource.camera),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Profile Photos (${_photos.length}/6)',
+                      style: GoogleFonts.outfit(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        color: VynkColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (_busy)
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Add up to 6 photos for your Discover carousel. Tap any photo to set it as your main PFP.',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.nope,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
-            ),
-            if (_previewBytes != null) ...[
-              const SizedBox(height: 12),
-              VynkButton(
-                label: 'Save Profile Photo',
-                successLabel: 'Photo Updated',
-                loading: _uploading,
-                success: _done,
-                onPressed: _upload,
+              const SizedBox(height: 16),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: 6,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 0.85,
+                ),
+                itemBuilder: (ctx, i) {
+                  if (i < _photos.length) {
+                    final pid = _photos[i];
+                    final isMain = i == 0;
+                    final url = VynkImages.userPhoto(
+                      userId: widget.userId,
+                      photoVersion: pid,
+                      fallbackSeed: widget.currentSeed,
+                    );
+                    return GestureDetector(
+                      onTap: _busy || isMain ? null : () => _makePrimary(pid),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isMain
+                                    ? VynkColors.primary
+                                    : VynkColors.borderSubtle,
+                                width: isMain ? 2 : 1,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: CachedNetworkImage(
+                                imageUrl: url,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          if (isMain)
+                            Positioned(
+                              left: 6,
+                              bottom: 6,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: VynkColors.heroGradient,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'Main',
+                                  style: GoogleFonts.outfit(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            right: 4,
+                            top: 4,
+                            child: GestureDetector(
+                              onTap: _busy ? null : () => _deletePhoto(pid),
+                              child: Container(
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.7),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  color: Colors.white,
+                                  size: 14,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  return GestureDetector(
+                    onTap: _busy ? null : () => _pickAndUpload(ImageSource.gallery),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: VynkColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: VynkColors.borderSubtle),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.add_photo_alternate_outlined,
+                            color: VynkColors.primaryLight,
+                            size: 24,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Add',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
-            ] else if (widget.currentPhotoVersion != null) ...[
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: VynkButton(
+                      label: 'Gallery',
+                      icon: Icons.photo_library_rounded,
+                      height: 46,
+                      variant: VynkButtonVariant.secondary,
+                      onPressed: _busy
+                          ? null
+                          : () => _pickAndUpload(ImageSource.gallery),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: VynkButton(
+                      label: 'Camera',
+                      icon: Icons.camera_alt_rounded,
+                      height: 46,
+                      variant: VynkButtonVariant.secondary,
+                      onPressed: _busy
+                          ? null
+                          : () => _pickAndUpload(ImageSource.camera),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
               VynkButton(
-                label: 'Remove Current Photo',
-                successLabel: 'Removed',
-                variant: VynkButtonVariant.text,
-                loading: _uploading,
-                success: _done,
-                onPressed: _removePhoto,
+                label: 'Done',
+                height: 48,
+                onPressed: () => Navigator.of(context).pop((
+                  photoVersion: _primaryVersion,
+                  photos: _photos,
+                )),
               ),
             ],
-          ],
+          ),
         ),
       ),
     );

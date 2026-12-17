@@ -32,35 +32,56 @@ async def find_matches(
     }
     excluded_ids = [ObjectId(user_id), *blocked_ids]
 
+    pref_gender = (current_user.get("preferred_gender") or "").strip()
+    min_age = int(current_user.get("min_age", 18) or 18)
+    max_age = int(current_user.get("max_age", 99) or 99)
+    only_real_photos = bool(current_user.get("only_real_photos", False))
+
+    query: dict = {"_id": {"$nin": excluded_ids}, "mbti": {"$ne": None}}
+    if pref_gender and pref_gender.lower() not in ("everyone", "all", "any"):
+        query["gender"] = pref_gender
+    if only_real_photos:
+        query["photo_version"] = {"$ne": None}
+
     # Fetch recent & existing profiles (most recent first) before sorting by compatibility
     # so newly signed-up real accounts are never hidden behind older seeded users.
-    cursor = (
-        db.users.find({"_id": {"$nin": excluded_ids}, "mbti": {"$ne": None}})
-        .sort("_id", -1)
-        .limit(200)
-    )
-    users = await cursor.to_list(length=200)
+    cursor = db.users.find(query).sort("_id", -1).limit(250)
+    users = await cursor.to_list(length=250)
 
-    matches: list[MatchResult] = []
+    matches: list[tuple[bool, float, MatchResult]] = []
     for user in users:
+        age = user.get("age")
+        if age is not None and (age < min_age or age > max_age):
+            continue
+
         result = compute_match(current_user, user)
+        user_photos = list(user.get("photos") or [])
+        if not user_photos and user.get("photo_version"):
+            user_photos = [user["photo_version"]]
+        has_real_profile = bool(user_photos or user.get("username"))
         matches.append(
-            MatchResult(
-                match_user_id=str(user["_id"]),
-                name=f"{user.get('first_name', '')} {user.get('last_name', '')}".strip(),
-                username=user.get("username"),
-                mbti=user.get("mbti", "----"),
-                compatibility_score=result["compatibility_score"],
-                shared_interests=result["shared_interests"],
-                explanation=result["explanation"],
-                reasons=result["reasons"],
-                bio=user.get("bio"),
-                photo_version=user.get("photo_version"),
+            (
+                has_real_profile,
+                result["compatibility_score"],
+                MatchResult(
+                    match_user_id=str(user["_id"]),
+                    name=f"{user.get('first_name', '')} {user.get('last_name', '')}".strip(),
+                    username=user.get("username"),
+                    age=age,
+                    mbti=user.get("mbti", "----"),
+                    compatibility_score=result["compatibility_score"],
+                    shared_interests=result["shared_interests"],
+                    explanation=result["explanation"],
+                    reasons=result["reasons"],
+                    bio=user.get("bio"),
+                    photo_version=user.get("photo_version") or (user_photos[0] if user_photos else None),
+                    photos=user_photos,
+                ),
             )
         )
 
-    matches.sort(key=lambda m: m.compatibility_score, reverse=True)
-    return matches[:limit]
+    matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in matches[:limit]]
 
 
 @router.get("/{match_user_id}", response_model=MatchResult)
@@ -82,15 +103,20 @@ async def match_detail(match_user_id: str, user_id: str = Depends(get_current_us
         other_for_match["mbti"] = "ENFP"
 
     result = compute_match(me_for_match, other_for_match)
+    other_photos = list(other_user.get("photos") or [])
+    if not other_photos and other_user.get("photo_version"):
+        other_photos = [other_user["photo_version"]]
     return MatchResult(
         match_user_id=str(other_user["_id"]),
         name=f"{other_user.get('first_name', '')} {other_user.get('last_name', '')}".strip(),
         username=other_user.get("username"),
+        age=other_user.get("age"),
         mbti=other_user.get("mbti") or "----",
         compatibility_score=result["compatibility_score"],
         shared_interests=result["shared_interests"],
         explanation=result["explanation"],
         reasons=result["reasons"],
         bio=other_user.get("bio"),
-        photo_version=other_user.get("photo_version"),
+        photo_version=other_user.get("photo_version") or (other_photos[0] if other_photos else None),
+        photos=other_photos,
     )

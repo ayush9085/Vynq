@@ -1,22 +1,88 @@
-"""Chat routes — simple message store in MongoDB."""
+"""Chat routes — MongoDB message store + real-time WebSocket push."""
 
-from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException
+import base64
+import time
+import uuid
+
+from bson import Binary, ObjectId
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import (
         ChatMessageRequest,
         ChatMessageResponse,
+        ChatReactionRequest,
+        PhotoUploadRequest,
         now_utc,
     )
-    from .user import get_current_user_id
+    from .user import _detect_image_content_type, get_current_user_id
+    from .ws import ws_manager
 else:
     from database.connection import get_db
-    from database.models import ChatMessageRequest, ChatMessageResponse, now_utc
-    from routes.user import get_current_user_id
+    from database.models import (
+        ChatMessageRequest,
+        ChatMessageResponse,
+        ChatReactionRequest,
+        PhotoUploadRequest,
+        now_utc,
+    )
+    from routes.user import _detect_image_content_type, get_current_user_id
+    from routes.ws import ws_manager
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
+
+
+@router.post("/upload-image")
+async def upload_chat_image(
+    payload: PhotoUploadRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    raw_b64 = payload.image_base64.strip()
+    content_type = payload.content_type
+    if raw_b64.startswith("data:") and ";base64," in raw_b64:
+        header, raw_b64 = raw_b64.split(";base64,", 1)
+        content_type = header.replace("data:", "") or content_type
+
+    try:
+        image_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 image data")
+
+    if len(image_bytes) < 64:
+        raise HTTPException(status_code=400, detail="Image is too small or empty")
+    if len(image_bytes) > 1_500_000:
+        raise HTTPException(status_code=413, detail="Image must be under 1.5 MB")
+
+    detected_ct = _detect_image_content_type(image_bytes, content_type.lower())
+    if not detected_ct:
+        raise HTTPException(status_code=400, detail="Unsupported image format")
+
+    db = get_db()
+    image_id = f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
+    await db.chat_images.insert_one(
+        {
+            "image_id": image_id,
+            "user_id": user_id,
+            "content_type": detected_ct,
+            "data": Binary(image_bytes),
+            "created_at": now_utc().isoformat(),
+        }
+    )
+    return {"image_id": image_id, "content_type": detected_ct}
+
+
+@router.get("/image/{image_id}")
+async def get_chat_image(image_id: str):
+    db = get_db()
+    doc = await db.chat_images.find_one({"image_id": image_id})
+    if not doc or not doc.get("data"):
+        raise HTTPException(status_code=404, detail="Image not found")
+    return Response(
+        content=bytes(doc["data"]),
+        media_type=doc.get("content_type", "image/jpeg"),
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.post("/send", response_model=ChatMessageResponse)
@@ -25,6 +91,10 @@ async def send_message(
     user_id: str = Depends(get_current_user_id),
 ):
     db = get_db()
+
+    content = payload.content.strip()
+    if not content and not payload.image_id:
+        raise HTTPException(status_code=400, detail="Message content or image is required")
 
     sender = await db.users.find_one({"_id": ObjectId(user_id)})
     if not sender:
@@ -37,44 +107,151 @@ async def send_message(
     if not receiver:
         raise HTTPException(status_code=404, detail="Receiver not found")
 
+    reply_to: dict | None = None
+    if payload.reply_to_id and ObjectId.is_valid(payload.reply_to_id):
+        replied_msg = await db.messages.find_one({"_id": ObjectId(payload.reply_to_id)})
+        if replied_msg:
+            replied_sender = None
+            if ObjectId.is_valid(replied_msg.get("sender_id", "")):
+                replied_sender = await db.users.find_one(
+                    {"_id": ObjectId(replied_msg["sender_id"])},
+                    {"first_name": 1, "last_name": 1},
+                )
+            replied_name = (
+                f"{replied_sender.get('first_name', '')} {replied_sender.get('last_name', '')}".strip()
+                if replied_sender
+                else "Member"
+            )
+            snippet = replied_msg.get("content") or ("📷 Photo" if replied_msg.get("image_id") else "")
+            if len(snippet) > 90:
+                snippet = snippet[:87] + "..."
+            reply_to = {
+                "message_id": str(replied_msg["_id"]),
+                "sender_name": replied_name,
+                "content": snippet,
+            }
+
     now = now_utc()
     ts = now.isoformat()
     doc = {
         "sender_id": user_id,
         "receiver_id": payload.receiver_id,
-        "content": payload.content,
+        "content": content,
         "timestamp": ts,
+        "read": False,
+        "image_id": payload.image_id,
+        "reply_to": reply_to,
+        "reactions": [],
     }
     result = await db.messages.insert_one(doc)
+    msg_id = str(result.inserted_id)
 
     sender_name = f"{sender.get('first_name', '')} {sender.get('last_name', '')}".strip()
     display_sender = sender_name or (sender.get("username") or "Someone")
 
-    if payload.receiver_id != user_id:
-        preview = payload.content.strip()
-        if len(preview) > 100:
-            preview = preview[:97] + "..."
-        await db.notifications.insert_one(
-            {
-                "user_id": payload.receiver_id,
-                "type": "message",
-                "title": f"Message from {display_sender}",
-                "body": preview,
-                "actor_id": user_id,
-                "ref_id": str(result.inserted_id),
-                "created_at": ts,
-                "read": False,
-            }
-        )
-
-    return ChatMessageResponse(
-        id=str(result.inserted_id),
+    response_obj = ChatMessageResponse(
+        id=msg_id,
         sender_id=user_id,
         receiver_id=payload.receiver_id,
-        content=payload.content,
+        content=content,
         timestamp=ts,
         sender_name=sender_name,
+        read=False,
+        image_id=payload.image_id,
+        reply_to=reply_to,
+        reactions=[],
     )
+
+    if payload.receiver_id != user_id:
+        preview = content if content else "📷 Sent a photo"
+        if len(preview) > 100:
+            preview = preview[:97] + "..."
+        notif_doc = {
+            "user_id": payload.receiver_id,
+            "type": "message",
+            "title": f"Message from {display_sender}",
+            "body": preview,
+            "actor_id": user_id,
+            "ref_id": msg_id,
+            "created_at": ts,
+            "read": False,
+        }
+        notif_res = await db.notifications.insert_one(notif_doc)
+
+        await ws_manager.send_to_user(
+            payload.receiver_id,
+            {
+                "type": "message",
+                "data": response_obj.model_dump(),
+            },
+        )
+        await ws_manager.send_to_user(
+            payload.receiver_id,
+            {
+                "type": "notification",
+                "data": {
+                    "id": str(notif_res.inserted_id),
+                    "type": "message",
+                    "title": notif_doc["title"],
+                    "body": notif_doc["body"],
+                    "actor_id": user_id,
+                    "actor_name": display_sender,
+                    "actor_username": sender.get("username"),
+                    "actor_mbti": sender.get("mbti") or "",
+                    "actor_photo_version": sender.get("photo_version"),
+                    "ref_id": msg_id,
+                    "created_at": ts,
+                    "read": False,
+                },
+            },
+        )
+
+    return response_obj
+
+
+@router.post("/react/{message_id}")
+async def react_to_message(
+    message_id: str,
+    payload: ChatReactionRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    if not ObjectId.is_valid(message_id):
+        raise HTTPException(status_code=404, detail="Message not found")
+    db = get_db()
+    msg = await db.messages.find_one({"_id": ObjectId(message_id)})
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if user_id not in (msg.get("sender_id"), msg.get("receiver_id")):
+        raise HTTPException(status_code=403, detail="Not part of this conversation")
+
+    reactions = list(msg.get("reactions") or [])
+    existing_idx = next(
+        (i for i, r in enumerate(reactions) if r.get("user_id") == user_id),
+        -1,
+    )
+    if existing_idx != -1 and reactions[existing_idx].get("emoji") == payload.emoji:
+        reactions.pop(existing_idx)
+    elif existing_idx != -1:
+        reactions[existing_idx] = {"user_id": user_id, "emoji": payload.emoji}
+    else:
+        reactions.append({"user_id": user_id, "emoji": payload.emoji})
+
+    await db.messages.update_one(
+        {"_id": ObjectId(message_id)},
+        {"$set": {"reactions": reactions}},
+    )
+
+    other_id = msg["receiver_id"] if msg["sender_id"] == user_id else msg["sender_id"]
+    await ws_manager.send_to_user(
+        other_id,
+        {
+            "type": "reaction",
+            "message_id": message_id,
+            "reactions": reactions,
+        },
+    )
+
+    return {"message_id": message_id, "reactions": reactions}
 
 
 @router.get("/conversation/{other_user_id}", response_model=list[ChatMessageResponse])
@@ -95,7 +272,11 @@ async def get_conversation(
 
     messages = await cursor.to_list(length=200)
 
-    # Mark incoming message notifications from this user as read.
+    # Mark incoming messages and notifications from this user as read.
+    read_update = await db.messages.update_many(
+        {"sender_id": other_user_id, "receiver_id": user_id, "read": {"$ne": True}},
+        {"$set": {"read": True}},
+    )
     await db.notifications.update_many(
         {
             "user_id": user_id,
@@ -105,6 +286,11 @@ async def get_conversation(
         },
         {"$set": {"read": True}},
     )
+    if read_update.modified_count > 0:
+        await ws_manager.send_to_user(
+            other_user_id,
+            {"type": "read_receipt", "reader_id": user_id},
+        )
 
     sender_oids = list(
         {ObjectId(m["sender_id"]) for m in messages if ObjectId.is_valid(m.get("sender_id", ""))}
@@ -129,9 +315,13 @@ async def get_conversation(
                 id=str(msg["_id"]),
                 sender_id=msg["sender_id"],
                 receiver_id=msg["receiver_id"],
-                content=msg["content"],
+                content=msg.get("content", ""),
                 timestamp=msg["timestamp"],
                 sender_name=sender_name,
+                read=bool(msg.get("read", False)),
+                image_id=msg.get("image_id"),
+                reply_to=msg.get("reply_to"),
+                reactions=list(msg.get("reactions") or []),
             )
         )
 
@@ -187,6 +377,7 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
             username = other.get("username")
             photo_version = other.get("photo_version")
 
+        preview = msg.get("content") or ("📷 Sent a photo" if msg.get("image_id") else "")
         conversations.append(
             {
                 "user_id": other_id,
@@ -194,7 +385,7 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
                 "username": username,
                 "mbti": mbti,
                 "photo_version": photo_version,
-                "last_message": msg["content"],
+                "last_message": preview,
                 "timestamp": msg["timestamp"],
                 "is_sender": msg["sender_id"] == user_id,
                 "unread_count": unread_counts.get(other_id, 0),

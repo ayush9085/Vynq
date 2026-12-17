@@ -199,6 +199,10 @@ class ApiService {
     String? gender,
     String? bio,
     List<String>? interests,
+    String? preferredGender,
+    int? minAge,
+    int? maxAge,
+    bool? onlyRealPhotos,
   }) async {
     final headers = await _authHeaders();
     final body = <String, dynamic>{
@@ -209,6 +213,10 @@ class ApiService {
       'gender': ?gender,
       'bio': ?bio,
       'interests': ?interests,
+      'preferred_gender': ?preferredGender,
+      'min_age': ?minAge,
+      'max_age': ?maxAge,
+      'only_real_photos': ?onlyRealPhotos,
     };
 
     final response = await http.patch(
@@ -224,9 +232,11 @@ class ApiService {
     );
   }
 
-  Future<String> uploadProfilePhoto(
+  Future<({String photoId, String photoVersion, List<String> photos})>
+      uploadProfilePhoto(
     Uint8List bytes, {
     String contentType = 'image/jpeg',
+    bool setPrimary = false,
   }) async {
     final headers = await _authHeaders();
     final response = await http.post(
@@ -235,13 +245,54 @@ class ApiService {
       body: jsonEncode({
         'image_base64': base64Encode(bytes),
         'content_type': contentType,
+        'set_primary': setPrimary,
       }),
     );
     if (response.statusCode != 200) {
       throw Exception(_errorFromResponse(response));
     }
     final data = jsonDecode(response.body) as Map<String, dynamic>;
-    return data['photo_version'] as String;
+    return (
+      photoId: (data['photo_id'] as String?) ?? (data['photo_version'] as String),
+      photoVersion: data['photo_version'] as String,
+      photos: List<String>.from((data['photos'] as List?) ?? const []),
+    );
+  }
+
+  Future<({String photoVersion, List<String> photos})> setPrimaryPhoto(
+    String photoId,
+  ) async {
+    final headers = await _authHeaders();
+    final response = await http.patch(
+      Uri.parse('$baseUrl/api/users/me/photos/primary/${Uri.encodeComponent(photoId)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      photoVersion: data['photo_version'] as String,
+      photos: List<String>.from((data['photos'] as List?) ?? const []),
+    );
+  }
+
+  Future<({String? photoVersion, List<String> photos})> deletePhotoById(
+    String photoId,
+  ) async {
+    final headers = await _authHeaders();
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/users/me/photo/${Uri.encodeComponent(photoId)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      photoVersion: data['photo_version'] as String?,
+      photos: List<String>.from((data['photos'] as List?) ?? const []),
+    );
   }
 
   Future<void> deleteProfilePhoto() async {
@@ -308,9 +359,31 @@ class ApiService {
 
   // ── Chat ──
 
+  Future<String> uploadChatImage(
+    Uint8List bytes, {
+    String contentType = 'image/jpeg',
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/chat/upload-image'),
+      headers: headers,
+      body: jsonEncode({
+        'image_base64': base64Encode(bytes),
+        'content_type': contentType,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return data['image_id'] as String;
+  }
+
   Future<ChatMessage> sendMessage({
     required String receiverId,
-    required String content,
+    String content = '',
+    String? imageId,
+    String? replyToId,
   }) async {
     final headers = await _authHeaders();
 
@@ -320,6 +393,8 @@ class ApiService {
       body: jsonEncode({
         'receiver_id': receiverId,
         'content': content,
+        'image_id': ?imageId,
+        'reply_to_id': ?replyToId,
       }),
     );
 
@@ -330,6 +405,27 @@ class ApiService {
     return ChatMessage.fromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
+  }
+
+  Future<List<Map<String, String>>> reactToMessage(
+    String messageId,
+    String emoji,
+  ) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/chat/react/${Uri.encodeComponent(messageId)}'),
+      headers: headers,
+      body: jsonEncode({'emoji': emoji}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final raw = (data['reactions'] as List?) ?? const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => e.map((k, v) => MapEntry(k.toString(), v.toString())))
+        .toList();
   }
 
   Future<List<ChatMessage>> getConversation(String otherUserId) async {

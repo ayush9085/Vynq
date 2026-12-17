@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../models/api_models.dart';
 import '../../motion.dart';
 import '../../services/api_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/realtime_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../widgets/vynk_components.dart';
@@ -35,17 +38,27 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _api = ApiService();
+  final _picker = ImagePicker();
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _inputFocus = FocusNode();
 
   bool _hasText = false;
   bool _loading = true;
+  bool _uploadingImage = false;
+  bool _otherTyping = false;
   String? _loadError;
   String? _myUserId;
   String? _resolvedUsername;
   String? _resolvedPhotoVersion;
+  MatchItem? _otherMatchItem;
+  _UiMessage? _replyTarget;
+
   Timer? _pollTimer;
+  Timer? _typingIdleTimer;
+  Timer? _otherTypingClearTimer;
+  StreamSubscription<Map<String, dynamic>>? _wsSub;
+  bool _sentTypingTrue = false;
   int _loadGeneration = 0;
 
   List<_UiMessage> _messages = [];
@@ -56,6 +69,8 @@ class _ChatScreenState extends State<ChatScreen> {
     '🎵 Song on repeat right now? 🎧',
   ];
 
+  static const _reactionEmojis = ['❤️', '😂', '🔥', '😮', '😢', '👍'];
+
   @override
   void initState() {
     super.initState();
@@ -63,6 +78,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _resolvedPhotoVersion = widget.otherUserPhotoVersion;
     NotificationService.instance.activeChatUserId = widget.otherUserId;
     _messageController.addListener(_onTextChanged);
+    _wsSub = RealtimeService.instance.events.listen(_handleRealtimeEvent);
     _initChat();
   }
 
@@ -71,6 +87,24 @@ class _ChatScreenState extends State<ChatScreen> {
     if (next != _hasText) {
       setState(() => _hasText = next);
     }
+
+    if (next) {
+      if (!_sentTypingTrue) {
+        _sentTypingTrue = true;
+        RealtimeService.instance.sendTyping(widget.otherUserId, true);
+      }
+      _typingIdleTimer?.cancel();
+      _typingIdleTimer = Timer(const Duration(seconds: 2), () {
+        if (_sentTypingTrue) {
+          _sentTypingTrue = false;
+          RealtimeService.instance.sendTyping(widget.otherUserId, false);
+        }
+      });
+    } else if (_sentTypingTrue) {
+      _sentTypingTrue = false;
+      _typingIdleTimer?.cancel();
+      RealtimeService.instance.sendTyping(widget.otherUserId, false);
+    }
   }
 
   @override
@@ -78,7 +112,13 @@ class _ChatScreenState extends State<ChatScreen> {
     if (NotificationService.instance.activeChatUserId == widget.otherUserId) {
       NotificationService.instance.activeChatUserId = null;
     }
+    if (_sentTypingTrue) {
+      RealtimeService.instance.sendTyping(widget.otherUserId, false);
+    }
+    _wsSub?.cancel();
     _pollTimer?.cancel();
+    _typingIdleTimer?.cancel();
+    _otherTypingClearTimer?.cancel();
     _messageController.removeListener(_onTextChanged);
     _messageController.dispose();
     _scrollController.dispose();
@@ -91,17 +131,75 @@ class _ChatScreenState extends State<ChatScreen> {
     await _loadMessages();
     _loadIcebreakers();
     _loadOtherProfileMeta();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    // Resilient HTTP fallback poll (WebSocket handles live <100ms delivery).
+    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       _loadMessages(silent: true);
     });
   }
 
+  void _handleRealtimeEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    final type = event['type'];
+    if (type == 'message') {
+      final raw = event['data'];
+      if (raw is! Map<String, dynamic>) return;
+      final msg = ChatMessage.fromJson(raw);
+      if (msg.senderId != widget.otherUserId &&
+          msg.receiverId != widget.otherUserId) {
+        return;
+      }
+      final uiMsg = _fromServer(msg);
+      if (_messages.any((m) => m.id == uiMsg.id)) return;
+      setState(() {
+        _otherTyping = false;
+        _messages = [..._messages, uiMsg];
+      });
+      _scrollToBottom();
+      if (msg.senderId == widget.otherUserId) {
+        RealtimeService.instance.sendReadReceipt(widget.otherUserId);
+      }
+    } else if (type == 'typing') {
+      if (event['sender_id'] == widget.otherUserId) {
+        final isTyping = event['is_typing'] == true;
+        _otherTypingClearTimer?.cancel();
+        setState(() => _otherTyping = isTyping);
+        if (isTyping) {
+          _otherTypingClearTimer = Timer(const Duration(seconds: 4), () {
+            if (mounted) setState(() => _otherTyping = false);
+          });
+        }
+      }
+    } else if (type == 'read_receipt') {
+      if (event['reader_id'] == widget.otherUserId) {
+        setState(() {
+          _messages = _messages
+              .map((m) => m.isMe ? m.copyWith(read: true) : m)
+              .toList();
+        });
+      }
+    } else if (type == 'reaction') {
+      final mid = event['message_id'] as String?;
+      final rawReactions = (event['reactions'] as List?) ?? const [];
+      if (mid == null) return;
+      final parsed = rawReactions
+          .whereType<Map>()
+          .map((e) => e.map((k, v) => MapEntry(k.toString(), v.toString())))
+          .toList();
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == mid);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(reactions: parsed);
+        }
+      });
+    }
+  }
+
   Future<void> _loadOtherProfileMeta() async {
-    if (_resolvedPhotoVersion != null && _resolvedUsername != null) return;
     try {
       final detail = await _api.getMatchDetail(widget.otherUserId);
       if (!mounted) return;
       setState(() {
+        _otherMatchItem = detail;
         _resolvedUsername ??= detail.username;
         _resolvedPhotoVersion ??= detail.photoVersion;
       });
@@ -168,6 +266,10 @@ class _ChatScreenState extends State<ChatScreen> {
       isMe: isMe,
       text: m.content,
       time: _formatMessageTime(m.timestamp),
+      read: m.read,
+      imageId: m.imageId,
+      replyTo: m.replyTo,
+      reactions: m.reactions,
     );
   }
 
@@ -197,16 +299,115 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  Future<void> _sendMessage() async {
+  Future<void> _sendMessage({String? imageId}) async {
     final text = _messageController.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty && imageId == null) return;
 
     HapticFeedback.lightImpact();
+    final reply = _replyTarget;
     _messageController.clear();
-    await _dispatchMessage(text);
+    if (reply != null) {
+      setState(() => _replyTarget = null);
+    }
+    await _dispatchMessage(
+      text,
+      imageId: imageId,
+      replyToId: reply?.id,
+      replyPreview: reply == null
+          ? null
+          : {
+              'message_id': reply.id,
+              'sender_name': reply.isMe ? 'You' : widget.otherUserName,
+              'content': reply.text.isNotEmpty ? reply.text : '📷 Photo',
+            },
+    );
   }
 
-  Future<void> _dispatchMessage(String text, {String? replaceLocalId}) async {
+  Future<void> _pickAndSendPhoto(ImageSource source) async {
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 960,
+        maxHeight: 960,
+        imageQuality: 78,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.lengthInBytes > 1500000) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Image is too large (max 1.5 MB).')),
+        );
+        return;
+      }
+      final nameLower = picked.name.toLowerCase();
+      final ct = nameLower.endsWith('.png')
+          ? 'image/png'
+          : nameLower.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+
+      setState(() => _uploadingImage = true);
+      final imageId = await _api.uploadChatImage(bytes, contentType: ct);
+      if (!mounted) return;
+      setState(() => _uploadingImage = false);
+      await _sendMessage(imageId: imageId);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _uploadingImage = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceAll('Exception: ', ''))),
+      );
+    }
+  }
+
+  void _showPhotoSourceSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+          child: Row(
+            children: [
+              Expanded(
+                child: VynkButton(
+                  label: 'Gallery',
+                  icon: Icons.photo_library_rounded,
+                  height: 48,
+                  variant: VynkButtonVariant.secondary,
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _pickAndSendPhoto(ImageSource.gallery);
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: VynkButton(
+                  label: 'Camera',
+                  icon: Icons.camera_alt_rounded,
+                  height: 48,
+                  variant: VynkButtonVariant.secondary,
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _pickAndSendPhoto(ImageSource.camera);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _dispatchMessage(
+    String text, {
+    String? replaceLocalId,
+    String? imageId,
+    String? replyToId,
+    Map<String, dynamic>? replyPreview,
+  }) async {
     final localId =
         replaceLocalId ?? 'local_${DateTime.now().microsecondsSinceEpoch}';
 
@@ -228,6 +429,8 @@ class _ChatScreenState extends State<ChatScreen> {
             text: text,
             time: 'Sending...',
             pending: true,
+            imageId: imageId,
+            replyTo: replyPreview,
           ),
         );
       }
@@ -238,6 +441,8 @@ class _ChatScreenState extends State<ChatScreen> {
       final sent = await _api.sendMessage(
         receiverId: widget.otherUserId,
         content: text,
+        imageId: imageId,
+        replyToId: replyToId,
       );
       if (!mounted) return;
       _loadGeneration++;
@@ -270,6 +475,189 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _react(_UiMessage msg, String emoji) async {
+    if (msg.pending || msg.failed) return;
+    HapticFeedback.selectionClick();
+    try {
+      final updated = await _api.reactToMessage(msg.id, emoji);
+      if (!mounted) return;
+      setState(() {
+        final idx = _messages.indexWhere((m) => m.id == msg.id);
+        if (idx != -1) {
+          _messages[idx] = _messages[idx].copyWith(reactions: updated);
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _openBubbleActions(_UiMessage msg) {
+    if (msg.pending || msg.failed) return;
+    HapticFeedback.mediumImpact();
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: _reactionEmojis.map((emoji) {
+                  return VynkScaleTap(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _react(msg, emoji);
+                    },
+                    child: Container(
+                      width: 46,
+                      height: 46,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: VynkColors.surfaceLight,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: VynkColors.borderSubtle),
+                      ),
+                      child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              VynkButton(
+                label: 'Reply to Message',
+                icon: Icons.reply_rounded,
+                height: 48,
+                variant: VynkButtonVariant.secondary,
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  setState(() => _replyTarget = msg);
+                  _inputFocus.requestFocus();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openFullImage(String url) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (ctx) => GestureDetector(
+        onTap: () => Navigator.pop(ctx),
+        child: Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(16),
+          child: InteractiveViewer(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: CachedNetworkImage(imageUrl: url, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openReportDialog() async {
+    final controller = TextEditingController();
+    final submit = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Report ${widget.otherUserName}',
+          style: GoogleFonts.outfit(
+            color: VynkColors.textPrimary,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          style: const TextStyle(color: VynkColors.textPrimary),
+          decoration: const InputDecoration(
+            hintText: 'Briefly describe the issue...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+    final reason = controller.text.trim();
+    controller.dispose();
+    if (submit != true || reason.isEmpty) return;
+
+    try {
+      final res = await _api.reportUser(
+        reportedUserId: widget.otherUserId,
+        reason: reason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceAll('Exception: ', ''))),
+      );
+    }
+  }
+
+  void _openBlockSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Block ${widget.otherUserName}?',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'They will be hidden from your Discover deck and incoming likes.',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 18),
+              VynkHoldConfirmButton(
+                label: 'Hold to Block',
+                onConfirmed: () async {
+                  Navigator.pop(ctx);
+                  await _api.blockUser(widget.otherUserId);
+                  if (!mounted) return;
+                  Navigator.of(context).maybePop();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final reduce = VynkMotion.reduceMotion(context);
@@ -288,74 +676,125 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
         titleSpacing: 6,
-        title: Row(
-          children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: VynkColors.surfaceLight,
-              backgroundImage: CachedNetworkImageProvider(
-                VynkImages.userPhoto(
-                  userId: widget.otherUserId,
-                  photoVersion: _resolvedPhotoVersion,
-                  fallbackSeed: widget.otherUserName,
+        title: GestureDetector(
+          onTap: _otherMatchItem == null
+              ? null
+              : () => context.push('/home/match-detail', extra: _otherMatchItem),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: VynkColors.surfaceLight,
+                backgroundImage: CachedNetworkImageProvider(
+                  VynkImages.userPhoto(
+                    userId: widget.otherUserId,
+                    photoVersion: _resolvedPhotoVersion,
+                    fallbackSeed: widget.otherUserName,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.otherUserName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.outfit(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: VynkColors.success,
-                        ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.otherUserName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
                       ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          _resolvedUsername != null &&
-                                  _resolvedUsername!.isNotEmpty
-                              ? '@$_resolvedUsername • Connected'
-                              : 'Connected',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.outfit(
-                            color: VynkColors.textSecondary,
-                            fontSize: 11,
+                    ),
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _otherTyping
+                                ? VynkColors.primaryLight
+                                : VynkColors.success,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            if (widget.otherUserMbti.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: VynkPersonalityBadge(
-                  mbti: widget.otherUserMbti,
-                  fontSize: 11,
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            _otherTyping
+                                ? 'Typing...'
+                                : (_resolvedUsername != null &&
+                                        _resolvedUsername!.isNotEmpty
+                                    ? '@$_resolvedUsername • Connected'
+                                    : 'Connected'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              color: _otherTyping
+                                  ? VynkColors.primaryLight
+                                  : VynkColors.textSecondary,
+                              fontWeight: _otherTyping
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-          ],
+              if (widget.otherUserMbti.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: VynkPersonalityBadge(
+                    mbti: widget.otherUserMbti,
+                    fontSize: 11,
+                  ),
+                ),
+            ],
+          ),
         ),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Conversation options',
+            onSelected: (v) {
+              if (v == 'profile' && _otherMatchItem != null) {
+                context.push('/home/match-detail', extra: _otherMatchItem);
+              } else if (v == 'report') {
+                _openReportDialog();
+              } else if (v == 'block') {
+                _openBlockSheet();
+              }
+            },
+            itemBuilder: (_) => [
+              if (_otherMatchItem != null)
+                PopupMenuItem(
+                  value: 'profile',
+                  child: Text('View Profile',
+                      style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
+                ),
+              PopupMenuItem(
+                value: 'report',
+                child: Text('Report User',
+                    style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
+              ),
+              PopupMenuItem(
+                value: 'block',
+                child: Text(
+                  'Block User',
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.nope,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
       body: SafeArea(
         child: Column(
@@ -401,9 +840,58 @@ class _ChatScreenState extends State<ChatScreen> {
                 children: _icebreakers.map(_buildIcebreakerChip).toList(),
               ),
             ),
+            if (_replyTarget != null)
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                color: VynkColors.surfaceLight,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 3,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        gradient: VynkColors.heroGradient,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Replying to ${_replyTarget!.isMe ? "yourself" : widget.otherUserName}',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.primaryLight,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            _replyTarget!.text.isNotEmpty
+                                ? _replyTarget!.text
+                                : '📷 Photo',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded,
+                          size: 18, color: VynkColors.textMuted),
+                      onPressed: () => setState(() => _replyTarget = null),
+                    ),
+                  ],
+                ),
+              ),
             // Message Composer
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              padding: const EdgeInsets.fromLTRB(10, 10, 12, 12),
               decoration: BoxDecoration(
                 color: VynkColors.surface,
                 border: Border(
@@ -414,6 +902,20 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: 'Send photo',
+                    onPressed: _uploadingImage ? null : _showPhotoSourceSheet,
+                    icon: _uploadingImage
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(
+                            Icons.add_photo_alternate_rounded,
+                            color: VynkColors.textSecondary,
+                          ),
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _messageController,
@@ -455,13 +957,13 @@ class _ChatScreenState extends State<ChatScreen> {
                       onSubmitted: (_) => _sendMessage(),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Semantics(
                     button: true,
                     enabled: _hasText,
                     label: 'Send message',
                     child: VynkScaleTap(
-                      onTap: _hasText ? _sendMessage : null,
+                      onTap: _hasText ? () => _sendMessage() : null,
                       pressedScale: 0.92,
                       enableHaptic: false,
                       child: AnimatedContainer(
@@ -503,15 +1005,24 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildBubble(_UiMessage msg, bool reduce) {
-    final bubble = Align(
+    final imageUrl =
+        msg.imageId != null ? VynkImages.chatImageUrl(msg.imageId!) : null;
+    final reply = msg.replyTo;
+
+    Widget bubble = Align(
       alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
         onTap: msg.failed
-            ? () => _dispatchMessage(msg.text, replaceLocalId: msg.id)
+            ? () => _dispatchMessage(
+                  msg.text,
+                  replaceLocalId: msg.id,
+                  imageId: msg.imageId,
+                )
             : null,
+        onLongPress: () => _openBubbleActions(msg),
         child: Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          margin: EdgeInsets.only(bottom: msg.reactions.isNotEmpty ? 16 : 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           constraints: BoxConstraints(
             maxWidth: MediaQuery.sizeOf(context).width * 0.76,
           ),
@@ -543,14 +1054,80 @@ class _ChatScreenState extends State<ChatScreen> {
             crossAxisAlignment:
                 msg.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             children: [
-              Text(
-                msg.text,
-                style: GoogleFonts.outfit(
-                  color: Colors.white,
-                  fontSize: 14,
-                  height: 1.35,
+              if (reply != null) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border(
+                      left: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.7),
+                        width: 2.5,
+                      ),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (reply['sender_name'] as String?) ?? 'Reply',
+                        style: GoogleFonts.outfit(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        (reply['content'] as String?) ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          color: Colors.white.withValues(alpha: 0.75),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
+              if (imageUrl != null) ...[
+                GestureDetector(
+                  onTap: () => _openFullImage(imageUrl),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxHeight: 220,
+                        minWidth: 160,
+                      ),
+                      child: CachedNetworkImage(
+                        imageUrl: imageUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (_, _) => const VynkSkeletonBox(
+                          width: 200,
+                          height: 150,
+                          borderRadius: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (msg.text.isNotEmpty) const SizedBox(height: 8),
+              ],
+              if (msg.text.isNotEmpty)
+                Text(
+                  msg.text,
+                  style: GoogleFonts.outfit(
+                    color: Colors.white,
+                    fontSize: 14,
+                    height: 1.35,
+                  ),
+                ),
               const SizedBox(height: 4),
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -578,13 +1155,69 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ),
                   ),
+                  if (msg.isMe && !msg.pending && !msg.failed) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      msg.read ? Icons.done_all_rounded : Icons.done_rounded,
+                      size: 13,
+                      color: msg.read
+                          ? const Color(0xFF7DD3FC)
+                          : Colors.white.withValues(alpha: 0.65),
+                    ),
+                  ],
                 ],
               ),
+              if (msg.reactions.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 4,
+                  children: msg.reactions.map((r) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        r['emoji'] ?? '❤️',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
+
+    if (!msg.pending && !msg.failed) {
+      bubble = Dismissible(
+        key: ValueKey('swipe_${msg.id}'),
+        direction: DismissDirection.startToEnd,
+        confirmDismiss: (_) async {
+          HapticFeedback.selectionClick();
+          setState(() => _replyTarget = msg);
+          _inputFocus.requestFocus();
+          return false;
+        },
+        background: Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Icon(
+              Icons.reply_rounded,
+              color: VynkColors.primaryLight.withValues(alpha: 0.8),
+            ),
+          ),
+        ),
+        child: bubble,
+      );
+    }
 
     if (reduce) return bubble;
 
@@ -763,6 +1396,10 @@ class _UiMessage {
   final bool pending;
   final bool failed;
   final String? errorText;
+  final bool read;
+  final String? imageId;
+  final Map<String, dynamic>? replyTo;
+  final List<Map<String, String>> reactions;
 
   const _UiMessage({
     required this.id,
@@ -772,6 +1409,10 @@ class _UiMessage {
     this.pending = false,
     this.failed = false,
     this.errorText,
+    this.read = false,
+    this.imageId,
+    this.replyTo,
+    this.reactions = const [],
   });
 
   _UiMessage copyWith({
@@ -782,6 +1423,10 @@ class _UiMessage {
     bool? pending,
     bool? failed,
     String? errorText,
+    bool? read,
+    String? imageId,
+    Map<String, dynamic>? replyTo,
+    List<Map<String, String>>? reactions,
   }) {
     return _UiMessage(
       id: id ?? this.id,
@@ -791,6 +1436,10 @@ class _UiMessage {
       pending: pending ?? this.pending,
       failed: failed ?? this.failed,
       errorText: errorText ?? this.errorText,
+      read: read ?? this.read,
+      imageId: imageId ?? this.imageId,
+      replyTo: replyTo ?? this.replyTo,
+      reactions: reactions ?? this.reactions,
     );
   }
 }

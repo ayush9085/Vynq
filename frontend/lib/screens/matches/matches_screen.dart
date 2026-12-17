@@ -1355,7 +1355,7 @@ class _MatchesScreenState extends State<MatchesScreen>
   }
 }
 
-class _SwipeCard extends StatelessWidget {
+class _SwipeCard extends StatefulWidget {
   final MatchItem match;
   final VoidCallback onOpen;
   final bool enableBlur;
@@ -1370,7 +1370,33 @@ class _SwipeCard extends StatelessWidget {
   });
 
   @override
+  State<_SwipeCard> createState() => _SwipeCardState();
+}
+
+class _SwipeCardState extends State<_SwipeCard> {
+  int _photoIndex = 0;
+
+  @override
+  void didUpdateWidget(covariant _SwipeCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.match.matchUserId != widget.match.matchUserId) {
+      _photoIndex = 0;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final match = widget.match;
+    final enableBlur = widget.enableBlur;
+    final elevationProgress = widget.elevationProgress;
+    final photos = VynkImages.userPhotos(
+      userId: match.matchUserId,
+      photos: match.photos,
+      photoVersion: match.photoVersion,
+      fallbackSeed: match.name,
+    );
+    final activeIdx = _photoIndex.clamp(0, photos.length - 1);
+
     final shadowBlur = 22.0 + (14.0 * elevationProgress);
     final shadowOffsetY = 10.0 + (8.0 * elevationProgress);
     final shadowAlpha = 0.42 + (0.16 * elevationProgress);
@@ -1392,7 +1418,9 @@ class _SwipeCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  match.name,
+                  match.age != null
+                      ? '${match.name}, ${match.age}'
+                      : match.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.outfit(
@@ -1492,7 +1520,7 @@ class _SwipeCard extends StatelessWidget {
       button: true,
       label: '${match.name}, ${match.mbti}, ${match.compatibilityScore.toInt()}% compatibility. Tap to view full profile.',
       child: GestureDetector(
-        onTap: onOpen,
+        onTap: widget.onOpen,
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
@@ -1514,11 +1542,7 @@ class _SwipeCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 CachedNetworkImage(
-                  imageUrl: VynkImages.userPhoto(
-                    userId: match.matchUserId,
-                    photoVersion: match.photoVersion,
-                    fallbackSeed: match.name,
-                  ),
+                  imageUrl: photos[activeIdx],
                   fit: BoxFit.cover,
                   placeholder: (ctx, url) => Container(
                     color: VynkColors.surfaceLight,
@@ -1548,6 +1572,67 @@ class _SwipeCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (photos.length > 1) ...[
+                  Positioned(
+                    top: 12,
+                    left: 16,
+                    right: 16,
+                    child: Row(
+                      children: List.generate(photos.length, (i) {
+                        final active = i == activeIdx;
+                        return Expanded(
+                          child: Container(
+                            height: 3.5,
+                            margin: EdgeInsets.only(
+                              right: i == photos.length - 1 ? 0 : 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? Colors.white
+                                  : Colors.white.withValues(alpha: 0.32),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 180,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: () {
+                              if (_photoIndex > 0) {
+                                HapticFeedback.selectionClick();
+                                setState(() => _photoIndex--);
+                              }
+                            },
+                          ),
+                        ),
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: () {
+                              if (_photoIndex < photos.length - 1) {
+                                HapticFeedback.selectionClick();
+                                setState(() => _photoIndex++);
+                              } else {
+                                HapticFeedback.selectionClick();
+                                setState(() => _photoIndex = 0);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 Positioned(
                   left: 14,
                   right: 14,

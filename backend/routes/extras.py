@@ -15,6 +15,7 @@ if __package__ and __package__.startswith("backend"):
         now_utc,
     )
     from .user import get_current_user_id
+    from .ws import ws_manager
     from ..services.compatibility import get_mbti_compatibility, get_top_matches_for_type, get_full_matrix
     from ..services.matching import compute_match
 else:
@@ -28,6 +29,7 @@ else:
         now_utc,
     )
     from routes.user import get_current_user_id
+    from routes.ws import ws_manager
     from services.compatibility import get_mbti_compatibility, get_top_matches_for_type, get_full_matrix
     from services.matching import compute_match
 
@@ -132,7 +134,7 @@ async def record_swipe(
         me = (
             await db.users.find_one(
                 {"_id": ObjectId(user_id)},
-                {"first_name": 1, "last_name": 1, "username": 1},
+                {"first_name": 1, "last_name": 1, "username": 1, "mbti": 1, "photo_version": 1},
             )
             if ObjectId.is_valid(user_id)
             else None
@@ -140,7 +142,7 @@ async def record_swipe(
         target = (
             await db.users.find_one(
                 {"_id": ObjectId(payload.target_user_id)},
-                {"first_name": 1, "last_name": 1, "username": 1},
+                {"first_name": 1, "last_name": 1, "username": 1, "mbti": 1, "photo_version": 1},
             )
             if ObjectId.is_valid(payload.target_user_id)
             else None
@@ -171,29 +173,66 @@ async def record_swipe(
                 {"$setOnInsert": {"users": pair, "created_at": ts}},
                 upsert=True,
             )
-            await db.notifications.insert_many(
-                [
-                    {
-                        "user_id": payload.target_user_id,
+            notif_target = {
+                "user_id": payload.target_user_id,
+                "type": "match",
+                "title": "It's a Match!",
+                "body": f"You and {me_name} liked each other.",
+                "actor_id": user_id,
+                "ref_id": user_id,
+                "created_at": ts,
+                "read": False,
+            }
+            notif_me = {
+                "user_id": user_id,
+                "type": "match",
+                "title": "It's a Match!",
+                "body": f"You and {target_name} liked each other.",
+                "actor_id": payload.target_user_id,
+                "ref_id": payload.target_user_id,
+                "created_at": ts,
+                "read": False,
+            }
+            res_many = await db.notifications.insert_many([notif_target, notif_me])
+            await ws_manager.send_to_user(
+                payload.target_user_id,
+                {
+                    "type": "notification",
+                    "data": {
+                        "id": str(res_many.inserted_ids[0]),
                         "type": "match",
-                        "title": "It's a Match!",
-                        "body": f"You and {me_name} liked each other.",
+                        "title": notif_target["title"],
+                        "body": notif_target["body"],
                         "actor_id": user_id,
+                        "actor_name": me_name,
+                        "actor_username": me.get("username") if me else None,
+                        "actor_mbti": (me.get("mbti") or "") if me else "",
+                        "actor_photo_version": me.get("photo_version") if me else None,
                         "ref_id": user_id,
                         "created_at": ts,
                         "read": False,
                     },
-                    {
-                        "user_id": user_id,
+                },
+            )
+            await ws_manager.send_to_user(
+                user_id,
+                {
+                    "type": "notification",
+                    "data": {
+                        "id": str(res_many.inserted_ids[1]),
                         "type": "match",
-                        "title": "It's a Match!",
-                        "body": f"You and {target_name} liked each other.",
+                        "title": notif_me["title"],
+                        "body": notif_me["body"],
                         "actor_id": payload.target_user_id,
+                        "actor_name": target_name,
+                        "actor_username": target.get("username") if target else None,
+                        "actor_mbti": (target.get("mbti") or "") if target else "",
+                        "actor_photo_version": target.get("photo_version") if target else None,
                         "ref_id": payload.target_user_id,
                         "created_at": ts,
                         "read": False,
                     },
-                ]
+                },
             )
         else:
             notif_type = "super_like" if payload.action == "super" else "like"
@@ -207,21 +246,40 @@ async def record_swipe(
                 {"_id": 1},
             )
             if not existing_unread:
-                await db.notifications.insert_one(
+                notif_doc = {
+                    "user_id": payload.target_user_id,
+                    "type": notif_type,
+                    "title": "New Super Like!" if payload.action == "super" else "Someone Likes You",
+                    "body": (
+                        f"{me_name} super-liked your profile."
+                        if payload.action == "super"
+                        else f"{me_name} liked your profile."
+                    ),
+                    "actor_id": user_id,
+                    "ref_id": user_id,
+                    "created_at": ts,
+                    "read": False,
+                }
+                ins = await db.notifications.insert_one(notif_doc)
+                await ws_manager.send_to_user(
+                    payload.target_user_id,
                     {
-                        "user_id": payload.target_user_id,
-                        "type": notif_type,
-                        "title": "New Super Like!" if payload.action == "super" else "Someone Likes You",
-                        "body": (
-                            f"{me_name} super-liked your profile."
-                            if payload.action == "super"
-                            else f"{me_name} liked your profile."
-                        ),
-                        "actor_id": user_id,
-                        "ref_id": user_id,
-                        "created_at": ts,
-                        "read": False,
-                    }
+                        "type": "notification",
+                        "data": {
+                            "id": str(ins.inserted_id),
+                            "type": notif_type,
+                            "title": notif_doc["title"],
+                            "body": notif_doc["body"],
+                            "actor_id": user_id,
+                            "actor_name": me_name,
+                            "actor_username": me.get("username") if me else None,
+                            "actor_mbti": (me.get("mbti") or "") if me else "",
+                            "actor_photo_version": me.get("photo_version") if me else None,
+                            "ref_id": user_id,
+                            "created_at": ts,
+                            "read": False,
+                        },
+                    },
                 )
 
     return {"status": "recorded", "matched": is_match}
@@ -285,6 +343,9 @@ async def likes_received(user_id: str = Depends(get_current_user_id)):
         res = compute_match(me_for_match, other_for_match)
         name = f"{other.get('first_name', '')} {other.get('last_name', '')}".strip()
         is_match = my_latest_action.get(sid) in ("like", "super")
+        other_photos = list(other.get("photos") or [])
+        if not other_photos and other.get("photo_version"):
+            other_photos = [other["photo_version"]]
         results.append(
             {
                 "match_user_id": sid,
@@ -297,7 +358,8 @@ async def likes_received(user_id: str = Depends(get_current_user_id)):
                 "explanation": res["explanation"],
                 "reasons": res["reasons"],
                 "bio": other.get("bio"),
-                "photo_version": other.get("photo_version"),
+                "photo_version": other.get("photo_version") or (other_photos[0] if other_photos else None),
+                "photos": other_photos,
                 "action": swipe.get("action", "like"),
                 "timestamp": swipe.get("timestamp", ""),
                 "is_match": is_match,

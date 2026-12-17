@@ -48,6 +48,7 @@ class MatchItem {
   final String matchUserId;
   final String name;
   final String? username;
+  final int? age;
   final String mbti;
   final double compatibilityScore;
   final List<String> sharedInterests;
@@ -55,11 +56,13 @@ class MatchItem {
   final List<String> reasons;
   final String? bio;
   final String? photoVersion;
+  final List<String> photos;
 
   MatchItem({
     required this.matchUserId,
     required this.name,
     this.username,
+    this.age,
     required this.mbti,
     required this.compatibilityScore,
     required this.sharedInterests,
@@ -67,20 +70,25 @@ class MatchItem {
     required this.reasons,
     this.bio,
     this.photoVersion,
+    this.photos = const [],
   });
 
   factory MatchItem.fromJson(Map<String, dynamic> json) {
+    final pv = json['photo_version'] as String?;
+    final rawPhotos = List<String>.from((json['photos'] as List?) ?? const []);
     return MatchItem(
       matchUserId: json['match_user_id'] as String,
       name: json['name'] as String,
       username: json['username'] as String?,
+      age: json['age'] as int?,
       mbti: json['mbti'] as String,
       compatibilityScore: (json['compatibility_score'] as num).toDouble(),
       sharedInterests: List<String>.from(json['shared_interests'] as List),
       explanation: json['explanation'] as String,
       reasons: List<String>.from(json['reasons'] as List),
       bio: json['bio'] as String?,
-      photoVersion: json['photo_version'] as String?,
+      photoVersion: pv,
+      photos: rawPhotos.isNotEmpty ? rawPhotos : (pv != null ? [pv] : const []),
     );
   }
 }
@@ -97,6 +105,11 @@ class UserProfile {
   final String? mbti;
   final double? confidence;
   final String? photoVersion;
+  final List<String> photos;
+  final String? preferredGender;
+  final int minAge;
+  final int maxAge;
+  final bool onlyRealPhotos;
 
   UserProfile({
     required this.id,
@@ -110,9 +123,16 @@ class UserProfile {
     this.mbti,
     this.confidence,
     this.photoVersion,
+    this.photos = const [],
+    this.preferredGender,
+    this.minAge = 18,
+    this.maxAge = 99,
+    this.onlyRealPhotos = false,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final pv = json['photo_version'] as String?;
+    final rawPhotos = List<String>.from((json['photos'] as List?) ?? const []);
     return UserProfile(
       id: json['id'] as String,
       firstName: json['first_name'] as String,
@@ -124,7 +144,12 @@ class UserProfile {
       interests: List<String>.from(json['interests'] as List? ?? []),
       mbti: json['mbti'] as String?,
       confidence: (json['mbti_confidence'] as num?)?.toDouble(),
-      photoVersion: json['photo_version'] as String?,
+      photoVersion: pv,
+      photos: rawPhotos.isNotEmpty ? rawPhotos : (pv != null ? [pv] : const []),
+      preferredGender: json['preferred_gender'] as String?,
+      minAge: (json['min_age'] as int?) ?? 18,
+      maxAge: (json['max_age'] as int?) ?? 99,
+      onlyRealPhotos: (json['only_real_photos'] as bool?) ?? false,
     );
   }
 }
@@ -138,6 +163,10 @@ class ChatMessage {
   final String content;
   final String timestamp;
   final String senderName;
+  final bool read;
+  final String? imageId;
+  final Map<String, dynamic>? replyTo;
+  final List<Map<String, String>> reactions;
 
   ChatMessage({
     required this.id,
@@ -146,16 +175,28 @@ class ChatMessage {
     required this.content,
     required this.timestamp,
     this.senderName = '',
+    this.read = false,
+    this.imageId,
+    this.replyTo,
+    this.reactions = const [],
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final rawReactions = (json['reactions'] as List?) ?? const [];
     return ChatMessage(
       id: json['id'] as String,
       senderId: json['sender_id'] as String,
       receiverId: json['receiver_id'] as String,
-      content: json['content'] as String,
+      content: (json['content'] as String?) ?? '',
       timestamp: json['timestamp'] as String,
       senderName: (json['sender_name'] as String?) ?? '',
+      read: (json['read'] as bool?) ?? false,
+      imageId: json['image_id'] as String?,
+      replyTo: json['reply_to'] as Map<String, dynamic>?,
+      reactions: rawReactions
+          .whereType<Map>()
+          .map((e) => e.map((k, v) => MapEntry(k.toString(), v.toString())))
+          .toList(),
     );
   }
 }

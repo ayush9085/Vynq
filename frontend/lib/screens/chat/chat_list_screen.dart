@@ -11,6 +11,7 @@ import '../../models/api_models.dart';
 import '../../motion.dart';
 import '../../services/api_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/realtime_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../widgets/vynk_components.dart';
@@ -37,6 +38,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   String _query = '';
   Timer? _pollTimer;
   Timer? _searchDebounce;
+  StreamSubscription<Map<String, dynamic>>? _wsSub;
   List<MatchItem> _peopleSearchResults = [];
   bool _searchingPeople = false;
 
@@ -44,13 +46,20 @@ class _ChatListScreenState extends State<ChatListScreen> {
   void initState() {
     super.initState();
     _loadData();
-    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _wsSub = RealtimeService.instance.events.listen((event) {
+      final t = event['type'];
+      if (t == 'message' || t == 'notification') {
+        _loadData(silent: true);
+      }
+    });
+    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       _loadData(silent: true);
     });
   }
 
   @override
   void dispose() {
+    _wsSub?.cancel();
     _pollTimer?.cancel();
     _searchDebounce?.cancel();
     _searchController.dispose();

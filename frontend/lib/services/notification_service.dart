@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/api_models.dart';
 import '../router.dart';
 import 'api_service.dart';
+import 'realtime_service.dart';
 
 /// Manages real-time notification polling, Android system notifications,
 /// unread tab badges, and notification tap routing.
@@ -34,6 +35,7 @@ class NotificationService with WidgetsBindingObserver {
   bool _initialized = false;
   bool _running = false;
   Timer? _pollTimer;
+  StreamSubscription<Map<String, dynamic>>? _wsSub;
   String? activeChatUserId;
   final Set<String> _seenIds = {};
 
@@ -78,6 +80,9 @@ class NotificationService with WidgetsBindingObserver {
     await init();
     if (_running) return;
     _running = true;
+    unawaited(RealtimeService.instance.connect());
+    _wsSub?.cancel();
+    _wsSub = RealtimeService.instance.events.listen(_handleRealtimeEvent);
     unawaited(refreshNow());
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(
@@ -90,12 +95,36 @@ class NotificationService with WidgetsBindingObserver {
     _running = false;
     _pollTimer?.cancel();
     _pollTimer = null;
+    _wsSub?.cancel();
+    _wsSub = null;
+    RealtimeService.instance.disconnect();
     if (clearCounts) {
       unreadMessages.value = 0;
       unreadLikes.value = 0;
       unreadTotal.value = 0;
       events.value = const [];
     }
+  }
+
+  Future<void> _handleRealtimeEvent(Map<String, dynamic> raw) async {
+    if (raw['type'] != 'notification') return;
+    final data = raw['data'];
+    if (data is! Map<String, dynamic>) return;
+    try {
+      final event = NotificationEventModel.fromJson(data);
+      if (event.type == 'message' && activeChatUserId == event.actorId) {
+        return;
+      }
+      if (_seenIds.add(event.id)) {
+        final prefs = await SharedPreferences.getInstance();
+        final alertsEnabled = prefs.getBool('vynk_pref_alerts') ?? true;
+        if (alertsEnabled) {
+          await _showLocalNotification(event);
+        }
+        await _saveSeenIds();
+      }
+      unawaited(refreshNow());
+    } catch (_) {}
   }
 
   @override

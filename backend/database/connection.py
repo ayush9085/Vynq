@@ -25,11 +25,19 @@ async def connect_to_db() -> None:
         # Verify connection
         await _client.admin.command('ping')
         
+        # Drop legacy single-photo unique index on user_id if present so users can have multiple photos
+        try:
+            await _db.profile_photos.drop_index("user_id_1")
+        except Exception:
+            pass
+
         # Create indexes
         await _db.users.create_index("email", unique=True)
         await _db.users.create_index("username", unique=True, sparse=True)
         await _db.users.create_index("mbti")
-        await _db.profile_photos.create_index("user_id", unique=True)
+        await _db.profile_photos.create_index("photo_id", unique=True, sparse=True)
+        await _db.profile_photos.create_index("user_id")
+        await _db.chat_images.create_index("image_id", unique=True)
         await _db.notifications.create_index([("user_id", 1), ("created_at", -1)])
         await _db.swipe_actions.create_index([("target_user_id", 1), ("action", 1)])
         print("✓ Database connected successfully")

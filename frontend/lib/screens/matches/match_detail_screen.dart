@@ -270,11 +270,19 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     );
   }
 
+  int _photoIndex = 0;
+
   @override
   Widget build(BuildContext context) {
     final icebreakers =
         _dynamicIcebreakers.isNotEmpty ? _dynamicIcebreakers : _icebreakers();
     final reduce = VynkMotion.reduceMotion(context);
+    final photos = VynkImages.userPhotos(
+      userId: match.matchUserId,
+      photos: match.photos,
+      photoVersion: match.photoVersion,
+      fallbackSeed: match.name,
+    );
 
     return Scaffold(
       backgroundColor: VynkColors.background,
@@ -296,41 +304,67 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
               background: Stack(
                 fit: StackFit.expand,
                 children: [
-                  CachedNetworkImage(
-                    imageUrl: VynkImages.userPhoto(
-                      userId: match.matchUserId,
-                      photoVersion: match.photoVersion,
-                      fallbackSeed: match.name,
-                    ),
-                    fit: BoxFit.cover,
-                    placeholder: (ctx, url) => Container(
-                      color: VynkColors.surfaceLight,
-                    ),
-                    errorWidget: (ctx, url, err) => Container(
-                      decoration: const BoxDecoration(
-                        gradient: VynkColors.cardGradient,
+                  PageView.builder(
+                    itemCount: photos.length,
+                    onPageChanged: (i) => setState(() => _photoIndex = i),
+                    itemBuilder: (_, i) => CachedNetworkImage(
+                      imageUrl: photos[i],
+                      fit: BoxFit.cover,
+                      placeholder: (ctx, url) => Container(
+                        color: VynkColors.surfaceLight,
                       ),
-                      child: const Icon(
-                        Icons.person_rounded,
-                        color: VynkColors.primary,
-                        size: 64,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: const [0.3, 0.7, 1.0],
-                        colors: [
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.35),
-                          VynkColors.background.withValues(alpha: 0.96),
-                        ],
+                      errorWidget: (ctx, url, err) => Container(
+                        decoration: const BoxDecoration(
+                          gradient: VynkColors.cardGradient,
+                        ),
+                        child: const Icon(
+                          Icons.person_rounded,
+                          color: VynkColors.primary,
+                          size: 64,
+                        ),
                       ),
                     ),
                   ),
+                  IgnorePointer(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.3, 0.7, 1.0],
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.35),
+                            VynkColors.background.withValues(alpha: 0.96),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (photos.length > 1)
+                    Positioned(
+                      top: MediaQuery.paddingOf(context).top + 10,
+                      left: 68,
+                      right: 20,
+                      child: Row(
+                        children: List.generate(photos.length, (i) {
+                          return Expanded(
+                            child: Container(
+                              height: 3.5,
+                              margin: EdgeInsets.only(
+                                right: i == photos.length - 1 ? 0 : 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: i == _photoIndex
+                                    ? Colors.white
+                                    : Colors.white.withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
                   Positioned(
                     left: 20,
                     right: 20,

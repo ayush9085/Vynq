@@ -1,6 +1,7 @@
 import base64
 import re
 import time
+import uuid
 
 from bson import Binary, ObjectId
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
@@ -198,6 +199,18 @@ async def update_my_profile(
     if payload.interests is not None:
         updates["interests"] = [i.strip() for i in payload.interests if i.strip()]
 
+    if payload.preferred_gender is not None:
+        updates["preferred_gender"] = payload.preferred_gender.strip()
+
+    if payload.min_age is not None:
+        updates["min_age"] = payload.min_age
+
+    if payload.max_age is not None:
+        updates["max_age"] = payload.max_age
+
+    if payload.only_real_photos is not None:
+        updates["only_real_photos"] = payload.only_real_photos
+
     if updates:
         try:
             res = await db.users.update_one(
@@ -261,38 +274,115 @@ async def upload_my_photo(
         )
 
     db = get_db()
-    version = str(int(time.time() * 1000))
-    await db.profile_photos.update_one(
-        {"user_id": user_id},
-        {
-            "$set": {
-                "user_id": user_id,
-                "content_type": detected_ct,
-                "data": Binary(image_bytes),
-                "updated_at": now_utc().isoformat(),
-            }
-        },
-        upsert=True,
-    )
-    res = await db.users.update_one(
-        {"_id": ObjectId(user_id)},
-        {"$set": {"photo_version": version}},
-    )
-    if res.matched_count == 0:
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    return {"photo_version": version, "content_type": detected_ct}
+    existing_photos = list(user.get("photos") or [])
+    if not existing_photos and user.get("photo_version"):
+        # Migrate legacy single photo into photo_id keyed entry if needed
+        existing_photos = [user["photo_version"]]
+        await db.profile_photos.update_one(
+            {"user_id": user_id, "photo_id": {"$exists": False}},
+            {"$set": {"photo_id": user["photo_version"]}},
+        )
+
+    if len(existing_photos) >= 6:
+        raise HTTPException(
+            status_code=400,
+            detail="Maximum 6 profile photos allowed. Delete one first.",
+        )
+
+    photo_id = f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
+    await db.profile_photos.insert_one(
+        {
+            "photo_id": photo_id,
+            "user_id": user_id,
+            "content_type": detected_ct,
+            "data": Binary(image_bytes),
+            "updated_at": now_utc().isoformat(),
+        }
+    )
+
+    if payload.set_primary or not existing_photos:
+        new_photos = [photo_id, *existing_photos]
+    else:
+        new_photos = [*existing_photos, photo_id]
+
+    primary = new_photos[0]
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"photos": new_photos, "photo_version": primary}},
+    )
+
+    return {
+        "photo_id": photo_id,
+        "photo_version": primary,
+        "photos": new_photos,
+        "content_type": detected_ct,
+    }
+
+
+@router.patch("/me/photos/primary/{photo_id}")
+async def set_primary_photo(
+    photo_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    photos = list(user.get("photos") or [])
+    if photo_id not in photos:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    new_photos = [photo_id, *[p for p in photos if p != photo_id]]
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"photos": new_photos, "photo_version": photo_id}},
+    )
+    return {"photo_version": photo_id, "photos": new_photos}
+
+
+@router.delete("/me/photo/{photo_id}")
+async def delete_specific_photo(
+    photo_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    photos = list(user.get("photos") or [])
+    if not photos and user.get("photo_version") == photo_id:
+        photos = [photo_id]
+
+    remaining = [p for p in photos if p != photo_id]
+    await db.profile_photos.delete_one({"user_id": user_id, "photo_id": photo_id})
+
+    if remaining:
+        await db.users.update_one(
+            {"_id": ObjectId(user_id)},
+            {"$set": {"photos": remaining, "photo_version": remaining[0]}},
+        )
+        return {"status": "deleted", "photo_version": remaining[0], "photos": remaining}
+
+    await db.profile_photos.delete_many({"user_id": user_id})
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$unset": {"photo_version": ""}, "$set": {"photos": []}},
+    )
+    return {"status": "deleted", "photo_version": None, "photos": []}
 
 
 @router.delete("/me/photo")
 async def delete_my_photo(user_id: str = Depends(get_current_user_id)):
     db = get_db()
-    await db.profile_photos.delete_one({"user_id": user_id})
+    await db.profile_photos.delete_many({"user_id": user_id})
     await db.users.update_one(
         {"_id": ObjectId(user_id)},
-        {"$unset": {"photo_version": ""}},
+        {"$unset": {"photo_version": ""}, "$set": {"photos": []}},
     )
-    return {"status": "deleted"}
+    return {"status": "deleted", "photo_version": None, "photos": []}
 
 
 @router.get("/search", response_model=list[MatchResult])
@@ -365,6 +455,10 @@ async def search_users(
         else:
             rank = 3
 
+        user_photos = list(u.get("photos") or [])
+        if not user_photos and u.get("photo_version"):
+            user_photos = [u["photo_version"]]
+
         scored_results.append(
             (
                 rank,
@@ -373,13 +467,15 @@ async def search_users(
                     match_user_id=uid,
                     name=full_name or (uname or "Vynk Member"),
                     username=u.get("username"),
+                    age=u.get("age"),
                     mbti=u.get("mbti") or "----",
                     compatibility_score=res["compatibility_score"],
                     shared_interests=res["shared_interests"],
                     explanation=res["explanation"],
                     reasons=res["reasons"],
                     bio=u.get("bio"),
-                    photo_version=u.get("photo_version"),
+                    photo_version=u.get("photo_version") or (user_photos[0] if user_photos else None),
+                    photos=user_photos,
                 ),
             )
         )
@@ -389,11 +485,25 @@ async def search_users(
 
 
 @router.get("/{target_user_id}/photo")
-async def get_user_photo(target_user_id: str):
+async def get_user_photo(
+    target_user_id: str,
+    p: str | None = Query(default=None),
+    v: str | None = Query(default=None),
+):
     if not ObjectId.is_valid(target_user_id):
         raise HTTPException(status_code=404, detail="Photo not found")
     db = get_db()
-    photo = await db.profile_photos.find_one({"user_id": target_user_id})
+    requested_id = p or v
+    photo = None
+    if requested_id:
+        photo = await db.profile_photos.find_one(
+            {"user_id": target_user_id, "photo_id": requested_id}
+        )
+    if not photo:
+        photo = await db.profile_photos.find_one(
+            {"user_id": target_user_id},
+            sort=[("_id", -1)],
+        )
     if not photo or not photo.get("data"):
         raise HTTPException(status_code=404, detail="Photo not found")
 
