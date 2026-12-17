@@ -310,6 +310,12 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   }
 
   Future<void> _start() async {
+    final wsOk = await RealtimeService.instance.ensureConnected();
+    if (!wsOk) {
+      _finishWithStatus('Real-time connection unavailable');
+      return;
+    }
+
     await _localRenderer.initialize();
     await _remoteRenderer.initialize();
 
@@ -381,11 +387,31 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       });
     };
 
-    pc.onTrack = (event) {
-      if (event.streams.isNotEmpty && mounted) {
+    pc.onTrack = (event) async {
+      if (!mounted) return;
+      if (event.streams.isNotEmpty) {
         setState(() {
           _remoteRenderer.srcObject = event.streams.first;
         });
+      } else {
+        final fallbackStream =
+            _remoteRenderer.srcObject ?? await createLocalMediaStream('remote');
+        await fallbackStream.addTrack(event.track);
+        if (mounted) {
+          setState(() {
+            _remoteRenderer.srcObject = fallbackStream;
+          });
+        }
+      }
+    };
+
+    pc.onIceConnectionState = (state) {
+      if (!mounted) return;
+      if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
+          state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+        _markConnected();
+      } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+        _finishWithStatus('Connection failed');
       }
     };
 
@@ -394,7 +420,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _markConnected();
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-          state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+          state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         _finishWithStatus('Call ended');
       }
     };
@@ -425,7 +451,10 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       if (mounted) setState(() => _statusText = 'Connecting...');
       final pc = _pc;
       if (pc != null) {
-        final offer = await pc.createOffer();
+        final offer = await pc.createOffer({
+          'offerToReceiveAudio': true,
+          'offerToReceiveVideo': widget.isVideo,
+        });
         await pc.setLocalDescription(offer);
         RealtimeService.instance.sendRaw({
           'type': 'call_offer',
@@ -455,7 +484,9 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
           'sdp': answer.sdp,
           'sdp_type': answer.type,
         });
-        _markConnected();
+        if (mounted && !_connected) {
+          setState(() => _statusText = 'Connecting audio & video...');
+        }
       }
     } else if (type == 'call_answer') {
       final pc = _pc;
@@ -468,7 +499,9 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
           await pc.addCandidate(c);
         }
         _pendingCandidates.clear();
-        _markConnected();
+        if (mounted && !_connected) {
+          setState(() => _statusText = 'Connecting audio & video...');
+        }
       }
     } else if (type == 'call_ice') {
       final raw = event['candidate'];
@@ -583,7 +616,13 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
               _remoteRenderer,
               objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
             )
-          else
+          else ...[
+            if (!widget.isVideo)
+              Positioned(
+                width: 1,
+                height: 1,
+                child: RTCVideoView(_remoteRenderer),
+              ),
             Container(
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
@@ -627,6 +666,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
                 ),
               ),
             ),
+          ],
           if (widget.isVideo && !_cameraOff)
             Positioned(
               top: MediaQuery.paddingOf(context).top + 16,

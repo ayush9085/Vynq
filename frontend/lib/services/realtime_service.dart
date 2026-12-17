@@ -32,6 +32,13 @@ class RealtimeService {
     await _openSocket();
   }
 
+  Future<bool> ensureConnected() async {
+    _shouldRun = true;
+    if (_channel != null) return true;
+    await _openSocket();
+    return _channel != null;
+  }
+
   void disconnect() {
     _shouldRun = false;
     _retryAttempt = 0;
