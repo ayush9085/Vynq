@@ -219,7 +219,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
+    if (TickerMode.valuesOf(context).enabled) {
+      Theme.of(context);
+    }
     final reduce = VynkMotion.reduceMotion(context);
     final canPop = Navigator.of(context).canPop();
     final qNormalized = _query.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();

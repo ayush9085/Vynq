@@ -102,7 +102,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
+    if (TickerMode.valuesOf(context).enabled) {
+      Theme.of(context);
+    }
     final reduce = VynkMotion.reduceMotion(context);
 
     return Scaffold(

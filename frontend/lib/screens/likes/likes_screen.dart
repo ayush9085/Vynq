@@ -140,7 +140,9 @@ class _LikesScreenState extends State<LikesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    Theme.of(context);
+    if (TickerMode.valuesOf(context).enabled) {
+      Theme.of(context);
+    }
     final reduce = VynkMotion.reduceMotion(context);
 
     return Scaffold(

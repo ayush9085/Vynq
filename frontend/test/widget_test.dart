@@ -336,13 +336,15 @@ void main() {
     await tester.runAsync(() async {
       await tester.tap(find.byKey(btnKey));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
       await tester.pump(const Duration(milliseconds: 50));
     });
 
     expect(VynkThemeController.instance.isDarkNotifier.value, isFalse);
     expect(find.byType(RawImage), findsOneWidget);
 
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
     expect(find.byType(RawImage), findsNothing);
   });

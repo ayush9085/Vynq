@@ -104,8 +104,13 @@ class VynkColors {
   ];
 }
 
+ThemeData? _cachedDarkTheme;
+ThemeData? _cachedLightTheme;
+
 ThemeData buildTheme({bool? isDark}) {
   final dark = isDark ?? VynkColors.isDark;
+  if (dark && _cachedDarkTheme != null) return _cachedDarkTheme!;
+  if (!dark && _cachedLightTheme != null) return _cachedLightTheme!;
   final bg = dark ? const Color(0xFF0D0D0D) : const Color(0xFFFAF9FB);
   final surface = dark ? const Color(0xFF1A1A2E) : const Color(0xFFFFFFFF);
   final surfaceLight = dark ? const Color(0xFF252542) : const Color(0xFFF3F1F6);
@@ -115,7 +120,7 @@ ThemeData buildTheme({bool? isDark}) {
   final textMuted = dark ? const Color(0xFF6B7280) : const Color(0xFF837F96);
   final borderSubtle = dark ? const Color(0x1FFFFFFF) : const Color(0x1A161421);
 
-  return ThemeData(
+  final result = ThemeData(
     useMaterial3: true,
     brightness: dark ? Brightness.dark : Brightness.light,
     scaffoldBackgroundColor: bg,
@@ -279,6 +284,12 @@ ThemeData buildTheme({bool? isDark}) {
       elevation: 0,
     ),
   );
+  if (dark) {
+    _cachedDarkTheme = result;
+  } else {
+    _cachedLightTheme = result;
+  }
+  return result;
 }
 
 /// Glass-effect container decoration

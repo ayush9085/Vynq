@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'motion.dart';
@@ -98,11 +98,11 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 520),
     );
     _curve = CurvedAnimation(
       parent: _controller,
-      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+      curve: Curves.easeInOutCubic,
     );
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed ||
@@ -138,6 +138,15 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
     prev?.dispose();
   }
 
+  Future<void> _waitPostFrame() {
+    final c = Completer<void>();
+    WidgetsBinding.instance.scheduleFrame();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!c.isCompleted) c.complete();
+    });
+    return c.future;
+  }
+
   Future<void> _performWipe(Offset origin, VoidCallback applySwitch) async {
     if (_animating) {
       _controller.stop();
@@ -151,7 +160,7 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
       var boundary = VynkThemeController.instance.boundaryKey.currentContext
           ?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary != null && boundary.debugNeedsPaint) {
-        await SchedulerBinding.instance.endOfFrame;
+        await _waitPostFrame();
         if (!mounted) {
           applySwitch();
           return;
@@ -159,12 +168,8 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
         boundary = VynkThemeController.instance.boundaryKey.currentContext
             ?.findRenderObject() as RenderRepaintBoundary?;
       }
-      if (boundary != null && boundary.hasSize && !boundary.debugNeedsPaint) {
-        try {
-          captured = boundary.toImageSync(pixelRatio: 1.0);
-        } catch (_) {
-          captured = await boundary.toImage(pixelRatio: 1.0);
-        }
+      if (boundary != null && boundary.hasSize) {
+        captured = await boundary.toImage(pixelRatio: 1.0);
       }
     } catch (_) {
       captured = null;
@@ -182,14 +187,17 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
       _animating = true;
     });
 
-    // Flip live theme in the same frame underneath the opaque old snapshot,
-    // then expand the reveal hole once that new-theme frame has painted.
+    // Flip live theme while the captured old-theme overlay completely covers the screen.
     applySwitch();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _animating) {
-        _controller.forward(from: 0);
-      }
-    });
+
+    // Let 2 frames settle (UI build + GPU raster of the new theme underneath)
+    // before starting the animation timer so zero frames of the wipe are skipped.
+    await _waitPostFrame();
+    if (!mounted || !_animating) return;
+    await _waitPostFrame();
+    if (mounted && _animating) {
+      _controller.forward(from: 0);
+    }
   }
 
   @override

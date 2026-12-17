@@ -447,7 +447,7 @@ class VynkGlassCard extends StatelessWidget {
         color: resolvedFill,
         borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(
-          color: borderColor ?? Colors.white.withValues(alpha: 0.12),
+          color: borderColor ?? VynkColors.borderSubtle,
           width: borderWidth,
         ),
         boxShadow: boxShadow ??
