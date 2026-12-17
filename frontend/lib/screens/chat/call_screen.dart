@@ -276,7 +276,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   void initState() {
     super.initState();
     CallSessionTracker.active = true;
-    _speakerOn = widget.isVideo;
+    _speakerOn = true;
     _statusText = widget.isIncoming ? 'Connecting...' : 'Calling...';
     _wsSub = RealtimeService.instance.events.listen(_onWsEvent);
     _start();
@@ -364,7 +364,11 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       'iceServers': [
         {'urls': 'stun:stun.l.google.com:19302'},
         {'urls': 'stun:stun1.l.google.com:19302'},
+        {'urls': 'stun:stun2.l.google.com:19302'},
+        {'urls': 'stun:stun.cloudflare.com:3478'},
       ],
+      'sdpSemantics': 'unified-plan',
+      'iceCandidatePoolSize': 10,
     };
     final pc = await createPeerConnection(config);
     _pc = pc;
@@ -406,16 +410,18 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     };
 
     pc.onIceConnectionState = (state) {
+      debugPrint('[VynkCall] ICE state: $state');
       if (!mounted) return;
       if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
         _markConnected();
       } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
-        _finishWithStatus('Connection failed');
+        _finishWithStatus('Connection failed — try same Wi-Fi');
       }
     };
 
     pc.onConnectionState = (state) {
+      debugPrint('[VynkCall] Peer state: $state');
       if (!mounted) return;
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _markConnected();
@@ -430,6 +436,9 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     if (_connected) return;
     _ringTimeout?.cancel();
     _connected = true;
+    if (!kIsWeb) {
+      Helper.setSpeakerphoneOn(_speakerOn);
+    }
     _durationTimer?.cancel();
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -509,7 +518,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
         final candidate = RTCIceCandidate(
           raw['candidate']?.toString(),
           raw['sdpMid']?.toString(),
-          raw['sdpMLineIndex'] as int?,
+          (raw['sdpMLineIndex'] as num?)?.toInt(),
         );
         if (_remoteDescSet && _pc != null) {
           await _pc!.addCandidate(candidate);
