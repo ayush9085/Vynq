@@ -47,6 +47,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool? _blindModeOverride;
   bool? _isPausedOverride;
   bool? _verifiedOverride;
+  bool? _allowVoiceCallsOverride;
+  bool? _allowVideoCallsOverride;
   List<Map<String, String>>? _promptsOverride;
 
   @override
@@ -272,6 +274,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               isPaused: _isPausedOverride ?? fetched.isPaused,
               isVerified: _verifiedOverride ?? fetched.isVerified,
               lastActiveAt: fetched.lastActiveAt,
+              allowVoiceCalls:
+                  _allowVoiceCallsOverride ?? fetched.allowVoiceCalls,
+              allowVideoCalls:
+                  _allowVideoCallsOverride ?? fetched.allowVideoCalls,
             );
             final isVerified = user.isVerified || _verified;
             final completion = _completion(user);
@@ -776,6 +782,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onChanged: (v) {
                           setState(() => _quietHours = v);
                           _setBoolPref('vynk_pref_quiet_hours', v);
+                        },
+                      ),
+                      const Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Voice Calls',
+                        subtitle:
+                            "Turn off if you don't want to get voice calls from someone",
+                        value: user.allowVoiceCalls,
+                        onChanged: (v) async {
+                          setState(() => _allowVoiceCallsOverride = v);
+                          try {
+                            await _api.updateProfile(allowVoiceCalls: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      const Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Video Calls',
+                        subtitle:
+                            "Turn off if you don't want to get video calls from someone",
+                        value: user.allowVideoCalls,
+                        onChanged: (v) async {
+                          setState(() => _allowVideoCallsOverride = v);
+                          try {
+                            await _api.updateProfile(allowVideoCalls: v);
+                          } catch (_) {}
                         },
                       ),
                       const Divider(color: VynkColors.borderSubtle, height: 18),

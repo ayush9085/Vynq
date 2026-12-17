@@ -1,11 +1,16 @@
 import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 
 import '../../models/api_models.dart';
 import '../../motion.dart';
@@ -16,6 +21,7 @@ import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../utils/vynk_time.dart';
 import '../../widgets/vynk_components.dart';
+import 'call_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   final String otherUserId;
@@ -48,6 +54,19 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _hasText = false;
   bool _loading = true;
   bool _uploadingImage = false;
+  bool _uploadingAudio = false;
+  bool _recordingVoice = false;
+  int _recordSeconds = 0;
+  Timer? _recordTimer;
+  AudioRecorder? _recorder;
+  AudioPlayer? _audioPlayer;
+  StreamSubscription<PlayerState>? _playerStateSub;
+  StreamSubscription<Duration>? _playerPosSub;
+  StreamSubscription<Duration>? _playerDurSub;
+  String? _playingAudioId;
+  bool _isPlayingAudio = false;
+  Duration _playPos = Duration.zero;
+  Duration _playDur = Duration.zero;
   bool _otherTyping = false;
   bool _searching = false;
   String _searchQuery = '';
@@ -123,6 +142,16 @@ class _ChatScreenState extends State<ChatScreen> {
     _pollTimer?.cancel();
     _typingIdleTimer?.cancel();
     _otherTypingClearTimer?.cancel();
+    _recordTimer?.cancel();
+    _playerStateSub?.cancel();
+    _playerPosSub?.cancel();
+    _playerDurSub?.cancel();
+    try {
+      _recorder?.dispose();
+    } catch (_) {}
+    try {
+      _audioPlayer?.dispose();
+    } catch (_) {}
     _messageController.removeListener(_onTextChanged);
     _messageController.dispose();
     _searchController.dispose();
@@ -325,6 +354,8 @@ class _ChatScreenState extends State<ChatScreen> {
       time: _formatMessageTime(m.timestamp),
       read: m.read,
       imageId: m.imageId,
+      audioId: m.audioId,
+      audioDurationMs: m.audioDurationMs,
       replyTo: m.replyTo,
       reactions: m.reactions,
       edited: m.edited,
@@ -363,12 +394,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _sendMessage({
     String? imageId,
+    String? audioId,
+    int? audioDurationMs,
     bool viewOnce = false,
     Map<String, dynamic>? meta,
     String? overrideText,
   }) async {
     final text = overrideText ?? _messageController.text.trim();
-    if (text.isEmpty && imageId == null && meta == null) return;
+    if (text.isEmpty && imageId == null && audioId == null && meta == null) return;
 
     HapticFeedback.lightImpact();
     final reply = _replyTarget;
@@ -381,6 +414,8 @@ class _ChatScreenState extends State<ChatScreen> {
     await _dispatchMessage(
       text,
       imageId: imageId,
+      audioId: audioId,
+      audioDurationMs: audioDurationMs,
       viewOnce: viewOnce,
       meta: meta,
       replyToId: reply?.id,
@@ -389,8 +424,204 @@ class _ChatScreenState extends State<ChatScreen> {
           : {
               'message_id': reply.id,
               'sender_name': reply.isMe ? 'You' : widget.otherUserName,
-              'content': reply.text.isNotEmpty ? reply.text : '📷 Photo',
+              'content': reply.text.isNotEmpty
+                  ? reply.text
+                  : (reply.audioId != null ? '🎤 Voice note' : '📷 Photo'),
             },
+    );
+  }
+
+  Future<void> _startVoiceRecording() async {
+    if (_recordingVoice || _uploadingAudio) return;
+    try {
+      final recorder = _recorder ??= AudioRecorder();
+      final permitted = await recorder.hasPermission();
+      if (!permitted) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Microphone permission is required for voice notes.')),
+        );
+        return;
+      }
+
+      String path = '';
+      if (!kIsWeb) {
+        final dir = await getTemporaryDirectory();
+        path = '${dir.path}/vynk_voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      }
+
+      await recorder.start(
+        RecordConfig(
+          encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc,
+          bitRate: 96000,
+          sampleRate: 44100,
+        ),
+        path: path,
+      );
+      HapticFeedback.mediumImpact();
+      _recordTimer?.cancel();
+      setState(() {
+        _recordingVoice = true;
+        _recordSeconds = 0;
+      });
+      _recordTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (!mounted) {
+          t.cancel();
+          return;
+        }
+        setState(() => _recordSeconds++);
+        if (_recordSeconds >= 120) {
+          _stopAndSendVoice();
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _recordingVoice = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Future<void> _cancelVoiceRecording() async {
+    _recordTimer?.cancel();
+    try {
+      await _recorder?.cancel();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _recordingVoice = false;
+        _recordSeconds = 0;
+      });
+    }
+  }
+
+  Future<void> _stopAndSendVoice() async {
+    _recordTimer?.cancel();
+    final durationMs = (_recordSeconds * 1000).clamp(500, 120000);
+    setState(() {
+      _recordingVoice = false;
+      _uploadingAudio = true;
+    });
+    try {
+      final path = await _recorder?.stop();
+      if (path == null || path.isEmpty) {
+        if (mounted) setState(() => _uploadingAudio = false);
+        return;
+      }
+      Uint8List bytes;
+      String ct;
+      if (kIsWeb) {
+        final resp = await http.get(Uri.parse(path));
+        bytes = resp.bodyBytes;
+        ct = 'audio/webm';
+      } else {
+        bytes = await XFile(path).readAsBytes();
+        ct = 'audio/mp4';
+      }
+      if (bytes.lengthInBytes < 64) {
+        if (mounted) setState(() => _uploadingAudio = false);
+        return;
+      }
+      final audioId = await _api.uploadChatAudio(
+        bytes,
+        contentType: ct,
+        durationMs: durationMs,
+      );
+      if (!mounted) return;
+      setState(() => _uploadingAudio = false);
+      await _sendMessage(audioId: audioId, audioDurationMs: durationMs);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _uploadingAudio = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Future<void> _togglePlayAudio(_UiMessage msg) async {
+    final audioId = msg.audioId;
+    if (audioId == null) return;
+    HapticFeedback.selectionClick();
+    final player = _ensureAudioPlayer();
+    if (_playingAudioId == audioId && _isPlayingAudio) {
+      await player.pause();
+      return;
+    }
+    if (_playingAudioId == audioId && !_isPlayingAudio) {
+      await player.resume();
+      return;
+    }
+    setState(() {
+      _playingAudioId = audioId;
+      _playPos = Duration.zero;
+      _playDur = Duration(milliseconds: msg.audioDurationMs ?? 0);
+    });
+    await player.stop();
+    await player.play(UrlSource(VynkImages.chatAudioUrl(audioId)));
+  }
+
+  AudioPlayer _ensureAudioPlayer() {
+    if (_audioPlayer != null) return _audioPlayer!;
+    final p = AudioPlayer();
+    _audioPlayer = p;
+    _playerStateSub = p.onPlayerStateChanged.listen((state) {
+      if (!mounted) return;
+      setState(() {
+        _isPlayingAudio = state == PlayerState.playing;
+        if (state == PlayerState.completed) {
+          _playPos = Duration.zero;
+          _isPlayingAudio = false;
+        }
+      });
+    });
+    _playerPosSub = p.onPositionChanged.listen((pos) {
+      if (mounted) setState(() => _playPos = pos);
+    });
+    _playerDurSub = p.onDurationChanged.listen((dur) {
+      if (mounted && dur.inMilliseconds > 0) setState(() => _playDur = dur);
+    });
+    return p;
+  }
+
+  void _startCall(bool isVideo) {
+    HapticFeedback.mediumImpact();
+    final meta = _otherMatchItem;
+    if (meta != null) {
+      if (isVideo && !meta.allowVideoCalls) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${widget.otherUserName} has turned off video calls in settings.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (!isVideo && !meta.allowVoiceCalls) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${widget.otherUserName} has turned off voice calls in settings.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => VynkCallScreen(
+          otherUserId: widget.otherUserId,
+          otherUserName: widget.otherUserName,
+          otherUserPhotoVersion: _resolvedPhotoVersion,
+          callId: 'call_${DateTime.now().microsecondsSinceEpoch}',
+          isVideo: isVideo,
+          isIncoming: false,
+        ),
+      ),
     );
   }
 
@@ -514,6 +745,8 @@ class _ChatScreenState extends State<ChatScreen> {
     String text, {
     String? replaceLocalId,
     String? imageId,
+    String? audioId,
+    int? audioDurationMs,
     bool viewOnce = false,
     Map<String, dynamic>? meta,
     String? replyToId,
@@ -541,6 +774,8 @@ class _ChatScreenState extends State<ChatScreen> {
             time: 'Sending...',
             pending: true,
             imageId: imageId,
+            audioId: audioId,
+            audioDurationMs: audioDurationMs,
             viewOnce: viewOnce,
             meta: meta,
             replyTo: replyPreview,
@@ -555,6 +790,8 @@ class _ChatScreenState extends State<ChatScreen> {
         receiverId: widget.otherUserId,
         content: text,
         imageId: imageId,
+        audioId: audioId,
+        audioDurationMs: audioDurationMs,
         replyToId: replyToId,
         viewOnce: viewOnce,
         meta: meta,
@@ -1447,10 +1684,35 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Voice call',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+            icon: const Icon(
+              Icons.call_outlined,
+              color: VynkColors.textPrimary,
+              size: 21,
+            ),
+            onPressed: () => _startCall(false),
+          ),
+          IconButton(
+            tooltip: 'Video call',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+            icon: const Icon(
+              Icons.videocam_outlined,
+              color: VynkColors.textPrimary,
+              size: 23,
+            ),
+            onPressed: () => _startCall(true),
+          ),
+          IconButton(
             tooltip: _searching ? 'Close search' : 'Search messages',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
             icon: Icon(
               _searching ? Icons.close_rounded : Icons.search_rounded,
               color: VynkColors.textPrimary,
+              size: 21,
             ),
             onPressed: () {
               setState(() {
@@ -1685,111 +1947,193 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               ),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Send photo',
-                    onPressed: _uploadingImage ? null : _showPhotoSourceSheet,
-                    icon: _uploadingImage
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+              child: _recordingVoice
+                  ? Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Cancel voice note',
+                          onPressed: _cancelVoiceRecording,
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: VynkColors.nope,
+                          ),
+                        ),
+                        Container(
+                          width: 9,
+                          height: 9,
+                          decoration: const BoxDecoration(
+                            color: VynkColors.nope,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Recording · ${(_recordSeconds ~/ 60).toString().padLeft(2, '0')}:${(_recordSeconds % 60).toString().padLeft(2, '0')}',
+                            style: GoogleFonts.outfit(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        VynkScaleTap(
+                          onTap: _stopAndSendVoice,
+                          child: Container(
+                            width: 48,
+                            height: 48,
+                            decoration: const BoxDecoration(
+                              gradient: VynkColors.heroGradient,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.send_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Send photo',
+                          onPressed:
+                              _uploadingImage ? null : _showPhotoSourceSheet,
+                          icon: _uploadingImage
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(
+                                  Icons.add_photo_alternate_rounded,
+                                  color: VynkColors.textSecondary,
+                                ),
+                        ),
+                        IconButton(
+                          tooltip: 'Sparks & mini-games',
+                          onPressed: _showSparkMenu,
+                          icon: const Icon(
+                            Icons.auto_awesome_rounded,
+                            color: VynkColors.primaryLight,
+                          ),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: _messageController,
+                            focusNode: _inputFocus,
+                            textInputAction: TextInputAction.send,
+                            style: GoogleFonts.outfit(
+                              color: Colors.white,
+                              fontSize: 14,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'Type a message...',
+                              hintStyle: GoogleFonts.outfit(
+                                color: VynkColors.textMuted,
+                                fontSize: 14,
+                              ),
+                              filled: true,
+                              fillColor: VynkColors.background,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: const BorderSide(
+                                  color: VynkColors.primary,
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                            onSubmitted: (_) => _sendMessage(),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (_hasText)
+                          Semantics(
+                            button: true,
+                            enabled: _hasText,
+                            label: 'Send message',
+                            child: VynkScaleTap(
+                              onTap: () => _sendMessage(),
+                              pressedScale: 0.92,
+                              enableHaptic: false,
+                              child: Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  gradient: VynkColors.heroGradient,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: VynkColors.primary
+                                          .withValues(alpha: 0.35),
+                                      blurRadius: 10,
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(
+                                  Icons.send_rounded,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
                           )
-                        : const Icon(
-                            Icons.add_photo_alternate_rounded,
-                            color: VynkColors.textSecondary,
-                          ),
-                  ),
-                  IconButton(
-                    tooltip: 'Sparks & mini-games',
-                    onPressed: _showSparkMenu,
-                    icon: const Icon(
-                      Icons.auto_awesome_rounded,
-                      color: VynkColors.primaryLight,
-                    ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _messageController,
-                      focusNode: _inputFocus,
-                      textInputAction: TextInputAction.send,
-                      style: GoogleFonts.outfit(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        hintText: 'Type a message...',
-                        hintStyle: GoogleFonts.outfit(
-                          color: VynkColors.textMuted,
-                          fontSize: 14,
-                        ),
-                        filled: true,
-                        fillColor: VynkColors.background,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide(
-                            color: Colors.white.withValues(alpha: 0.08),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide(
-                            color: Colors.white.withValues(alpha: 0.08),
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: const BorderSide(
-                            color: VynkColors.primary,
-                            width: 1.5,
-                          ),
-                        ),
-                      ),
-                      onSubmitted: (_) => _sendMessage(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Semantics(
-                    button: true,
-                    enabled: _hasText,
-                    label: 'Send message',
-                    child: VynkScaleTap(
-                      onTap: _hasText ? () => _sendMessage() : null,
-                      pressedScale: 0.92,
-                      enableHaptic: false,
-                      child: AnimatedContainer(
-                        duration: VynkMotion.resolve(context, VynkMotion.fast),
-                        curve: VynkMotion.easeOut,
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          gradient: _hasText ? VynkColors.heroGradient : null,
-                          color: _hasText ? null : VynkColors.surfaceLight,
-                          shape: BoxShape.circle,
-                          boxShadow: _hasText
-                              ? [
-                                  BoxShadow(
-                                    color: VynkColors.primary
-                                        .withValues(alpha: 0.35),
-                                    blurRadius: 10,
+                        else
+                          Semantics(
+                            button: true,
+                            label: 'Record voice note',
+                            child: VynkScaleTap(
+                              onTap: _uploadingAudio
+                                  ? null
+                                  : _startVoiceRecording,
+                              pressedScale: 0.92,
+                              child: Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: VynkColors.surfaceLight,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color:
+                                        VynkColors.primary.withValues(alpha: 0.35),
                                   ),
-                                ]
-                              : null,
-                        ),
-                        child: Icon(
-                          Icons.send_rounded,
-                          color: _hasText
-                              ? Colors.white
-                              : VynkColors.textMuted,
-                          size: 20,
-                        ),
-                      ),
+                                ),
+                                child: _uploadingAudio
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(13),
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.mic_rounded,
+                                        color: VynkColors.primaryLight,
+                                        size: 22,
+                                      ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
@@ -2006,6 +2350,10 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
                 if (msg.text.isNotEmpty) const SizedBox(height: 8),
+              ],
+              if (msg.audioId != null) ...[
+                _buildVoiceNoteContent(msg),
+                if (msg.text.isNotEmpty) const SizedBox(height: 6),
               ],
               if (msg.meta != null) ...[
                 _buildInteractiveMeta(msg),
@@ -2482,6 +2830,69 @@ class _ChatScreenState extends State<ChatScreen> {
       style: GoogleFonts.outfit(color: Colors.white, fontSize: 14),
     );
   }
+
+  Widget _buildVoiceNoteContent(_UiMessage msg) {
+    final audioId = msg.audioId!;
+    final isCurrent = _playingAudioId == audioId;
+    final playing = isCurrent && _isPlayingAudio;
+    final totalMs = isCurrent && _playDur.inMilliseconds > 0
+        ? _playDur.inMilliseconds
+        : (msg.audioDurationMs ?? 0);
+    final posMs = isCurrent ? _playPos.inMilliseconds : 0;
+    final progress = totalMs > 0 ? (posMs / totalMs).clamp(0.0, 1.0) : 0.0;
+    final shownSecs = ((isCurrent && playing ? posMs : totalMs) / 1000).round();
+    final mins = (shownSecs ~/ 60).toString();
+    final secs = (shownSecs % 60).toString().padLeft(2, '0');
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onTap: msg.pending ? null : () => _togglePlayAudio(msg),
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.2),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        SizedBox(
+          width: 120,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 4,
+                  backgroundColor: Colors.white.withValues(alpha: 0.25),
+                  valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$mins:$secs · Voice note',
+                style: GoogleFonts.outfit(
+                  color: Colors.white70,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _UiMessage {
@@ -2494,6 +2905,8 @@ class _UiMessage {
   final String? errorText;
   final bool read;
   final String? imageId;
+  final String? audioId;
+  final int? audioDurationMs;
   final Map<String, dynamic>? replyTo;
   final List<Map<String, String>> reactions;
   final bool edited;
@@ -2512,6 +2925,8 @@ class _UiMessage {
     this.errorText,
     this.read = false,
     this.imageId,
+    this.audioId,
+    this.audioDurationMs,
     this.replyTo,
     this.reactions = const [],
     this.edited = false,
@@ -2531,6 +2946,8 @@ class _UiMessage {
     String? errorText,
     bool? read,
     String? imageId,
+    String? audioId,
+    int? audioDurationMs,
     Map<String, dynamic>? replyTo,
     List<Map<String, String>>? reactions,
     bool? edited,
@@ -2549,6 +2966,8 @@ class _UiMessage {
       errorText: errorText ?? this.errorText,
       read: read ?? this.read,
       imageId: imageId ?? this.imageId,
+      audioId: audioId ?? this.audioId,
+      audioDurationMs: audioDurationMs ?? this.audioDurationMs,
       replyTo: replyTo ?? this.replyTo,
       reactions: reactions ?? this.reactions,
       edited: edited ?? this.edited,

@@ -67,6 +67,8 @@ class MatchItem {
   final String? lastActiveAt;
   final bool isSaved;
   final bool isVerified;
+  final bool allowVoiceCalls;
+  final bool allowVideoCalls;
 
   MatchItem({
     required this.matchUserId,
@@ -91,6 +93,8 @@ class MatchItem {
     this.lastActiveAt,
     this.isSaved = false,
     this.isVerified = false,
+    this.allowVoiceCalls = true,
+    this.allowVideoCalls = true,
   });
 
   bool get shouldBlurPhoto => blindMode && messageCount < 3;
@@ -125,6 +129,8 @@ class MatchItem {
       lastActiveAt: json['last_active_at'] as String?,
       isSaved: (json['is_saved'] as bool?) ?? false,
       isVerified: (json['is_verified'] as bool?) ?? false,
+      allowVoiceCalls: (json['allow_voice_calls'] as bool?) ?? true,
+      allowVideoCalls: (json['allow_video_calls'] as bool?) ?? true,
     );
   }
 }
@@ -154,6 +160,8 @@ class UserProfile {
   final bool isPaused;
   final bool isVerified;
   final String? lastActiveAt;
+  final bool allowVoiceCalls;
+  final bool allowVideoCalls;
 
   UserProfile({
     required this.id,
@@ -180,6 +188,8 @@ class UserProfile {
     this.isPaused = false,
     this.isVerified = false,
     this.lastActiveAt,
+    this.allowVoiceCalls = true,
+    this.allowVideoCalls = true,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -214,6 +224,8 @@ class UserProfile {
       isPaused: (json['is_paused'] as bool?) ?? false,
       isVerified: (json['is_verified'] as bool?) ?? false,
       lastActiveAt: json['last_active_at'] as String?,
+      allowVoiceCalls: (json['allow_voice_calls'] as bool?) ?? true,
+      allowVideoCalls: (json['allow_video_calls'] as bool?) ?? true,
     );
   }
 }
@@ -229,6 +241,8 @@ class ChatMessage {
   final String senderName;
   final bool read;
   final String? imageId;
+  final String? audioId;
+  final int? audioDurationMs;
   final Map<String, dynamic>? replyTo;
   final List<Map<String, String>> reactions;
   final bool edited;
@@ -246,6 +260,8 @@ class ChatMessage {
     this.senderName = '',
     this.read = false,
     this.imageId,
+    this.audioId,
+    this.audioDurationMs,
     this.replyTo,
     this.reactions = const [],
     this.edited = false,
@@ -266,6 +282,8 @@ class ChatMessage {
       senderName: (json['sender_name'] as String?) ?? '',
       read: (json['read'] as bool?) ?? false,
       imageId: json['image_id'] as String?,
+      audioId: json['audio_id'] as String?,
+      audioDurationMs: json['audio_duration_ms'] as int?,
       replyTo: json['reply_to'] as Map<String, dynamic>?,
       reactions: rawReactions
           .whereType<Map>()

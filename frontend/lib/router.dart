@@ -52,7 +52,10 @@ CustomTransitionPage<void> _vynkPage({
   );
 }
 
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
 final router = GoRouter(
+  navigatorKey: rootNavigatorKey,
   initialLocation: '/',
   redirect: (context, state) async {
     final location = state.matchedLocation;

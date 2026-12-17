@@ -209,6 +209,8 @@ class ApiService {
     List<Map<String, String>>? prompts,
     bool? blindMode,
     bool? isPaused,
+    bool? allowVoiceCalls,
+    bool? allowVideoCalls,
   }) async {
     final headers = await _authHeaders();
     final body = <String, dynamic>{
@@ -229,6 +231,8 @@ class ApiService {
       'prompts': ?prompts,
       'blind_mode': ?blindMode,
       'is_paused': ?isPaused,
+      'allow_voice_calls': ?allowVoiceCalls,
+      'allow_video_calls': ?allowVideoCalls,
     };
 
     final response = await http.patch(
@@ -487,10 +491,34 @@ class ApiService {
     return data['image_id'] as String;
   }
 
+  Future<String> uploadChatAudio(
+    Uint8List bytes, {
+    String contentType = 'audio/mp4',
+    int durationMs = 0,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/chat/upload-audio'),
+      headers: headers,
+      body: jsonEncode({
+        'audio_base64': base64Encode(bytes),
+        'content_type': contentType,
+        'duration_ms': durationMs,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return data['audio_id'] as String;
+  }
+
   Future<ChatMessage> sendMessage({
     required String receiverId,
     String content = '',
     String? imageId,
+    String? audioId,
+    int? audioDurationMs,
     String? replyToId,
     bool viewOnce = false,
     Map<String, dynamic>? meta,
@@ -504,6 +532,8 @@ class ApiService {
         'receiver_id': receiverId,
         'content': content,
         'image_id': ?imageId,
+        'audio_id': ?audioId,
+        'audio_duration_ms': ?audioDurationMs,
         'reply_to_id': ?replyToId,
         if (viewOnce) 'view_once': true,
         'meta': ?meta,

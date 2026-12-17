@@ -48,4 +48,8 @@ class VynkImages {
   static String chatImageUrl(String imageId) {
     return '${ApiService.baseUrl}/api/chat/image/$imageId';
   }
+
+  static String chatAudioUrl(String audioId) {
+    return '${ApiService.baseUrl}/api/chat/audio/$audioId';
+  }
 }

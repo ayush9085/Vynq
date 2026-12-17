@@ -65,12 +65,20 @@ class UpdateProfileRequest(BaseModel):
     prompts: list[dict[str, str]] | None = None
     blind_mode: bool | None = None
     is_paused: bool | None = None
+    allow_voice_calls: bool | None = None
+    allow_video_calls: bool | None = None
 
 
 class PhotoUploadRequest(BaseModel):
     image_base64: str = Field(min_length=16, max_length=3_000_000)
     content_type: str = Field(default="image/jpeg", max_length=40)
     set_primary: bool = False
+
+
+class ChatAudioUploadRequest(BaseModel):
+    audio_base64: str = Field(min_length=16, max_length=4_500_000)
+    content_type: str = Field(default="audio/m4a", max_length=60)
+    duration_ms: int = Field(default=0, ge=0, le=300_000)
 
 
 class AuthResponse(BaseModel):
@@ -127,6 +135,8 @@ class UserPublic(BaseModel):
     is_paused: bool = False
     is_verified: bool = False
     last_active_at: str | None = None
+    allow_voice_calls: bool = True
+    allow_video_calls: bool = True
 
 
 class MatchResult(BaseModel):
@@ -152,6 +162,8 @@ class MatchResult(BaseModel):
     last_active_at: str | None = None
     is_saved: bool = False
     is_verified: bool = False
+    allow_voice_calls: bool = True
+    allow_video_calls: bool = True
 
 
 class NotificationEvent(BaseModel):
@@ -188,6 +200,8 @@ class ChatMessageRequest(BaseModel):
     receiver_id: str
     content: str = Field(default="", max_length=2000)
     image_id: str | None = None
+    audio_id: str | None = None
+    audio_duration_ms: int | None = None
     reply_to_id: str | None = None
     view_once: bool = False
     meta: dict[str, Any] | None = None
@@ -214,6 +228,8 @@ class ChatMessageResponse(BaseModel):
     sender_name: str = ""
     read: bool = False
     image_id: str | None = None
+    audio_id: str | None = None
+    audio_duration_ms: int | None = None
     reply_to: dict[str, Any] | None = None
     reactions: list[dict[str, str]] = Field(default_factory=list)
     edited: bool = False
@@ -293,4 +309,6 @@ def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
         "is_paused": bool(doc.get("is_paused", False)),
         "is_verified": bool(doc.get("is_verified", False)),
         "last_active_at": doc.get("last_active_at"),
+        "allow_voice_calls": bool(doc.get("allow_voice_calls", True)),
+        "allow_video_calls": bool(doc.get("allow_video_calls", True)),
     }

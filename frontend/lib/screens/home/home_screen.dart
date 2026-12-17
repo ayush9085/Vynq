@@ -30,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loading = true;
   UserProfile? _me;
   MatchItem? _topPick;
+  List<MatchItem> _curatedMatches = [];
   List<LikeReceivedItem> _likes = [];
   List<Conversation> _recentChats = [];
   String? _selectedMood;
@@ -94,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _me = me;
         _selectedMood = me?.moodTag;
         _topPick = matches.isNotEmpty ? matches.first : null;
+        _curatedMatches = matches.length > 1 ? matches.skip(1).take(6).toList() : [];
         _likes = likes;
         _recentChats = chats;
         _loading = false;
@@ -307,10 +309,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 12),
                   _loading
                       ? const VynkSkeletonBox(
-                          height: 230,
-                          borderRadius: 22,
+                          height: 330,
+                          borderRadius: 24,
                         )
                       : _buildTopPickCard(context),
+                  if (!_loading && _curatedMatches.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _sectionHeader(
+                      title: 'Curated For You',
+                      actionLabel: 'See deck',
+                      onAction: () => context.go('/home/matches'),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildCuratedStrip(context),
+                  ],
                   const SizedBox(height: 26),
 
                   // Who Liked You (Real incoming likes)
@@ -475,100 +487,158 @@ class _HomeScreenState extends State<HomeScreen> {
       fallbackSeed: pick.name,
     );
     final blurPhoto = pick.shouldBlurPhoto;
+    final quote = pick.prompts.isNotEmpty
+        ? '"${pick.prompts.first['answer'] ?? ''}"'
+        : (pick.bio?.isNotEmpty == true ? pick.bio! : pick.explanation);
 
     return Container(
       decoration: BoxDecoration(
         color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+        boxShadow: VynkColors.surfaceShadow(
+          opacity: 0.28,
+          blurRadius: 18,
+          offset: const Offset(0, 8),
+        ),
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(22),
-        onTap: () => context.push('/home/match-detail', extra: pick),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GestureDetector(
+            onTap: () => context.push('/home/match-detail', extra: pick),
+            child: SizedBox(
+              height: 292,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: SizedBox(
-                      width: 84,
-                      height: 100,
-                      child: ImageFiltered(
-                        imageFilter: blurPhoto
-                            ? ImageFilter.blur(sigmaX: 12, sigmaY: 12)
-                            : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-                        child: CachedNetworkImage(
-                          imageUrl: photoUrl,
-                          fit: BoxFit.cover,
-                          placeholder: (_, _) => Container(
-                            color: VynkColors.surfaceLight,
-                          ),
-                        ),
+                  ImageFiltered(
+                    imageFilter: blurPhoto
+                        ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
+                        : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                    child: CachedNetworkImage(
+                      imageUrl: photoUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => Container(
+                        color: VynkColors.surfaceLight,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x450B0A14),
+                          Colors.transparent,
+                          Color(0xD80B0A14),
+                          Color(0xFA0B0A14),
+                        ],
+                        stops: [0.0, 0.36, 0.74, 1.0],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 14,
+                    left: 14,
+                    right: 14,
+                    child: Row(
+                      children: [
+                        if (pick.isOnline)
+                          _OverlayChip(
+                            icon: Icons.circle,
+                            iconSize: 8,
+                            iconColor: VynkColors.success,
+                            label: 'Online now',
+                          )
+                        else if ((pick.locationTag ?? '').trim().isNotEmpty)
+                          _OverlayChip(
+                            icon: Icons.location_on_rounded,
+                            iconSize: 13,
+                            iconColor: Colors.white,
+                            label: pick.locationTag!.trim(),
+                          ),
+                        const Spacer(),
+                        VynkCompatibilityBadge(
+                          score: pick.compatibilityScore.toInt(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 14,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                pick.age != null
-                                    ? '${pick.name}, ${pick.age}'
-                                    : pick.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.outfit(
-                                  color: VynkColors.textPrimary,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 18,
-                                ),
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      pick.age != null
+                                          ? '${pick.name}, ${pick.age}'
+                                          : pick.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.outfit(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 23,
+                                        letterSpacing: -0.3,
+                                      ),
+                                    ),
+                                  ),
+                                  if (pick.isVerified) ...[
+                                    const SizedBox(width: 6),
+                                    const Icon(
+                                      Icons.verified_rounded,
+                                      color: VynkColors.success,
+                                      size: 18,
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
-                            VynkCompatibilityBadge(
-                              score: pick.compatibilityScore.toInt(),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            if (pick.username != null &&
-                                pick.username!.isNotEmpty) ...[
-                              Text(
-                                '@${pick.username}',
-                                style: GoogleFonts.outfit(
-                                  color: VynkColors.primaryLight,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
+                            const SizedBox(width: 8),
                             VynkPersonalityBadge(
                               mbti: pick.mbti,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ],
                         ),
+                        if ((pick.username ?? '').isNotEmpty ||
+                            (pick.moodTag ?? '').isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            [
+                              if ((pick.username ?? '').isNotEmpty)
+                                '@${pick.username}',
+                              if ((pick.moodTag ?? '').isNotEmpty)
+                                pick.moodTag!,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              color: Colors.white70,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         Text(
-                          pick.bio?.isNotEmpty == true
-                              ? pick.bio!
-                              : pick.explanation,
+                          quote,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.outfit(
-                            color: VynkColors.textSecondary,
-                            fontSize: 12.5,
+                            color: Colors.white.withValues(alpha: 0.9),
+                            fontSize: 13.5,
                             height: 1.35,
                           ),
                         ),
@@ -577,42 +647,159 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: VynkButton(
-                      label: 'View Profile',
-                      height: 44,
-                      variant: VynkButtonVariant.secondary,
-                      onPressed: () =>
-                          context.push('/home/match-detail', extra: pick),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: VynkButton(
+                    label: 'View Profile',
+                    height: 44,
+                    variant: VynkButtonVariant.secondary,
+                    onPressed: () =>
+                        context.push('/home/match-detail', extra: pick),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: VynkButton(
+                    label: 'Message',
+                    icon: Icons.chat_bubble_rounded,
+                    height: 44,
+                    onPressed: () => context.push(
+                      '/chat/${pick.matchUserId}',
+                      extra: {
+                        'name': pick.name,
+                        'mbti': pick.mbti,
+                        if (pick.photoVersion != null)
+                          'photoVersion': pick.photoVersion!,
+                        if (pick.username != null) 'username': pick.username!,
+                      },
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: VynkButton(
-                      label: 'Message',
-                      icon: Icons.chat_bubble_rounded,
-                      height: 44,
-                      onPressed: () => context.push(
-                        '/chat/${pick.matchUserId}',
-                        extra: {
-                          'name': pick.name,
-                          'mbti': pick.mbti,
-                          if (pick.photoVersion != null)
-                            'photoVersion': pick.photoVersion!,
-                          if (pick.username != null)
-                            'username': pick.username!,
-                        },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCuratedStrip(BuildContext context) {
+    return SizedBox(
+      height: 204,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: _curatedMatches.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          final m = _curatedMatches[index];
+          final photoUrl = VynkImages.userPhoto(
+            userId: m.matchUserId,
+            photoVersion: m.photoVersion,
+            fallbackSeed: m.name,
+          );
+          return VynkScaleTap(
+            onTap: () => context.push('/home/match-detail', extra: m),
+            child: Container(
+              width: 152,
+              decoration: BoxDecoration(
+                color: VynkColors.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ImageFiltered(
+                    imageFilter: m.shouldBlurPhoto
+                        ? ImageFilter.blur(sigmaX: 12, sigmaY: 12)
+                        : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                    child: CachedNetworkImage(
+                      imageUrl: photoUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) =>
+                          Container(color: VynkColors.surfaceLight),
+                    ),
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Color(0xDD0B0A14),
+                        ],
+                        stops: [0.45, 1.0],
                       ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.58),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${m.compatibilityScore.toInt()}%',
+                        style: GoogleFonts.outfit(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 10,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          m.age != null ? '${m.name}, ${m.age}' : m.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.outfit(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            m.mbti,
+                            if (m.isOnline) 'Online',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.outfit(
+                            color: Colors.white70,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -853,7 +1040,6 @@ class _HeaderIconButton extends StatelessWidget {
     );
   }
 }
-
 class _UtilityTile extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
@@ -911,7 +1097,6 @@ class _UtilityTile extends StatelessWidget {
     );
   }
 }
-
 class _ActivitySheet extends StatelessWidget {
   final void Function(NotificationEventModel event) onTapEvent;
 
@@ -1055,7 +1240,6 @@ class _ActivitySheet extends StatelessWidget {
     );
   }
 }
-
 class _SavedProfilesSheet extends StatefulWidget {
   final void Function(MatchItem match) onOpenMatch;
 
@@ -1182,6 +1366,47 @@ class _SavedProfilesSheetState extends State<_SavedProfilesSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _OverlayChip extends StatelessWidget {
+  final IconData icon;
+  final double iconSize;
+  final Color iconColor;
+  final String label;
+
+  const _OverlayChip({
+    required this.icon,
+    required this.iconSize,
+    required this.iconColor,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.56),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: iconSize, color: iconColor),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: GoogleFonts.outfit(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

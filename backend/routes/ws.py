@@ -117,6 +117,95 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
                             other_id,
                             {"type": "read_receipt", "reader_id": user_id},
                         )
+            elif event_type == "call_invite":
+                target_id = str(msg.get("to") or "")
+                call_id = str(msg.get("call_id") or "")
+                call_type = "video" if msg.get("call_type") == "video" else "voice"
+                if not target_id or not ObjectId.is_valid(target_id):
+                    continue
+                db = get_db()
+                target = await db.users.find_one(
+                    {"_id": ObjectId(target_id)},
+                    {"allow_voice_calls": 1, "allow_video_calls": 1},
+                )
+                if not target:
+                    await ws_manager.send_to_user(
+                        user_id,
+                        {
+                            "type": "call_rejected",
+                            "call_id": call_id,
+                            "reason": "not_found",
+                            "message": "User could not be reached",
+                        },
+                    )
+                    continue
+                allowed = (
+                    bool(target.get("allow_video_calls", True))
+                    if call_type == "video"
+                    else bool(target.get("allow_voice_calls", True))
+                )
+                if not allowed:
+                    label = "video calls" if call_type == "video" else "voice calls"
+                    await ws_manager.send_to_user(
+                        user_id,
+                        {
+                            "type": "call_rejected",
+                            "call_id": call_id,
+                            "reason": "calls_disabled",
+                            "message": f"User has turned off {label} in settings",
+                        },
+                    )
+                    continue
+                if not ws_manager.is_online(target_id):
+                    await ws_manager.send_to_user(
+                        user_id,
+                        {
+                            "type": "call_rejected",
+                            "call_id": call_id,
+                            "reason": "offline",
+                            "message": "User is currently offline",
+                        },
+                    )
+                    continue
+                caller = (
+                    await db.users.find_one(
+                        {"_id": ObjectId(user_id)},
+                        {"first_name": 1, "last_name": 1, "mbti": 1, "photo_version": 1},
+                    )
+                    if ObjectId.is_valid(user_id)
+                    else None
+                )
+                caller_name = (
+                    f"{caller.get('first_name', '')} {caller.get('last_name', '')}".strip()
+                    if caller
+                    else ""
+                ) or "Vynk Match"
+                await ws_manager.send_to_user(
+                    target_id,
+                    {
+                        "type": "call_invite",
+                        "call_id": call_id,
+                        "call_type": call_type,
+                        "caller_id": user_id,
+                        "caller_name": caller_name,
+                        "caller_mbti": (caller or {}).get("mbti") or "",
+                        "caller_photo_version": (caller or {}).get("photo_version"),
+                    },
+                )
+            elif event_type in (
+                "call_accept",
+                "call_decline",
+                "call_offer",
+                "call_answer",
+                "call_ice",
+                "call_end",
+            ):
+                target_id = str(msg.get("to") or "")
+                if target_id:
+                    forwarded = dict(msg)
+                    forwarded["sender_id"] = user_id
+                    forwarded.pop("to", None)
+                    await ws_manager.send_to_user(target_id, forwarded)
     except WebSocketDisconnect:
         ws_manager.disconnect(user_id, websocket)
     except Exception:

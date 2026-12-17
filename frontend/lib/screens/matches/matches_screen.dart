@@ -53,6 +53,8 @@ class _MatchesScreenState extends State<MatchesScreen>
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   Timer? _searchDebounce;
+  Timer? _actionToastTimer;
+  ({String text, IconData icon, Color color})? _actionToast;
   String _searchQuery = '';
   bool _searchLoading = false;
   String? _searchError;
@@ -73,6 +75,7 @@ class _MatchesScreenState extends State<MatchesScreen>
   void dispose() {
     _boostTimer?.cancel();
     _searchDebounce?.cancel();
+    _actionToastTimer?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();
     _cardAnimController.dispose();
@@ -295,7 +298,7 @@ class _MatchesScreenState extends State<MatchesScreen>
 
     if (highCompatMatch) {
       dialogShown = true;
-      ScaffoldMessenger.of(context).clearSnackBars();
+      _dismissActionToast();
       _showItsAMatchDialog(current, action == 'super');
     } else {
       _showActionSnack(current, action);
@@ -303,10 +306,18 @@ class _MatchesScreenState extends State<MatchesScreen>
 
     _api.recordSwipe(targetUserId: current.matchUserId, action: action).then((mutualMatch) {
       if (mutualMatch && !dialogShown && mounted) {
-        ScaffoldMessenger.of(context).clearSnackBars();
+        _dismissActionToast();
         _showItsAMatchDialog(current, action == 'super');
       }
     }).catchError((_) {});
+  }
+
+  void _dismissActionToast() {
+    _actionToastTimer?.cancel();
+    _actionToastTimer = null;
+    if (_actionToast != null && mounted) {
+      setState(() => _actionToast = null);
+    }
   }
 
   void _rewind() {
@@ -375,37 +386,13 @@ class _MatchesScreenState extends State<MatchesScreen>
       _ => ('Passed ${match.name}', Icons.close_rounded, VynkColors.pass),
     };
 
-    ScaffoldMessenger.of(context).clearSnackBars();
-
-    final snackBar = SnackBar(
-      content: Row(
-        children: [
-          Icon(icon, color: color, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-      behavior: SnackBarBehavior.floating,
-      duration: const Duration(milliseconds: 1400),
-      margin: const EdgeInsets.only(bottom: 16, left: 16, right: 16),
-      action: SnackBarAction(
-        label: 'Undo',
-        textColor: VynkColors.primary,
-        onPressed: () {
-          _rewind();
-          ScaffoldMessenger.of(context).clearSnackBars();
-        },
-      ),
-    );
-
-    ScaffoldMessenger.of(context).showSnackBar(snackBar);
+    _actionToastTimer?.cancel();
+    setState(() {
+      _actionToast = (text: text, icon: icon, color: color);
+    });
+    _actionToastTimer = Timer(const Duration(milliseconds: 1600), () {
+      _dismissActionToast();
+    });
   }
 
   Future<void> _showItsAMatchDialog(MatchItem match, bool isSuperLike) async {
@@ -881,25 +868,115 @@ class _MatchesScreenState extends State<MatchesScreen>
           const SizedBox(height: 10),
           // Card stack with smooth skeleton -> content handoff
           Expanded(
-            child: AnimatedSwitcher(
-              duration: VynkMotion.resolve(context, VynkMotion.normal),
-              switchInCurve: VynkMotion.easeOut,
-              switchOutCurve: VynkMotion.easeIn,
-              child: _loading
-                  ? const Padding(
-                      key: ValueKey('skeleton'),
-                      padding: EdgeInsets.symmetric(horizontal: 16),
-                      child: _SwipeCardSkeleton(),
-                    )
-                  : _error != null
-                      ? _buildErrorState()
-                      : _deck.isEmpty
-                          ? _buildEmptyState()
-                          : Padding(
-                              key: const ValueKey('deck'),
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                              child: _buildDeck(),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: AnimatedSwitcher(
+                    duration: VynkMotion.resolve(context, VynkMotion.normal),
+                    switchInCurve: VynkMotion.easeOut,
+                    switchOutCurve: VynkMotion.easeIn,
+                    child: _loading
+                        ? const Padding(
+                            key: ValueKey('skeleton'),
+                            padding: EdgeInsets.symmetric(horizontal: 16),
+                            child: _SwipeCardSkeleton(),
+                          )
+                        : _error != null
+                            ? _buildErrorState()
+                            : _deck.isEmpty
+                                ? _buildEmptyState()
+                                : Padding(
+                                    key: const ValueKey('deck'),
+                                    padding:
+                                        const EdgeInsets.symmetric(horizontal: 16),
+                                    child: _buildDeck(),
+                                  ),
+                  ),
+                ),
+                if (_actionToast != null)
+                  Positioned(
+                    left: 22,
+                    right: 22,
+                    bottom: 8,
+                    child: Dismissible(
+                      key: ValueKey(_actionToast!.text),
+                      onDismissed: (_) => _dismissActionToast(),
+                      child: Material(
+                        color: VynkColors.surface.withValues(alpha: 0.96),
+                        elevation: 8,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.1),
                             ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _actionToast!.icon,
+                                color: _actionToast!.color,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  _actionToast!.text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.outfit(
+                                    color: VynkColors.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  _rewind();
+                                  _dismissActionToast();
+                                },
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(48, 32),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                ),
+                                child: Text(
+                                  'Undo',
+                                  style: GoogleFonts.outfit(
+                                    color: VynkColors.primaryLight,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: _dismissActionToast,
+                                tooltip: 'Dismiss',
+                                constraints: const BoxConstraints(
+                                  minWidth: 32,
+                                  minHeight: 32,
+                                ),
+                                padding: EdgeInsets.zero,
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: VynkColors.textMuted,
+                                  size: 18,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           // Action Buttons Bar

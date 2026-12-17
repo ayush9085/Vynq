@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'router.dart';
+import 'screens/chat/call_screen.dart';
 import 'theme.dart';
 
 void main() {
@@ -18,6 +19,10 @@ class VynkApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       routerConfig: router,
+      builder: (context, child) => IncomingCallHost(
+        navigatorKey: rootNavigatorKey,
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }

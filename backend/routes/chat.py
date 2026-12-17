@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import (
+        ChatAudioUploadRequest,
         ChatEditRequest,
         ChatGameVoteRequest,
         ChatMessageRequest,
@@ -23,6 +24,7 @@ if __package__ and __package__.startswith("backend"):
 else:
     from database.connection import get_db
     from database.models import (
+        ChatAudioUploadRequest,
         ChatEditRequest,
         ChatGameVoteRequest,
         ChatMessageRequest,
@@ -89,6 +91,65 @@ async def get_chat_image(image_id: str):
     )
 
 
+@router.post("/upload-audio")
+async def upload_chat_audio(
+    payload: ChatAudioUploadRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    raw_b64 = payload.audio_base64.strip()
+    content_type = payload.content_type.strip().lower()
+    if raw_b64.startswith("data:") and ";base64," in raw_b64:
+        header, raw_b64 = raw_b64.split(";base64,", 1)
+        content_type = header.replace("data:", "").strip().lower() or content_type
+
+    if not content_type.startswith("audio/") and not content_type.startswith("video/webm"):
+        raise HTTPException(status_code=400, detail="Unsupported audio format")
+
+    try:
+        audio_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 audio data")
+
+    if len(audio_bytes) < 32:
+        raise HTTPException(status_code=400, detail="Audio recording is too short")
+    if len(audio_bytes) > 3_000_000:
+        raise HTTPException(status_code=413, detail="Voice note must be under 3 MB")
+
+    db = get_db()
+    audio_id = f"aud_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
+    await db.chat_audio.insert_one(
+        {
+            "audio_id": audio_id,
+            "user_id": user_id,
+            "content_type": content_type,
+            "duration_ms": int(payload.duration_ms),
+            "data": Binary(audio_bytes),
+            "created_at": now_utc().isoformat(),
+        }
+    )
+    return {
+        "audio_id": audio_id,
+        "content_type": content_type,
+        "duration_ms": int(payload.duration_ms),
+    }
+
+
+@router.get("/audio/{audio_id}")
+async def get_chat_audio(audio_id: str):
+    db = get_db()
+    doc = await db.chat_audio.find_one({"audio_id": audio_id})
+    if not doc or not doc.get("data"):
+        raise HTTPException(status_code=404, detail="Audio not found")
+    return Response(
+        content=bytes(doc["data"]),
+        media_type=doc.get("content_type", "audio/mp4"),
+        headers={
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
+
+
 @router.post("/send", response_model=ChatMessageResponse)
 async def send_message(
     payload: ChatMessageRequest,
@@ -97,8 +158,8 @@ async def send_message(
     db = get_db()
 
     content = payload.content.strip()
-    if not content and not payload.image_id and not payload.meta:
-        raise HTTPException(status_code=400, detail="Message content or image is required")
+    if not content and not payload.image_id and not payload.audio_id and not payload.meta:
+        raise HTTPException(status_code=400, detail="Message content, media, or card is required")
 
     sender = await db.users.find_one({"_id": ObjectId(user_id)})
     if not sender:
@@ -126,7 +187,11 @@ async def send_message(
                 if replied_sender
                 else "Member"
             )
-            snippet = replied_msg.get("content") or ("📷 Photo" if replied_msg.get("image_id") else "")
+            snippet = replied_msg.get("content") or (
+                "🎤 Voice note"
+                if replied_msg.get("audio_id")
+                else ("📷 Photo" if replied_msg.get("image_id") else "")
+            )
             if len(snippet) > 90:
                 snippet = snippet[:87] + "..."
             reply_to = {
@@ -144,6 +209,8 @@ async def send_message(
         "timestamp": ts,
         "read": False,
         "image_id": payload.image_id,
+        "audio_id": payload.audio_id,
+        "audio_duration_ms": payload.audio_duration_ms,
         "reply_to": reply_to,
         "reactions": [],
         "edited": False,
@@ -167,6 +234,8 @@ async def send_message(
         sender_name=sender_name,
         read=False,
         image_id=payload.image_id,
+        audio_id=payload.audio_id,
+        audio_duration_ms=payload.audio_duration_ms,
         reply_to=reply_to,
         reactions=[],
         edited=False,
@@ -177,7 +246,15 @@ async def send_message(
     )
 
     if payload.receiver_id != user_id:
-        preview = content if content else ("⏱ View-once photo" if payload.view_once else "📷 Sent a photo")
+        preview = (
+            content
+            if content
+            else (
+                "🎤 Voice note"
+                if payload.audio_id
+                else ("⏱ View-once photo" if payload.view_once else "📷 Sent a photo")
+            )
+        )
         if len(preview) > 100:
             preview = preview[:97] + "..."
         notif_doc = {
@@ -472,6 +549,8 @@ async def get_conversation(
                 sender_name=sender_name,
                 read=bool(msg.get("read", False)),
                 image_id=msg.get("image_id"),
+                audio_id=msg.get("audio_id"),
+                audio_duration_ms=msg.get("audio_duration_ms"),
                 reply_to=msg.get("reply_to"),
                 reactions=list(msg.get("reactions") or []),
                 edited=bool(msg.get("edited", False)),
@@ -544,9 +623,13 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
             last_active_at = other.get("last_active_at")
 
         preview = msg.get("content") or (
-            "⏱ View-once photo"
-            if msg.get("view_once")
-            else ("📷 Sent a photo" if msg.get("image_id") else "")
+            "🎤 Voice note"
+            if msg.get("audio_id")
+            else (
+                "⏱ View-once photo"
+                if msg.get("view_once")
+                else ("📷 Sent a photo" if msg.get("image_id") else "")
+            )
         )
         conversations.append(
             {

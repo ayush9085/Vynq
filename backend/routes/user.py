@@ -162,6 +162,8 @@ def build_match_result(
         last_active_at=other_user.get("last_active_at"),
         is_saved=other_id in saved_set,
         is_verified=bool(other_user.get("is_verified", False)),
+        allow_voice_calls=bool(other_user.get("allow_voice_calls", True)),
+        allow_video_calls=bool(other_user.get("allow_video_calls", True)),
     )
 
 
@@ -325,6 +327,12 @@ async def update_my_profile(
 
     if payload.is_paused is not None:
         updates["is_paused"] = payload.is_paused
+
+    if payload.allow_voice_calls is not None:
+        updates["allow_voice_calls"] = payload.allow_voice_calls
+
+    if payload.allow_video_calls is not None:
+        updates["allow_video_calls"] = payload.allow_video_calls
 
     if updates:
         try:
