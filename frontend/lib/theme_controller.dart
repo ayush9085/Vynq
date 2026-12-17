@@ -98,7 +98,7 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 460),
     );
     _curve = CurvedAnimation(
       parent: _controller,
@@ -190,10 +190,7 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
     // Flip live theme while the captured old-theme overlay completely covers the screen.
     applySwitch();
 
-    // Let 2 frames settle (UI build + GPU raster of the new theme underneath)
-    // before starting the animation timer so zero frames of the wipe are skipped.
-    await _waitPostFrame();
-    if (!mounted || !_animating) return;
+    // Wait 1 rendered frame so the new theme paints underneath before expanding the wipe.
     await _waitPostFrame();
     if (mounted && _animating) {
       _controller.forward(from: 0);
@@ -214,20 +211,17 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
             child: IgnorePointer(
               child: AnimatedBuilder(
                 animation: _curve,
-                builder: (context, child) {
-                  return ClipPath(
-                    clipper: _InvertedInkClipper(
+                builder: (context, _) {
+                  return CustomPaint(
+                    key: const ValueKey('vynk_theme_wipe_overlay'),
+                    painter: _InkRevealPainter(
+                      snapshot: _oldSnapshot!,
                       origin: _origin,
                       progress: _curve.value,
                     ),
-                    child: child,
+                    child: const SizedBox.expand(),
                   );
                 },
-                child: RawImage(
-                  image: _oldSnapshot,
-                  fit: BoxFit.fill,
-                  filterQuality: FilterQuality.medium,
-                ),
               ),
             ),
           ),
@@ -236,33 +230,51 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
   }
 }
 
-class _InvertedInkClipper extends CustomClipper<Path> {
+class _InkRevealPainter extends CustomPainter {
+  final ui.Image snapshot;
   final Offset origin;
   final double progress;
 
-  const _InvertedInkClipper({
+  const _InkRevealPainter({
+    required this.snapshot,
     required this.origin,
     required this.progress,
   });
 
   @override
-  Path getClip(Size size) {
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      snapshot.width.toDouble(),
+      snapshot.height.toDouble(),
+    );
+
     final dx = math.max(origin.dx, size.width - origin.dx);
     final dy = math.max(origin.dy, size.height - origin.dy);
     final maxRadius = math.sqrt(dx * dx + dy * dy);
     final currentRadius = maxRadius * progress.clamp(0.0, 1.0);
 
-    final path = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
-    if (currentRadius > 0.5) {
-      path.addOval(Rect.fromCircle(center: origin, radius: currentRadius));
+    if (currentRadius <= 0.5) {
+      canvas.drawImageRect(snapshot, src, bounds, Paint());
+      return;
     }
-    return path;
+
+    canvas.saveLayer(bounds, Paint());
+    canvas.drawImageRect(snapshot, src, bounds, Paint());
+    canvas.drawCircle(
+      origin,
+      currentRadius,
+      Paint()..blendMode = BlendMode.clear,
+    );
+    canvas.restore();
   }
 
   @override
-  bool shouldReclip(_InvertedInkClipper oldClipper) {
-    return oldClipper.progress != progress || oldClipper.origin != origin;
+  bool shouldRepaint(_InkRevealPainter oldDelegate) {
+    return oldDelegate.snapshot != snapshot ||
+        oldDelegate.progress != progress ||
+        oldDelegate.origin != origin;
   }
 }

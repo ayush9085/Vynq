@@ -337,15 +337,14 @@ void main() {
       await tester.tap(find.byKey(btnKey));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
-      await tester.pump(const Duration(milliseconds: 16));
       await tester.pump(const Duration(milliseconds: 50));
     });
 
     expect(VynkThemeController.instance.isDarkNotifier.value, isFalse);
-    expect(find.byType(RawImage), findsOneWidget);
+    expect(find.byKey(const ValueKey('vynk_theme_wipe_overlay')), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
-    expect(find.byType(RawImage), findsNothing);
+    expect(find.byKey(const ValueKey('vynk_theme_wipe_overlay')), findsNothing);
   });
 }
