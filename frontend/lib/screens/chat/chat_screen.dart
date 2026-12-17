@@ -1876,6 +1876,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final reduce = VynkMotion.reduceMotion(context);
 
     return Scaffold(

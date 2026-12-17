@@ -162,6 +162,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final firstName = _me?.firstName.trim();
     final greetingLine = (firstName != null && firstName.isNotEmpty)
         ? '${_greeting()}, $firstName'

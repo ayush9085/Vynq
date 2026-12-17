@@ -1313,7 +1313,9 @@ class _VynkTactileToggleState extends State<VynkTactileToggle>
                     color: trackColor,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: Colors.white.withValues(alpha: widget.value ? 0.25 : 0.12),
+                      color: widget.value
+                          ? Colors.white.withValues(alpha: 0.25)
+                          : VynkColors.borderSubtle,
                     ),
                   ),
                   child: Align(

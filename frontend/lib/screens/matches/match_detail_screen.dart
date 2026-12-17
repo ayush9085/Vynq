@@ -401,6 +401,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final icebreakers =
         _dynamicIcebreakers.isNotEmpty ? _dynamicIcebreakers : _icebreakers();
     final reduce = VynkMotion.reduceMotion(context);

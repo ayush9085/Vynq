@@ -81,6 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final reduce = VynkMotion.reduceMotion(context);
 
     Widget logo = const VynkLogo(

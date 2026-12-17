@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'motion.dart';
@@ -97,7 +98,7 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 460),
+      duration: const Duration(milliseconds: 420),
     );
     _curve = CurvedAnimation(
       parent: _controller,
@@ -139,18 +140,31 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
 
   Future<void> _performWipe(Offset origin, VoidCallback applySwitch) async {
     if (_animating) {
-      applySwitch();
-      return;
+      _controller.stop();
+      _oldSnapshot?.dispose();
+      _oldSnapshot = null;
+      _animating = false;
     }
 
     ui.Image? captured;
     try {
-      final ctx = VynkThemeController.instance.boundaryKey.currentContext;
-      final boundary = ctx?.findRenderObject() as RenderRepaintBoundary?;
-      if (boundary != null && !boundary.debugNeedsPaint) {
-        final dpr =
-            (View.maybeOf(context)?.devicePixelRatio ?? 2.0).clamp(1.0, 2.5);
-        captured = await boundary.toImage(pixelRatio: dpr);
+      var boundary = VynkThemeController.instance.boundaryKey.currentContext
+          ?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary != null && boundary.debugNeedsPaint) {
+        await SchedulerBinding.instance.endOfFrame;
+        if (!mounted) {
+          applySwitch();
+          return;
+        }
+        boundary = VynkThemeController.instance.boundaryKey.currentContext
+            ?.findRenderObject() as RenderRepaintBoundary?;
+      }
+      if (boundary != null && boundary.hasSize && !boundary.debugNeedsPaint) {
+        try {
+          captured = boundary.toImageSync(pixelRatio: 1.0);
+        } catch (_) {
+          captured = await boundary.toImage(pixelRatio: 1.0);
+        }
       }
     } catch (_) {
       captured = null;
@@ -168,10 +182,11 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
       _animating = true;
     });
 
-    // Wait a single frame so the old snapshot overlays cleanly, then flip the live theme underneath.
+    // Flip live theme in the same frame underneath the opaque old snapshot,
+    // then expand the reveal hole once that new-theme frame has painted.
+    applySwitch();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      applySwitch();
-      if (mounted) {
+      if (mounted && _animating) {
         _controller.forward(from: 0);
       }
     });
@@ -203,6 +218,7 @@ class _VynkThemeInkWipeHostState extends State<VynkThemeInkWipeHost>
                 child: RawImage(
                   image: _oldSnapshot,
                   fit: BoxFit.fill,
+                  filterQuality: FilterQuality.medium,
                 ),
               ),
             ),
@@ -228,12 +244,13 @@ class _InvertedInkClipper extends CustomClipper<Path> {
     final maxRadius = math.sqrt(dx * dx + dy * dy);
     final currentRadius = maxRadius * progress.clamp(0.0, 1.0);
 
-    final full = Path()..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
-    if (currentRadius <= 0.5) return full;
-
-    final hole = Path()
-      ..addOval(Rect.fromCircle(center: origin, radius: currentRadius));
-    return Path.combine(PathOperation.difference, full, hole);
+    final path = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
+    if (currentRadius > 0.5) {
+      path.addOval(Rect.fromCircle(center: origin, radius: currentRadius));
+    }
+    return path;
   }
 
   @override

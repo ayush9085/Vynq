@@ -162,6 +162,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final reduce = VynkMotion.reduceMotion(context);
     final pages = [
       _buildStepBasicInfo(),

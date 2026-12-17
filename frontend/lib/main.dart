@@ -23,6 +23,7 @@ class VynkApp extends StatelessWidget {
           title: 'Vynk',
           debugShowCheckedModeBanner: false,
           theme: buildTheme(isDark: isDark),
+          themeAnimationDuration: Duration.zero,
           routerConfig: router,
           builder: (context, child) => IncomingCallHost(
             navigatorKey: rootNavigatorKey,

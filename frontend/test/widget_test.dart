@@ -15,6 +15,7 @@ import 'package:frontend/screens/matches/matches_screen.dart';
 import 'package:frontend/screens/onboarding/analysis_screen.dart';
 import 'package:frontend/screens/onboarding/onboarding_screen.dart';
 import 'package:frontend/theme.dart';
+import 'package:frontend/theme_controller.dart';
 import 'package:frontend/widgets/vynk_components.dart';
 
 Widget _wrapScreen(Widget child, {bool disableAnimations = false}) {
@@ -296,5 +297,53 @@ void main() {
     await tester.tap(find.byTooltip('Close search'));
     await tester.pumpAndSettle();
     expect(find.text('Discover'), findsOneWidget);
+  });
+
+  testWidgets('VynkThemeInkWipeHost captures snapshot and animates ink wipe',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    VynkThemeController.instance.isDarkNotifier.value = true;
+    final btnKey = GlobalKey();
+
+    await tester.pumpWidget(
+      VynkThemeInkWipeHost(
+        child: ValueListenableBuilder<bool>(
+          valueListenable: VynkThemeController.instance.isDarkNotifier,
+          builder: (context, isDark, _) => MaterialApp(
+            theme: buildTheme(isDark: isDark),
+            themeAnimationDuration: Duration.zero,
+            home: Scaffold(
+              backgroundColor: VynkColors.background,
+              body: Builder(
+                builder: (ctx) => Center(
+                  child: IconButton(
+                    key: btnKey,
+                    onPressed: () =>
+                        VynkThemeController.instance.toggleFromKey(ctx, btnKey),
+                    icon: const Icon(Icons.light_mode_rounded),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(VynkThemeController.instance.isDarkNotifier.value, isTrue);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(btnKey));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    });
+
+    expect(VynkThemeController.instance.isDarkNotifier.value, isFalse);
+    expect(find.byType(RawImage), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.byType(RawImage), findsNothing);
   });
 }

@@ -102,6 +102,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final reduce = VynkMotion.reduceMotion(context);
 
     return Scaffold(
@@ -835,16 +836,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ValueListenableBuilder<bool>(
                         valueListenable:
                             VynkThemeController.instance.isDarkNotifier,
-                        builder: (ctx, isDark, _) => Container(
-                          key: _themeRowKey,
-                          child: _PreferenceRow(
-                            title: 'Light ("White App") Mode',
-                            subtitle:
-                                'Radial ink wipe between bright white & dark themes',
-                            value: !isDark,
-                            onChanged: (_) => VynkThemeController.instance
-                                .toggleFromKey(ctx, _themeRowKey),
-                          ),
+                        builder: (ctx, isDark, _) => _PreferenceRow(
+                          title: 'Light ("White App") Mode',
+                          subtitle:
+                              'Radial ink wipe between bright white & dark themes',
+                          value: !isDark,
+                          toggleKey: _themeRowKey,
+                          onChanged: (_) => VynkThemeController.instance
+                              .toggleFromKey(ctx, _themeRowKey),
                         ),
                       ),
                       Divider(color: VynkColors.borderSubtle, height: 12),
@@ -1722,12 +1721,14 @@ class _PreferenceRow extends StatelessWidget {
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final GlobalKey? toggleKey;
 
   const _PreferenceRow({
     required this.title,
     required this.subtitle,
     required this.value,
     required this.onChanged,
+    this.toggleKey,
   });
 
   @override
@@ -1761,6 +1762,7 @@ class _PreferenceRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           VynkTactileToggle(
+            key: toggleKey,
             value: value,
             onChanged: onChanged,
             semanticLabel: title,

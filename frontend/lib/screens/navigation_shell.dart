@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -36,6 +35,7 @@ class _NavigationShellState extends State<NavigationShell> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return Scaffold(
       backgroundColor: VynkColors.background,
       body: widget.navigationShell,
@@ -46,10 +46,10 @@ class _NavigationShellState extends State<NavigationShell> {
             height: 66,
             margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             decoration: BoxDecoration(
-              color: VynkColors.surface.withValues(alpha: 0.90),
+              color: VynkColors.surface.withValues(alpha: 0.94),
               borderRadius: BorderRadius.circular(33),
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.12),
+                color: VynkColors.borderSubtle,
                 width: 1,
               ),
               boxShadow: VynkColors.surfaceShadow(
@@ -60,9 +60,7 @@ class _NavigationShellState extends State<NavigationShell> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(33),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                child: Row(
+              child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     _buildNavItem(
@@ -110,7 +108,6 @@ class _NavigationShellState extends State<NavigationShell> {
             ),
           ),
         ),
-      ),
     );
   }
 

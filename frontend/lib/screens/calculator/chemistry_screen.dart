@@ -146,6 +146,7 @@ class _ChemistryScreenState extends State<ChemistryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     final result = _calculateChemistry(_mbti1, _mbti2);
     final score = result['score'] as int;
 

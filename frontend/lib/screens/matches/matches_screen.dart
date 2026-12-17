@@ -622,6 +622,7 @@ class _MatchesScreenState extends State<MatchesScreen>
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context);
     return Scaffold(
       backgroundColor: VynkColors.background,
       appBar: AppBar(
