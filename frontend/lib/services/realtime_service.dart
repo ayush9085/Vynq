@@ -8,7 +8,9 @@ import 'api_service.dart';
 /// Persistent WebSocket connection with automatic reconnect + keepalive pings
 /// for real-time chat messages, typing indicators, read receipts, and alerts.
 class RealtimeService {
-  RealtimeService._();
+  RealtimeService._() {
+    ApiService.addLogoutListener(disconnect);
+  }
   static final RealtimeService instance = RealtimeService._();
 
   final ApiService _api = ApiService();

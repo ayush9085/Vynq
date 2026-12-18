@@ -9,6 +9,13 @@ import '../models/api_models.dart';
 class ApiService {
   static const _tokenKey = 'vynk_token';
   static const _userIdKey = 'vynk_user_id';
+  static final List<void Function()> _logoutListeners = [];
+
+  static void addLogoutListener(void Function() listener) {
+    if (!_logoutListeners.contains(listener)) {
+      _logoutListeners.add(listener);
+    }
+  }
 
   static const _envBaseUrl = String.fromEnvironment('API_BASE_URL');
 
@@ -26,6 +33,11 @@ class ApiService {
   }
 
   Future<void> logout() async {
+    for (final cb in List<void Function()>.from(_logoutListeners)) {
+      try {
+        cb();
+      } catch (_) {}
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_userIdKey);
