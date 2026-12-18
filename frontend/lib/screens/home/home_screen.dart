@@ -147,6 +147,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _openMatchDetail(MatchItem m) async {
+    final changed = await context.push<bool>('/home/match-detail', extra: m);
+    if (changed == true && mounted) {
+      _loadDashboard(silent: true);
+    }
+  }
+
   void _openSavedProfilesSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -154,7 +161,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => _SavedProfilesSheet(
         onOpenMatch: (m) {
           Navigator.pop(ctx);
-          context.push('/home/match-detail', extra: m);
+          _openMatchDetail(m);
         },
       ),
     );
@@ -575,7 +582,7 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           GestureDetector(
-            onTap: () => context.push('/home/match-detail', extra: pick),
+            onTap: () => _openMatchDetail(pick),
             child: SizedBox(
               height: 292,
               child: Stack(
@@ -726,8 +733,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: 'View Profile',
                     height: 44,
                     variant: VynkButtonVariant.secondary,
-                    onPressed: () =>
-                        context.push('/home/match-detail', extra: pick),
+                    onPressed: () => _openMatchDetail(pick),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -771,7 +777,7 @@ class _HomeScreenState extends State<HomeScreen> {
             fallbackSeed: m.name,
           );
           return VynkScaleTap(
-            onTap: () => context.push('/home/match-detail', extra: m),
+            onTap: () => _openMatchDetail(m),
             child: Container(
               width: 152,
               decoration: BoxDecoration(
@@ -922,7 +928,7 @@ class _HomeScreenState extends State<HomeScreen> {
             fallbackSeed: m.name,
           );
           return VynkScaleTap(
-            onTap: () => context.push('/home/match-detail', extra: m),
+            onTap: () => _openMatchDetail(m),
             child: Column(
               children: [
                 Container(

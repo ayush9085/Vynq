@@ -335,6 +335,7 @@ class _MatchesScreenState extends State<MatchesScreen>
 
     _dragOffset.value = Offset.zero;
     setState(() {});
+    unawaited(_api.undoSwipe(last.match.matchUserId));
   }
 
   void _toggleBoost() {
@@ -1146,7 +1147,19 @@ class _MatchesScreenState extends State<MatchesScreen>
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
-            onTap: () => context.push('/home/match-detail', extra: person),
+            onTap: () async {
+              final blocked = await context.push<bool>(
+                '/home/match-detail',
+                extra: person,
+              );
+              if (blocked == true && mounted) {
+                setState(() {
+                  _allMatches.removeWhere((m) => m.matchUserId == person.matchUserId);
+                  _deck.removeWhere((m) => m.matchUserId == person.matchUserId);
+                  _searchResults.removeWhere((m) => m.matchUserId == person.matchUserId);
+                });
+              }
+            },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
@@ -1392,10 +1405,25 @@ class _MatchesScreenState extends State<MatchesScreen>
                               match: topMatch,
                               enableBlur: true,
                               elevationProgress: progress,
-                              onOpen: () => context.push(
-                                '/home/match-detail',
-                                extra: topMatch,
-                              ),
+                              onOpen: () async {
+                                final blocked = await context.push<bool>(
+                                  '/home/match-detail',
+                                  extra: topMatch,
+                                );
+                                if (blocked == true && mounted) {
+                                  setState(() {
+                                    _allMatches.removeWhere(
+                                      (m) => m.matchUserId == topMatch.matchUserId,
+                                    );
+                                    _deck.removeWhere(
+                                      (m) => m.matchUserId == topMatch.matchUserId,
+                                    );
+                                    _searchResults.removeWhere(
+                                      (m) => m.matchUserId == topMatch.matchUserId,
+                                    );
+                                  });
+                                }
+                              },
                             ),
                             if (stampLabel != null && stampProgress > 0.02)
                               Positioned(

@@ -236,7 +236,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   await Future<void>.delayed(VynkMotion.confirmPause);
                   if (ctx.mounted) Navigator.of(ctx).pop();
                   if (mounted) {
-                    nav.pop();
+                    nav.pop(true);
                     messenger.clearSnackBars();
                     messenger.showSnackBar(
                       SnackBar(

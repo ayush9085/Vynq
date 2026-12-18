@@ -1949,10 +1949,27 @@ class _ChatScreenState extends State<ChatScreen> {
               VynkHoldConfirmButton(
                 label: 'Hold to Block',
                 onConfirmed: () async {
-                  Navigator.pop(ctx);
-                  await _api.blockUser(widget.otherUserId);
-                  if (!mounted) return;
-                  Navigator.of(context).maybePop();
+                  try {
+                    await _api.blockUser(widget.otherUserId);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Blocked ${widget.otherUserName}. Unblock anytime in Profile → Blocked Users.',
+                        ),
+                      ),
+                    );
+                    Navigator.of(context).maybePop(true);
+                  } catch (e) {
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(e.toString().replaceFirst('Exception: ', '')),
+                      ),
+                    );
+                  }
                 },
               ),
             ],

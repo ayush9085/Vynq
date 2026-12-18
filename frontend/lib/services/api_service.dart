@@ -856,6 +856,14 @@ class ApiService {
     }
   }
 
+  Future<void> undoSwipe(String targetUserId) async {
+    final headers = await _authHeaders();
+    await http.delete(
+      Uri.parse('$baseUrl/api/extras/swipe/${Uri.encodeComponent(targetUserId)}'),
+      headers: headers,
+    );
+  }
+
   Future<List<LikeReceivedItem>> getLikesReceived() async {
     final headers = await _authHeaders();
     final response = await http.get(
@@ -947,10 +955,39 @@ class ApiService {
   Future<void> blockUser(String targetUserId) async {
     final headers = await _authHeaders();
 
-    await http.post(
-      Uri.parse('$baseUrl/api/extras/block/$targetUserId'),
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/extras/block/${Uri.encodeComponent(targetUserId)}'),
       headers: headers,
     );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> unblockUser(String targetUserId) async {
+    final headers = await _authHeaders();
+    final response = await http.delete(
+      Uri.parse('$baseUrl/api/extras/block/${Uri.encodeComponent(targetUserId)}'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<List<MatchItem>> getBlockedUsers() async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/extras/blocked'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final list = jsonDecode(response.body) as List<dynamic>;
+    return list
+        .map((e) => MatchItem.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<void> saveProfile(String targetUserId) async {

@@ -37,7 +37,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   bool _verified = false;
   bool _showMbtiOnCard = true;
-  bool _discoveryVisible = true;
   bool _matchAlerts = true;
   bool _quietHours = false;
   bool _verifying = false;
@@ -79,7 +78,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       setState(() {
         _verified = prefs.getBool('vynk_verified') ?? false;
         _showMbtiOnCard = prefs.getBool('vynk_pref_show_mbti') ?? true;
-        _discoveryVisible = prefs.getBool('vynk_pref_discovery') ?? true;
         _matchAlerts = prefs.getBool('vynk_pref_alerts') ?? true;
         _quietHours = prefs.getBool('vynk_pref_quiet_hours') ?? false;
         _avatarSeedOverride = prefs.getString('vynk_avatar_seed');
@@ -833,16 +831,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       Divider(color: VynkColors.borderSubtle, height: 12),
                       _PreferenceRow(
-                        title: 'Active Discovery',
-                        subtitle: 'Appear in compatible matches near you',
-                        value: _discoveryVisible,
-                        onChanged: (v) {
-                          setState(() => _discoveryVisible = v);
-                          _setBoolPref('vynk_pref_discovery', v);
-                        },
-                      ),
-                      Divider(color: VynkColors.borderSubtle, height: 12),
-                      _PreferenceRow(
                         title: 'Match Alerts',
                         subtitle: 'Highlight new likes and chemistry picks',
                         value: _matchAlerts,
@@ -1223,6 +1211,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(
+                          Icons.block_rounded,
+                          color: VynkColors.nope,
+                        ),
+                        title: Text(
+                          'Blocked Users',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'View and unblock people you previously blocked',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openBlockedUsersSheet,
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
                           Icons.bug_report_outlined,
                           color: VynkColors.gold,
                         ),
@@ -1420,6 +1435,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (updated != null && mounted) {
       setState(() => _hiddenUsernamesOverride = updated);
     }
+  }
+
+  Future<void> _openBlockedUsersSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _BlockedUsersSheet(),
+    );
   }
 
   Future<void> _openFeedbackSheet() async {
@@ -3535,6 +3558,203 @@ class _VoiceBioSectionState extends State<_VoiceBioSection> {
               _recording ? Icons.stop_circle_rounded : Icons.fiber_manual_record_rounded,
               color: _recording ? VynkColors.nope : VynkColors.primary,
               size: 28,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BlockedUsersSheet extends StatefulWidget {
+  const _BlockedUsersSheet();
+
+  @override
+  State<_BlockedUsersSheet> createState() => _BlockedUsersSheetState();
+}
+
+class _BlockedUsersSheetState extends State<_BlockedUsersSheet> {
+  final _api = ApiService();
+  late Future<List<MatchItem>> _future;
+  final Set<String> _unblockingIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _api.getBlockedUsers();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: VynkColors.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Blocked Users',
+            style: GoogleFonts.outfit(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: VynkColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Unblocking lets someone appear again in Discover, search, and chats.',
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              color: VynkColors.textMuted,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: FutureBuilder<List<MatchItem>>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Could not load blocked users.',
+                          style: GoogleFonts.outfit(color: VynkColors.textMuted),
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => _future = _api.getBlockedUsers()),
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                final items = snapshot.data ?? [];
+                if (items.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'No blocked accounts.',
+                      style: GoogleFonts.outfit(color: VynkColors.textMuted),
+                    ),
+                  );
+                }
+                return ListView.separated(
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (ctx, idx) {
+                    final m = items[idx];
+                    final busy = _unblockingIds.contains(m.matchUserId);
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: VynkColors.card,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: VynkColors.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 22,
+                            backgroundColor: VynkColors.surfaceLight,
+                            backgroundImage: CachedNetworkImageProvider(
+                              VynkImages.userPhoto(
+                                userId: m.matchUserId,
+                                photoVersion: m.photoVersion,
+                                fallbackSeed: m.name,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  m.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.outfit(
+                                    fontWeight: FontWeight.w700,
+                                    color: VynkColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  m.username != null && m.username!.isNotEmpty
+                                      ? '@${m.username} · ${m.mbti}'
+                                      : m.mbti,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 12,
+                                    color: VynkColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    setState(
+                                      () => _unblockingIds.add(m.matchUserId),
+                                    );
+                                    try {
+                                      await _api.unblockUser(m.matchUserId);
+                                      if (!context.mounted) return;
+                                      setState(() {
+                                        _unblockingIds.remove(m.matchUserId);
+                                        _future = _api.getBlockedUsers();
+                                      });
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('Unblocked ${m.name}'),
+                                        ),
+                                      );
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      setState(
+                                        () => _unblockingIds.remove(m.matchUserId),
+                                      );
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            e.toString().replaceFirst(
+                                              'Exception: ',
+                                              '',
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(86, 36),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                            ),
+                            child: Text(busy ? '...' : 'Unblock'),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
             ),
           ),
         ],

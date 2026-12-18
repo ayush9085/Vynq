@@ -289,6 +289,31 @@ async def record_swipe(
     return {"status": "recorded", "matched": is_match}
 
 
+@router.delete("/swipe/{target_user_id}")
+async def undo_swipe(
+    target_user_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Undo the latest swipe action on target_user_id (Discover rewind)."""
+    db = get_db()
+    latest = await db.swipe_actions.find_one(
+        {"user_id": user_id, "target_user_id": target_user_id},
+        sort=[("_id", -1)],
+    )
+    if latest:
+        await db.swipe_actions.delete_one({"_id": latest["_id"]})
+        if latest.get("action") in ("like", "super"):
+            await db.notifications.delete_many(
+                {
+                    "user_id": target_user_id,
+                    "actor_id": user_id,
+                    "type": {"$in": ["like", "super_like"]},
+                    "read": False,
+                }
+            )
+    return {"status": "undone"}
+
+
 @router.get("/likes-received", response_model=list[dict])
 async def likes_received(user_id: str = Depends(get_current_user_id)):
     """Return real users who liked or super-liked the current user."""
@@ -506,6 +531,37 @@ async def block_user(
         {"$addToSet": {"blocked_users": target_user_id}},
     )
     return {"message": "User blocked successfully"}
+
+
+@router.get("/blocked", response_model=list[dict])
+async def list_blocked_users(user_id: str = Depends(get_current_user_id)):
+    """Return profiles blocked by the authenticated user so they can unblock them."""
+    db = get_db()
+    me = await db.users.find_one({"_id": ObjectId(user_id)})
+    if not me:
+        raise HTTPException(status_code=404, detail="User not found")
+    blocked_ids = [
+        bid for bid in (me.get("blocked_users") or []) if ObjectId.is_valid(bid)
+    ]
+    if not blocked_ids:
+        return []
+    docs = await db.users.find(
+        {"_id": {"$in": [ObjectId(bid) for bid in blocked_ids]}}
+    ).to_list(length=len(blocked_ids))
+    return [build_match_result(me, u).model_dump() for u in docs]
+
+
+@router.delete("/block/{target_user_id}")
+async def unblock_user(
+    target_user_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$pull": {"blocked_users": target_user_id}},
+    )
+    return {"message": "User unblocked"}
 
 
 # ── Compatibility Matrix API ──

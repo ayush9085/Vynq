@@ -312,10 +312,15 @@ class _LikesScreenState extends State<LikesScreen> {
                             Widget card = VynkScaleTap(
                               semanticLabel:
                                   '${m.name}, ${m.mbti}, $score% compatibility',
-                              onTap: () => context.push(
-                                '/home/match-detail',
-                                extra: m,
-                              ),
+                              onTap: () async {
+                                final blocked = await context.push<bool>(
+                                  '/home/match-detail',
+                                  extra: m,
+                                );
+                                if (blocked == true && mounted) {
+                                  _loadLikes(silent: true);
+                                }
+                              },
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: VynkColors.card,
