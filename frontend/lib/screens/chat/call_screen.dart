@@ -559,7 +559,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
               'missed': _elapsedSeconds == 0,
             },
           )
-          .catchError((_) => throw Exception());
+          .then<void>((_) {}, onError: (_) {});
     }
     _finishWithStatus(status, delayMs: 250);
   }

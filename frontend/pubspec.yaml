@@ -72,7 +72,10 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/images/
+    - assets/images/vynk_wordmark_transparent.png
+    - assets/images/vynk_icon_grad.png
+    - assets/images/vynk_icon_dark.png
+    - assets/images/vynk_icon_mono.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

@@ -420,18 +420,29 @@ async def swipe_analytics(user_id: str = Depends(get_current_user_id)):
     supers = sum(1 for a in actions if a["action"] == "super")
     total = len(actions)
 
-    # Find top matched MBTI type
+    # Find top matched MBTI type & average compatibility across likes
+    me_doc = (
+        await db.users.find_one({"_id": ObjectId(user_id)}, {"mbti": 1})
+        if ObjectId.is_valid(user_id)
+        else None
+    )
+    me_mbti = (me_doc or {}).get("mbti") or ""
     target_ids = [a["target_user_id"] for a in actions if a["action"] in ("like", "super")]
     mbti_counts: dict[str, int] = {}
+    compat_scores: list[float] = []
     for tid in target_ids[:50]:
         try:
-            user = await db.users.find_one({"_id": ObjectId(tid)})
+            user = await db.users.find_one({"_id": ObjectId(tid)}, {"mbti": 1})
             if user and user.get("mbti"):
-                mbti_counts[user["mbti"]] = mbti_counts.get(user["mbti"], 0) + 1
+                their_mbti = user["mbti"]
+                mbti_counts[their_mbti] = mbti_counts.get(their_mbti, 0) + 1
+                if me_mbti:
+                    compat_scores.append(float(get_mbti_compatibility(me_mbti, their_mbti)))
         except Exception:
             pass
 
     top_type = max(mbti_counts, key=mbti_counts.get) if mbti_counts else ""
+    avg_compat = round(sum(compat_scores) / len(compat_scores), 1) if compat_scores else 0.0
 
     # Build recent history
     history = []
@@ -456,7 +467,7 @@ async def swipe_analytics(user_id: str = Depends(get_current_user_id)):
         super_likes=supers,
         like_rate=round(likes / max(total, 1) * 100, 1),
         top_match_type=top_type,
-        avg_compatibility=0,
+        avg_compatibility=avg_compat,
         swipe_history=history,
     )
 

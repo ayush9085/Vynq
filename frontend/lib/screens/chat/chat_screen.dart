@@ -3778,10 +3778,27 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ? 'https://wa.me/$digits?text=$msg'
                                     : 'https://wa.me/?text=$msg',
                               );
-                              await launchUrl(
-                                uri,
-                                mode: LaunchMode.externalApplication,
-                              );
+                              var launched = false;
+                              try {
+                                launched = await launchUrl(
+                                  uri,
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              } catch (_) {}
+                              if (!launched) {
+                                await Clipboard.setData(
+                                  ClipboardData(text: preview),
+                                );
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Could not open WhatsApp — check-in copied to clipboard.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }
                               if (ctx.mounted) Navigator.pop(ctx);
                             },
                             icon: const Icon(Icons.chat_rounded, size: 17),
@@ -3800,7 +3817,24 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ? 'sms:$phone?body=$msg'
                                     : 'sms:?body=$msg',
                               );
-                              await launchUrl(uri);
+                              var launched = false;
+                              try {
+                                launched = await launchUrl(uri);
+                              } catch (_) {}
+                              if (!launched) {
+                                await Clipboard.setData(
+                                  ClipboardData(text: preview),
+                                );
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Could not open SMS — check-in copied to clipboard.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }
                               if (ctx.mounted) Navigator.pop(ctx);
                             },
                             icon: const Icon(Icons.sms_outlined, size: 17),

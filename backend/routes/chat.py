@@ -222,6 +222,11 @@ async def send_message(
     if not receiver:
         raise HTTPException(status_code=404, detail="Receiver not found")
 
+    if payload.receiver_id in set(sender.get("blocked_users", [])) or user_id in set(
+        receiver.get("blocked_users", [])
+    ):
+        raise HTTPException(status_code=403, detail="Messaging unavailable for this user")
+
     reply_to: dict | None = None
     if payload.reply_to_id and ObjectId.is_valid(payload.reply_to_id):
         replied_msg = await db.messages.find_one({"_id": ObjectId(payload.reply_to_id)})
@@ -402,6 +407,10 @@ async def delete_message(
         raise HTTPException(status_code=403, detail="Only the sender can unsend a message")
 
     await db.messages.delete_one({"_id": ObjectId(message_id)})
+    if msg.get("image_id"):
+        await db.chat_images.delete_one({"image_id": msg["image_id"], "user_id": user_id})
+    if msg.get("audio_id"):
+        await db.chat_audio.delete_one({"audio_id": msg["audio_id"], "user_id": user_id})
     await ws_manager.send_to_user(
         msg["receiver_id"],
         {"type": "message_deleted", "message_id": message_id},
@@ -647,8 +656,27 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
     """List unique conversations with last message preview."""
     db = get_db()
 
+    me = (
+        await db.users.find_one({"_id": ObjectId(user_id)}, {"blocked_users": 1})
+        if ObjectId.is_valid(user_id)
+        else None
+    )
+    blocked_ids = set((me or {}).get("blocked_users") or [])
+
+    now_iso = now_utc().isoformat()
     cursor = db.messages.find(
-        {"$or": [{"sender_id": user_id}, {"receiver_id": user_id}]}
+        {
+            "$and": [
+                {"$or": [{"sender_id": user_id}, {"receiver_id": user_id}]},
+                {
+                    "$or": [
+                        {"expires_at": None},
+                        {"expires_at": {"$exists": False}},
+                        {"expires_at": {"$gt": now_iso}},
+                    ]
+                },
+            ]
+        }
     ).sort("_id", -1)
 
     messages = await cursor.to_list(length=500)
@@ -656,6 +684,8 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
     latest_by_other: dict[str, dict] = {}
     for msg in messages:
         other_id = msg["receiver_id"] if msg["sender_id"] == user_id else msg["sender_id"]
+        if other_id in blocked_ids:
+            continue
         if other_id not in latest_by_other:
             latest_by_other[other_id] = msg
 
@@ -672,6 +702,7 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
                 "photo_version": 1,
                 "last_active_at": 1,
                 "show_online_status": 1,
+                "blocked_users": 1,
             },
         ).to_list(length=len(other_oids))
         users_by_id = {str(u["_id"]): u for u in user_docs}
@@ -689,6 +720,8 @@ async def list_conversations(user_id: str = Depends(get_current_user_id)):
     conversations = []
     for other_id, msg in latest_by_other.items():
         other = users_by_id.get(other_id)
+        if not other or user_id in set(other.get("blocked_users") or []):
+            continue
         name = "Unknown"
         mbti = ""
         username = None

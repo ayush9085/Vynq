@@ -208,8 +208,15 @@ async def delete_my_account(user_id: str = Depends(get_current_user_id)):
     await db.notifications.delete_many({"$or": [{"user_id": user_id}, {"actor_id": user_id}]})
     await db.matches.delete_many({"users": user_id})
     await db.password_resets.delete_many({"user_id": user_id})
-    await db.disappear_settings.delete_many({"users": user_id})
+    await db.chat_settings.delete_many({"pair": user_id})
+    await db.reports.delete_many(
+        {"$or": [{"reporter_id": user_id}, {"reported_user_id": user_id}]}
+    )
     await db.feedback.delete_many({"user_id": user_id})
+    await db.users.update_many(
+        {"$or": [{"saved_profiles": user_id}, {"blocked_users": user_id}]},
+        {"$pull": {"saved_profiles": user_id, "blocked_users": user_id}},
+    )
     return {"status": "account_deleted"}
 
 
@@ -686,10 +693,14 @@ async def upload_voice_bio(
 @router.delete("/me/voice-bio")
 async def delete_voice_bio(user_id: str = Depends(get_current_user_id)):
     db = get_db()
+    user = await db.users.find_one({"_id": ObjectId(user_id)}, {"voice_bio_id": 1})
+    old_vid = (user or {}).get("voice_bio_id")
     await db.users.update_one(
         {"_id": ObjectId(user_id)},
         {"$unset": {"voice_bio_id": ""}},
     )
+    if old_vid:
+        await db.chat_audio.delete_many({"audio_id": old_vid, "user_id": user_id})
     return {"status": "deleted"}
 
 
