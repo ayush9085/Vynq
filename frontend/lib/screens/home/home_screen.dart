@@ -128,7 +128,9 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => _ActivitySheet(
         onTapEvent: (e) {
           Navigator.pop(ctx);
-          if (e.type == 'message' && e.actorId.isNotEmpty) {
+          NotificationService.instance.markRead(ids: [e.id]);
+          if ((e.type == 'message' || e.type == 'match') &&
+              e.actorId.isNotEmpty) {
             context.push(
               '/chat/${e.actorId}',
               extra: {

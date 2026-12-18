@@ -193,6 +193,7 @@ class UserProfile {
   final Map<String, String> photoCaptions;
   final bool showOnlineStatus;
   final bool sendReadReceipts;
+  final bool showMbti;
   final List<String> hiddenUsernames;
 
   UserProfile({
@@ -231,6 +232,7 @@ class UserProfile {
     this.photoCaptions = const {},
     this.showOnlineStatus = true,
     this.sendReadReceipts = true,
+    this.showMbti = true,
     this.hiddenUsernames = const [],
   });
 
@@ -278,6 +280,7 @@ class UserProfile {
           .map((k, v) => MapEntry(k.toString(), v.toString())),
       showOnlineStatus: (json['show_online_status'] as bool?) ?? true,
       sendReadReceipts: (json['send_read_receipts'] as bool?) ?? true,
+      showMbti: (json['show_mbti'] as bool?) ?? true,
       hiddenUsernames:
           List<String>.from((json['hidden_usernames'] as List?) ?? const []),
     );
@@ -529,6 +532,7 @@ class SwipeStats {
   final int passes;
   final int superLikes;
   final double likeRate;
+  final double avgCompatibility;
   final String topMatchType;
   final List<Map<String, dynamic>> swipeHistory;
 
@@ -538,6 +542,7 @@ class SwipeStats {
     required this.passes,
     required this.superLikes,
     required this.likeRate,
+    this.avgCompatibility = 0.0,
     required this.topMatchType,
     required this.swipeHistory,
   });
@@ -549,6 +554,7 @@ class SwipeStats {
       passes: (json['passes'] as int?) ?? 0,
       superLikes: (json['super_likes'] as int?) ?? 0,
       likeRate: (json['like_rate'] as num?)?.toDouble() ?? 0,
+      avgCompatibility: (json['avg_compatibility'] as num?)?.toDouble() ?? 0,
       topMatchType: (json['top_match_type'] as String?) ?? '',
       swipeHistory: List<Map<String, dynamic>>.from(
         (json['swipe_history'] as List?) ?? [],

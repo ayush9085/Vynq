@@ -3,11 +3,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
-    from ..database.models import MatchResult
+    from ..database.models import MatchResult, now_utc
     from .user import build_match_result, get_current_user_id
 else:
     from database.connection import get_db
-    from database.models import MatchResult
+    from database.models import MatchResult, now_utc
     from routes.user import build_match_result, get_current_user_id
 
 router = APIRouter(prefix="/api/matches", tags=["matches"])
@@ -80,7 +80,8 @@ async def find_matches(
     my_hidden = {h.lower() for h in (current_user.get("hidden_usernames") or [])}
     my_username = (current_user.get("username") or "").lower()
 
-    matches: list[tuple[bool, float, MatchResult]] = []
+    now_iso = now_utc().isoformat()
+    matches: list[tuple[bool, bool, float, MatchResult]] = []
     for user in users:
         other_uname = (user.get("username") or "").lower()
         other_hidden = {h.lower() for h in (user.get("hidden_usernames") or [])}
@@ -115,11 +116,12 @@ async def find_matches(
         if active_only and not built.is_online:
             continue
 
+        is_boosted = bool((user.get("boosted_until") or "") > now_iso)
         has_real_profile = bool(built.photos or built.username)
-        matches.append((has_real_profile, built.compatibility_score, built))
+        matches.append((is_boosted, has_real_profile, built.compatibility_score, built))
 
-    matches.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    return [item[2] for item in matches[:limit]]
+    matches.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    return [item[3] for item in matches[:limit]]
 
 
 @router.get("/mutual", response_model=list[MatchResult])

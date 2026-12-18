@@ -45,9 +45,27 @@ class _ChatListScreenState extends State<ChatListScreen> {
   List<MatchItem> _peopleSearchResults = [];
   bool _searchingPeople = false;
 
+  Future<void> _loadArchived() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList('vynk_archived_chats') ?? const [];
+      if (mounted && list.isNotEmpty) {
+        setState(() => _archivedIds.addAll(list));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveArchived() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('vynk_archived_chats', _archivedIds.toList());
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
+    _loadArchived();
     _loadData();
     _wsSub = RealtimeService.instance.events.listen((event) {
       final t = event['type'];
@@ -189,6 +207,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   void _archiveConversation(Conversation conv) {
     HapticFeedback.lightImpact();
     setState(() => _archivedIds.add(conv.userId));
+    unawaited(_saveArchived());
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -203,10 +222,16 @@ class _ChatListScreenState extends State<ChatListScreen> {
           onPressed: () {
             if (!mounted) return;
             setState(() => _archivedIds.remove(conv.userId));
+            unawaited(_saveArchived());
           },
         ),
       ),
     );
+  }
+
+  void _unarchiveAll() {
+    setState(() => _archivedIds.clear());
+    unawaited(_saveArchived());
   }
 
   Future<void> _openChat({
@@ -505,6 +530,16 @@ class _ChatListScreenState extends State<ChatListScreen> {
             ],
           ),
         ),
+        if (_query.isEmpty && _archivedIds.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Center(
+            child: TextButton.icon(
+              onPressed: _unarchiveAll,
+              icon: const Icon(Icons.unarchive_outlined, size: 17),
+              label: Text('Show ${_archivedIds.length} hidden chat${_archivedIds.length == 1 ? '' : 's'}'),
+            ),
+          ),
+        ],
         if (_query.isEmpty && (_mutualMatches.isNotEmpty || _suggestedMatches.isNotEmpty)) ...[
           const SizedBox(height: 28),
           Text(
@@ -732,8 +767,14 @@ class _ChatListScreenState extends State<ChatListScreen> {
     final hasMatchesHeader = newMatches.isNotEmpty;
     final offset = hasMatchesHeader ? 1 : 0;
     final showPeopleSection = extraPeople.isNotEmpty || _searchingPeople;
-    final totalCount =
-        offset + visible.length + (showPeopleSection ? 1 + extraPeople.length : 0);
+    final hiddenCount = _conversations
+        .where((c) => _archivedIds.contains(c.userId))
+        .length;
+    final hasHiddenFooter = hiddenCount > 0;
+    final totalCount = offset +
+        visible.length +
+        (showPeopleSection ? 1 + extraPeople.length : 0) +
+        (hasHiddenFooter ? 1 : 0);
 
     return ListView.builder(
       key: const ValueKey('chat_list_items'),
@@ -742,6 +783,18 @@ class _ChatListScreenState extends State<ChatListScreen> {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: totalCount,
       itemBuilder: (context, rawIndex) {
+        if (hasHiddenFooter && rawIndex == totalCount - 1) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            child: Center(
+              child: TextButton.icon(
+                onPressed: _unarchiveAll,
+                icon: const Icon(Icons.unarchive_outlined, size: 17),
+                label: Text('Show $hiddenCount hidden chat${hiddenCount == 1 ? '' : 's'}'),
+              ),
+            ),
+          );
+        }
         if (hasMatchesHeader && rawIndex == 0) {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),

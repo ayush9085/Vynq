@@ -1,4 +1,5 @@
 import base64
+from datetime import timedelta
 import re
 import time
 import uuid
@@ -144,13 +145,14 @@ def build_match_result(
     saved_set = set(current_user.get("saved_profiles", []))
     blind = bool(other_user.get("blind_mode", False) or current_user.get("blind_mode", False))
     show_online = bool(other_user.get("show_online_status", True))
+    show_mbti = bool(other_user.get("show_mbti", True))
 
     return MatchResult(
         match_user_id=other_id,
         name=full_name or (uname or "Vynk Member"),
         username=uname,
         age=other_user.get("age"),
-        mbti=other_user.get("mbti") or "----",
+        mbti=(other_user.get("mbti") or "----") if show_mbti else "----",
         compatibility_score=res["compatibility_score"],
         shared_interests=res["shared_interests"],
         explanation=res["explanation"],
@@ -193,6 +195,18 @@ async def my_profile(user_id: str = Depends(get_current_user_id)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return UserPublic(**serialize_user(user))
+
+
+@router.post("/me/boost")
+async def boost_my_profile(user_id: str = Depends(get_current_user_id)):
+    """Elevate user in Discover results for 30 minutes."""
+    db = get_db()
+    until = (now_utc() + timedelta(minutes=30)).isoformat()
+    await db.users.update_one(
+        {"_id": ObjectId(user_id)},
+        {"$set": {"boosted_until": until}},
+    )
+    return {"boosted_until": until}
 
 
 @router.delete("/me")
@@ -448,6 +462,9 @@ async def update_my_profile(
 
     if payload.send_read_receipts is not None:
         updates["send_read_receipts"] = payload.send_read_receipts
+
+    if payload.show_mbti is not None:
+        updates["show_mbti"] = payload.show_mbti
 
     if payload.hidden_usernames is not None:
         updates["hidden_usernames"] = [

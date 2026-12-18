@@ -36,7 +36,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late Future<UserProfile> _future;
 
   bool _verified = false;
-  bool _showMbtiOnCard = true;
   bool _matchAlerts = true;
   bool _quietHours = false;
   bool _verifying = false;
@@ -58,6 +57,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool? _allowVideoCallsOverride;
   bool? _showOnlineOverride;
   bool? _readReceiptsOverride;
+  bool? _showMbtiOverride;
   String? _voiceBioOverride;
   bool _voiceBioRemoved = false;
   List<String>? _hiddenUsernamesOverride;
@@ -77,7 +77,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       setState(() {
         _verified = prefs.getBool('vynk_verified') ?? false;
-        _showMbtiOnCard = prefs.getBool('vynk_pref_show_mbti') ?? true;
         _matchAlerts = prefs.getBool('vynk_pref_alerts') ?? true;
         _quietHours = prefs.getBool('vynk_pref_quiet_hours') ?? false;
         _avatarSeedOverride = prefs.getString('vynk_avatar_seed');
@@ -147,7 +146,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 if (value == 'analytics') {
                   context.push('/analytics');
                 } else if (value == 'retest') {
-                  context.go('/onboarding');
+                  context.push('/onboarding');
                 } else if (value == 'logout') {
                   _logout(context);
                 }
@@ -323,6 +322,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               showOnlineStatus: _showOnlineOverride ?? fetched.showOnlineStatus,
               sendReadReceipts:
                   _readReceiptsOverride ?? fetched.sendReadReceipts,
+              showMbti: _showMbtiOverride ?? fetched.showMbti,
               hiddenUsernames:
                   _hiddenUsernamesOverride ?? fetched.hiddenUsernames,
             );
@@ -823,10 +823,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       _PreferenceRow(
                         title: 'Show Personality Type',
                         subtitle: 'Display your MBTI badge on Discover cards',
-                        value: _showMbtiOnCard,
-                        onChanged: (v) {
-                          setState(() => _showMbtiOnCard = v);
+                        value: user.showMbti,
+                        onChanged: (v) async {
+                          setState(() => _showMbtiOverride = v);
                           _setBoolPref('vynk_pref_show_mbti', v);
+                          try {
+                            await _api.updateProfile(showMbti: v);
+                          } catch (_) {}
                         },
                       ),
                       Divider(color: VynkColors.borderSubtle, height: 12),

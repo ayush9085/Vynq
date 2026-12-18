@@ -150,7 +150,21 @@ final router = GoRouter(
     GoRoute(
       path: '/home/match-detail',
       pageBuilder: (context, state) {
-        final item = state.extra as MatchItem;
+        final item = state.extra;
+        if (item is! MatchItem) {
+          return _vynkPage(
+            state: state,
+            child: Scaffold(
+              appBar: AppBar(title: const Text('Profile Unavailable')),
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => context.go('/home/matches'),
+                  child: const Text('Back to Discover'),
+                ),
+              ),
+            ),
+          );
+        }
         return _vynkPage(
           state: state,
           child: MatchDetailScreen(match: item),
@@ -170,15 +184,18 @@ final router = GoRouter(
       path: '/chat/:userId',
       pageBuilder: (context, state) {
         final userId = state.pathParameters['userId']!;
-        final extra = state.extra as Map<String, String>?;
+        final rawExtra = state.extra;
+        final extra = rawExtra is Map
+            ? rawExtra.map((k, v) => MapEntry(k.toString(), v?.toString()))
+            : const <String, String?>{};
         return _vynkPage(
           state: state,
           child: ChatScreen(
             otherUserId: userId,
-            otherUserName: extra?['name'] ?? 'User',
-            otherUserMbti: extra?['mbti'] ?? '',
-            otherUserUsername: extra?['username'],
-            otherUserPhotoVersion: extra?['photoVersion'],
+            otherUserName: extra['name'] ?? 'User',
+            otherUserMbti: extra['mbti'] ?? '',
+            otherUserUsername: extra['username'],
+            otherUserPhotoVersion: extra['photoVersion'],
           ),
         );
       },

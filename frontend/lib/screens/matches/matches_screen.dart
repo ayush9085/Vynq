@@ -353,6 +353,7 @@ class _MatchesScreenState extends State<MatchesScreen>
       _boosting = true;
       _boostSeconds = 30 * 60;
     });
+    unawaited(_api.activateBoost().catchError((_) => null));
 
     _boostTimer?.cancel();
     _boostTimer = Timer.periodic(const Duration(seconds: 1), (timer) {

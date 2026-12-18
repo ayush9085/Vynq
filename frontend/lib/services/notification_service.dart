@@ -272,9 +272,9 @@ class NotificationService with WidgetsBindingObserver {
     }
   }
 
-  Future<void> markRead({String? type, String? actorId}) async {
+  Future<void> markRead({List<String>? ids, String? type, String? actorId}) async {
     try {
-      await _api.markNotificationsRead(type: type, actorId: actorId);
+      await _api.markNotificationsRead(ids: ids, type: type, actorId: actorId);
       await refreshNow();
     } catch (_) {}
   }
@@ -316,7 +316,8 @@ class NotificationService with WidgetsBindingObserver {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       final type = data['type'] as String? ?? '';
       final actorId = data['actor_id'] as String? ?? '';
-      if (type == 'message' && actorId.isNotEmpty) {
+      if ((type == 'message' || type == 'match') && actorId.isNotEmpty) {
+        unawaited(markRead(actorId: actorId, type: type));
         router.push(
           '/chat/$actorId',
           extra: {
@@ -328,7 +329,8 @@ class NotificationService with WidgetsBindingObserver {
               'username': data['actor_username'] as String,
           },
         );
-      } else if (type == 'like' || type == 'super_like' || type == 'match') {
+      } else if (type == 'like' || type == 'super_like') {
+        unawaited(markRead(type: 'likes'));
         router.go('/home/likes');
       }
     } catch (_) {}

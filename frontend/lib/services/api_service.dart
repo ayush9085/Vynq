@@ -235,6 +235,7 @@ class ApiService {
     List<String>? languages,
     bool? showOnlineStatus,
     bool? sendReadReceipts,
+    bool? showMbti,
     List<String>? hiddenUsernames,
   }) async {
     final headers = await _authHeaders();
@@ -265,6 +266,7 @@ class ApiService {
       'languages': ?languages,
       'show_online_status': ?showOnlineStatus,
       'send_read_receipts': ?sendReadReceipts,
+      'show_mbti': ?showMbti,
       'hidden_usernames': ?hiddenUsernames,
     };
 
@@ -432,6 +434,19 @@ class ApiService {
       throw Exception(_errorFromResponse(response));
     }
     await logout();
+  }
+
+  Future<String?> activateBoost() async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/users/me/boost'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return data['boosted_until'] as String?;
   }
 
   Future<MatchItem> getUserByUsername(String username) async {

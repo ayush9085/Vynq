@@ -119,6 +119,7 @@ class UpdateProfileRequest(BaseModel):
     languages: list[str] | None = None
     show_online_status: bool | None = None
     send_read_receipts: bool | None = None
+    show_mbti: bool | None = None
     hidden_usernames: list[str] | None = None
 
 
@@ -199,6 +200,7 @@ class UserPublic(BaseModel):
     photo_captions: dict[str, str] = Field(default_factory=dict)
     show_online_status: bool = True
     send_read_receipts: bool = True
+    show_mbti: bool = True
     hidden_usernames: list[str] = Field(default_factory=list)
 
 
@@ -390,5 +392,6 @@ def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
         "photo_captions": dict(doc.get("photo_captions") or {}),
         "show_online_status": bool(doc.get("show_online_status", True)),
         "send_read_receipts": bool(doc.get("send_read_receipts", True)),
+        "show_mbti": bool(doc.get("show_mbti", True)),
         "hidden_usernames": list(doc.get("hidden_usernames") or []),
     }
