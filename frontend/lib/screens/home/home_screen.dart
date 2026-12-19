@@ -320,19 +320,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             duration:
                                 VynkMotion.resolve(context, VynkMotion.fast),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 13,
+                              horizontal: 14,
                               vertical: 7,
                             ),
                             decoration: BoxDecoration(
                               color: active
                                   ? VynkColors.primary.withValues(alpha: 0.14)
-                                  : VynkColors.surface,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: active
-                                    ? VynkColors.primary.withValues(alpha: 0.45)
-                                    : VynkColors.borderSubtle,
-                              ),
+                                  : VynkColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(18),
                             ),
                             child: Text(
                               m,
@@ -350,12 +345,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                   ),
-                  if (!_loading &&
-                      (_curatedMatches.isNotEmpty || _likes.isNotEmpty)) ...[
-                    const SizedBox(height: 18),
-                    _buildActiveStoriesBar(context),
-                  ],
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 24),
 
                   // Today's Top Pick
                   _sectionHeader(
@@ -366,8 +356,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 12),
                   _loading
                       ? const VynkSkeletonBox(
-                          height: 360,
-                          borderRadius: 20,
+                          height: 330,
+                          borderRadius: 24,
                         )
                       : _buildTopPickCard(context),
                   if (!_loading && _curatedMatches.isNotEmpty) ...[
@@ -582,8 +572,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       decoration: BoxDecoration(
         color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: VynkColors.borderSubtle),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: VynkColors.surfaceShadow(
+          opacity: 0.22,
+          blurRadius: 18,
+          offset: const Offset(0, 8),
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -592,7 +586,7 @@ class _HomeScreenState extends State<HomeScreen> {
           GestureDetector(
             onTap: () => _openMatchDetail(pick),
             child: SizedBox(
-              height: 344,
+              height: 292,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -614,12 +608,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Color(0x3809090C),
+                          Color(0x450B0A14),
                           Colors.transparent,
-                          Color(0xCE09090C),
-                          Color(0xF509090C),
+                          Color(0xD80B0A14),
+                          Color(0xFA0B0A14),
                         ],
-                        stops: [0.0, 0.42, 0.76, 1.0],
+                        stops: [0.0, 0.36, 0.74, 1.0],
                       ),
                     ),
                   ),
@@ -770,125 +764,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildActiveStoriesBar(BuildContext context) {
-    final seen = <String>{};
-    final people = <MatchItem>[];
-    for (final item in _likes) {
-      if (seen.add(item.match.matchUserId)) {
-        people.add(item.match);
-      }
-    }
-    for (final m in _curatedMatches) {
-      if (seen.add(m.matchUserId)) {
-        people.add(m);
-      }
-    }
-    if (people.isEmpty) return const SizedBox.shrink();
-
-    return SizedBox(
-      height: 88,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: people.length.clamp(0, 12),
-        separatorBuilder: (_, _) => const SizedBox(width: 14),
-        itemBuilder: (context, index) {
-          final m = people[index];
-          final photoUrl = VynkImages.userPhoto(
-            userId: m.matchUserId,
-            photoVersion: m.photoVersion,
-            fallbackSeed: m.name,
-          );
-          final highlightRing = m.isOnline || m.compatibilityScore >= 80;
-          return VynkScaleTap(
-            onTap: () => _openMatchDetail(m),
-            child: SizedBox(
-              width: 64,
-              child: Column(
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(2.4),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: highlightRing ? VynkColors.heroGradient : null,
-                          border: highlightRing
-                              ? null
-                              : Border.all(
-                                  color: VynkColors.borderSubtle,
-                                  width: 1.5,
-                                ),
-                        ),
-                        child: Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            color: VynkColors.background,
-                            shape: BoxShape.circle,
-                          ),
-                          child: ClipOval(
-                            child: SizedBox(
-                              width: 52,
-                              height: 52,
-                              child: ImageFiltered(
-                                imageFilter: m.shouldBlurPhoto
-                                    ? ImageFilter.blur(sigmaX: 10, sigmaY: 10)
-                                    : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-                                child: CachedNetworkImage(
-                                  imageUrl: photoUrl,
-                                  fit: BoxFit.cover,
-                                  placeholder: (_, _) => Container(
-                                    color: VynkColors.surfaceLight,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (m.isOnline)
-                        Positioned(
-                          right: 2,
-                          bottom: 2,
-                          child: Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: VynkColors.success,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: VynkColors.background,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    m.name.split(' ').first,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.outfit(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Widget _buildCuratedStrip(BuildContext context) {
     return SizedBox(
-      height: 212,
+      height: 204,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: _curatedMatches.length,
@@ -906,8 +784,12 @@ class _HomeScreenState extends State<HomeScreen> {
               width: 152,
               decoration: BoxDecoration(
                 color: VynkColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: VynkColors.borderSubtle),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: VynkColors.surfaceShadow(
+                  opacity: 0.16,
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
@@ -931,7 +813,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.transparent,
-                          Color(0xE009090C),
+                          Color(0xDD0B0A14),
                         ],
                         stops: [0.45, 1.0],
                       ),
@@ -1008,8 +890,8 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: VynkColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: VynkColors.borderSubtle),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
         ),
         child: Row(
           children: [

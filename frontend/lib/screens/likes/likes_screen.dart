@@ -182,13 +182,13 @@ class _LikesScreenState extends State<LikesScreen> {
               itemCount: 4,
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
-                childAspectRatio: 0.70,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
+                childAspectRatio: 0.72,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 14,
               ),
               itemBuilder: (_, _) => const VynkSkeletonBox(
                 height: double.infinity,
-                borderRadius: 16,
+                borderRadius: 24,
               ),
             )
           : _error != null && _likes.isEmpty
@@ -242,7 +242,7 @@ class _LikesScreenState extends State<LikesScreen> {
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: [
-                            const SizedBox(height: 80),
+                            const SizedBox(height: 120),
                             Center(
                               child: Padding(
                                 padding:
@@ -295,9 +295,9 @@ class _LikesScreenState extends State<LikesScreen> {
                           gridDelegate:
                               const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 2,
-                            childAspectRatio: 0.70,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
+                            childAspectRatio: 0.68,
+                            crossAxisSpacing: 14,
+                            mainAxisSpacing: 14,
                           ),
                           itemBuilder: (context, index) {
                             final item = _likes[index];
@@ -324,13 +324,15 @@ class _LikesScreenState extends State<LikesScreen> {
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: VynkColors.card,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: VynkColors.borderSubtle,
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: VynkColors.surfaceShadow(
+                                    opacity: 0.24,
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 6),
                                   ),
                                 ),
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(20),
                                   child: Stack(
                                     children: [
                                       Positioned.fill(
@@ -340,7 +342,7 @@ class _LikesScreenState extends State<LikesScreen> {
                                           placeholder: (ctx, url) =>
                                               const VynkSkeletonBox(
                                             height: double.infinity,
-                                            borderRadius: 16,
+                                            borderRadius: 20,
                                           ),
                                           errorWidget: (ctx, url, err) =>
                                               Container(

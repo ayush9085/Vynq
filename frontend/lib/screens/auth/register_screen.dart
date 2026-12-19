@@ -176,7 +176,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
           .scale(begin: const Offset(0.94, 0.94), curve: VynkMotion.easeOut);
     }
 
-    Widget card = Column(
+    Widget card = VynkGlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+      borderRadius: 26,
+      opacity: 0.08,
+      borderColor: Colors.white.withValues(alpha: 0.14),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -448,7 +453,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ],
-      );
+      ),
+    );
 
     if (!reduce) {
       card = card
@@ -459,25 +465,68 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     return Scaffold(
       backgroundColor: VynkColors.background,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: SingleChildScrollView(
-              keyboardDismissBehavior:
-                  ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-              child: Column(
-                children: [
-                  const SizedBox(height: 8),
-                  logo,
-                  const SizedBox(height: 28),
-                  card,
-                ],
+      body: Stack(
+        children: [
+          Positioned(
+            top: -110,
+            left: -80,
+            child: Container(
+              width: 380,
+              height: 380,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    VynkColors.accent.withValues(alpha: 0.18),
+                    VynkColors.accent.withValues(alpha: 0.05),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
               ),
             ),
           ),
-        ),
+          Positioned(
+            bottom: -100,
+            right: -70,
+            child: Container(
+              width: 360,
+              height: 360,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    VynkColors.primary.withValues(alpha: 0.16),
+                    VynkColors.primary.withValues(alpha: 0.04),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 8),
+                      logo,
+                      const SizedBox(height: 18),
+                      card,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
