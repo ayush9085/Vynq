@@ -285,24 +285,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     greetingLine,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: VynkTypography.pageTitle(context),
+                    style: GoogleFonts.outfit(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: VynkColors.textPrimary,
+                      letterSpacing: -0.4,
+                    ),
                   ),
                   if (_me?.isPaused == true) ...[
                     const SizedBox(height: 3),
                     Text(
                       'Discovery is paused — only active chats see you',
-                      style: VynkTypography.metadata(context),
+                      style: GoogleFonts.outfit(
+                        fontSize: 12.5,
+                        color: VynkColors.textSecondary,
+                      ),
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
 
-                  // Current mood / intent signal (visible on your profile)
+                  // Quick Mood / Vibe Strip
                   SizedBox(
-                    height: 34,
+                    height: 36,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: _moodOptions.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
                       itemBuilder: (context, idx) {
                         final m = _moodOptions[idx];
                         final active = _selectedMood == m;
@@ -312,19 +320,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             duration:
                                 VynkMotion.resolve(context, VynkMotion.fast),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
+                              horizontal: 14,
+                              vertical: 7,
                             ),
                             decoration: BoxDecoration(
                               color: active
                                   ? VynkColors.primary.withValues(alpha: 0.14)
-                                  : VynkColors.surface,
-                              borderRadius: BorderRadius.circular(VynkRadius.sm),
-                              border: Border.all(
-                                color: active
-                                    ? VynkColors.primary.withValues(alpha: 0.45)
-                                    : VynkColors.borderSubtle,
-                              ),
+                                  : VynkColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(18),
                             ),
                             child: Text(
                               m,
@@ -334,7 +337,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     : VynkColors.textSecondary,
                                 fontSize: 12.5,
                                 fontWeight:
-                                    active ? FontWeight.w600 : FontWeight.w500,
+                                    active ? FontWeight.w700 : FontWeight.w500,
                               ),
                             ),
                           ),
@@ -342,7 +345,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 24),
 
                   // Today's Top Pick
                   _sectionHeader(
@@ -350,11 +353,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     actionLabel: 'Discover all',
                     onAction: () => context.go('/home/matches'),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   _loading
                       ? const VynkSkeletonBox(
                           height: 330,
-                          borderRadius: VynkRadius.xl,
+                          borderRadius: 24,
                         )
                       : _buildTopPickCard(context),
                   if (!_loading && _curatedMatches.isNotEmpty) ...[
@@ -393,16 +396,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 22),
                   ],
 
-                  const Divider(height: 1),
-                  const SizedBox(height: 6),
-                  // Clean inline shortcut
+                  // Clean inline shortcut (replaces boxy SaaS card grid)
                   InkWell(
-                    borderRadius: BorderRadius.circular(VynkRadius.md),
+                    borderRadius: BorderRadius.circular(16),
                     onTap: () => context.push('/calculator'),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 4,
-                        vertical: 12,
+                        vertical: 10,
                       ),
                       child: Row(
                         children: [
@@ -411,12 +412,11 @@ class _HomeScreenState extends State<HomeScreen> {
                             height: 40,
                             decoration: BoxDecoration(
                               color: VynkColors.surfaceLight,
-                              borderRadius: BorderRadius.circular(VynkRadius.sm),
-                              border: Border.all(color: VynkColors.borderSubtle),
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Icon(
-                              Icons.psychology_alt_outlined,
-                              color: VynkColors.textPrimary,
+                            child: const Icon(
+                              Icons.bolt_rounded,
+                              color: VynkColors.primary,
                               size: 20,
                             ),
                           ),
@@ -572,8 +572,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       decoration: BoxDecoration(
         color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(VynkRadius.xl),
-        border: Border.all(color: VynkColors.borderSubtle),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: VynkColors.surfaceShadow(
+          opacity: 0.22,
+          blurRadius: 18,
+          offset: const Offset(0, 8),
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -582,7 +586,7 @@ class _HomeScreenState extends State<HomeScreen> {
           GestureDetector(
             onTap: () => _openMatchDetail(pick),
             child: SizedBox(
-              height: 300,
+              height: 292,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -604,12 +608,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Color(0x3809090A),
+                          Color(0x450B0A14),
                           Colors.transparent,
-                          Color(0xC809090A),
-                          Color(0xF509090A),
+                          Color(0xD80B0A14),
+                          Color(0xFA0B0A14),
                         ],
-                        stops: [0.0, 0.36, 0.72, 1.0],
+                        stops: [0.0, 0.36, 0.74, 1.0],
                       ),
                     ),
                   ),
@@ -636,10 +640,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         const Spacer(),
                         VynkCompatibilityBadge(
                           score: pick.compatibilityScore.toInt(),
-                          overMedia: true,
-                          showWhyLabel: pick.reasons.isNotEmpty ||
-                              pick.explanation.isNotEmpty,
-                          onTap: () => _openMatchDetail(pick),
                         ),
                       ],
                     ),
@@ -665,7 +665,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       overflow: TextOverflow.ellipsis,
                                       style: GoogleFonts.outfit(
                                         color: Colors.white,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w800,
                                         fontSize: 23,
                                         letterSpacing: -0.3,
                                       ),
@@ -675,7 +675,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     const SizedBox(width: 6),
                                     const Icon(
                                       Icons.verified_rounded,
-                                      color: Color(0xFF60A5FA),
+                                      color: VynkColors.success,
                                       size: 18,
                                     ),
                                   ],
@@ -685,8 +685,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             const SizedBox(width: 8),
                             VynkPersonalityBadge(
                               mbti: pick.mbti,
-                              fontSize: 10.5,
-                              overMedia: true,
+                              fontSize: 11,
                             ),
                           ],
                         ),
@@ -785,8 +784,12 @@ class _HomeScreenState extends State<HomeScreen> {
               width: 152,
               decoration: BoxDecoration(
                 color: VynkColors.surface,
-                borderRadius: BorderRadius.circular(VynkRadius.lg),
-                border: Border.all(color: VynkColors.borderSubtle),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: VynkColors.surfaceShadow(
+                  opacity: 0.16,
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
@@ -810,7 +813,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.transparent,
-                          Color(0xE009090A),
+                          Color(0xDD0B0A14),
                         ],
                         stops: [0.45, 1.0],
                       ),
@@ -821,22 +824,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     right: 10,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
+                        horizontal: 8,
+                        vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xCC09090A),
-                        borderRadius: BorderRadius.circular(VynkRadius.xs),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.16),
-                        ),
+                        color: Colors.black.withValues(alpha: 0.58),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        '${m.compatibilityScore.toInt()}% Vynk',
+                        '${m.compatibilityScore.toInt()}%',
                         style: GoogleFonts.outfit(
                           color: Colors.white,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
@@ -887,11 +887,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildLikesStrip(BuildContext context) {
     if (_likes.isEmpty) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: VynkColors.surface,
-          borderRadius: BorderRadius.circular(VynkRadius.md),
-          border: Border.all(color: VynkColors.borderSubtle),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
         ),
         child: Row(
           children: [

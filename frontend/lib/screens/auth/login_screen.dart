@@ -96,19 +96,31 @@ class _LoginScreenState extends State<LoginScreen> {
           .scale(begin: const Offset(0.94, 0.94), curve: VynkMotion.easeOut);
     }
 
-    Widget formContent = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Welcome back',
-          style: VynkTypography.pageTitle(context),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Find someone who gets you.',
-          style: VynkTypography.bodySecondary(context),
-        ),
-        const SizedBox(height: 24),
+    Widget card = VynkGlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+      borderRadius: 26,
+      opacity: 0.08,
+      borderColor: Colors.white.withValues(alpha: 0.14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Welcome back',
+            style: GoogleFonts.outfit(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: VynkColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Find someone who just gets you.',
+            style: GoogleFonts.outfit(
+              fontSize: 14,
+              color: VynkColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 24),
           AnimatedSwitcher(
             duration: VynkMotion.resolve(context, VynkMotion.fast),
             switchInCurve: VynkMotion.easeOut,
@@ -226,12 +238,12 @@ class _LoginScreenState extends State<LoginScreen> {
             icon: Icons.arrow_forward_rounded,
             variant: VynkButtonVariant.primary,
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
           Row(
             children: [
               Expanded(
                 child: Divider(
-                  color: VynkColors.borderSubtle,
+                  color: Colors.white.withValues(alpha: 0.08),
                 ),
               ),
               Padding(
@@ -240,20 +252,20 @@ class _LoginScreenState extends State<LoginScreen> {
                   'OR',
                   style: GoogleFonts.outfit(
                     fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.4,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.5,
                     color: VynkColors.textMuted,
                   ),
                 ),
               ),
               Expanded(
                 child: Divider(
-                  color: VynkColors.borderSubtle,
+                  color: Colors.white.withValues(alpha: 0.08),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Row(
             children: [
               Expanded(
@@ -273,7 +285,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           Center(
             child: TextButton(
               onPressed: () => context.go('/auth/register'),
@@ -289,7 +301,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       text: 'Create an account',
                       style: TextStyle(
                         color: VynkColors.primary,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -298,36 +310,80 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ],
-      );
+      ),
+    );
 
     if (!reduce) {
-      formContent = formContent
+      card = card
           .animate()
-          .fadeIn(delay: 100.ms, duration: VynkMotion.normal, curve: VynkMotion.easeOut);
+          .fadeIn(delay: 140.ms, duration: VynkMotion.slow, curve: VynkMotion.easeOut)
+          .slideY(begin: 0.05, end: 0, curve: VynkMotion.easeOut);
     }
 
     return Scaffold(
       backgroundColor: VynkColors.background,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: SingleChildScrollView(
-              keyboardDismissBehavior:
-                  ScrollViewKeyboardDismissBehavior.onDrag,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-              child: Column(
-                children: [
-                  const SizedBox(height: 12),
-                  logo,
-                  const SizedBox(height: 36),
-                  formContent,
-                ],
+      body: Stack(
+        children: [
+          Positioned(
+            top: -110,
+            right: -80,
+            child: Container(
+              width: 380,
+              height: 380,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    VynkColors.primary.withValues(alpha: 0.18),
+                    VynkColors.primary.withValues(alpha: 0.05),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
               ),
             ),
           ),
-        ),
+          Positioned(
+            bottom: -100,
+            left: -70,
+            child: Container(
+              width: 360,
+              height: 360,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    VynkColors.accent.withValues(alpha: 0.16),
+                    VynkColors.accent.withValues(alpha: 0.04),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 8),
+                      logo,
+                      const SizedBox(height: 20),
+                      card,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -542,11 +598,16 @@ class _SocialIconBtn extends StatelessWidget {
       child: Container(
         height: 48,
         decoration: BoxDecoration(
-          color: VynkColors.surfaceLight,
-          borderRadius: BorderRadius.circular(VynkRadius.md),
+          color: VynkColors.surface,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: VynkColors.borderSubtle,
-            width: 1,
+            width: 1.2,
+          ),
+          boxShadow: VynkColors.surfaceShadow(
+            opacity: 0.14,
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ),
         child: Row(

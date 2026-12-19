@@ -167,7 +167,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     Widget logo = const VynkLogo(
       height: 40,
       showTagline: true,
-      customTagline: 'SWIPE LESS. CONNECT DEEPER.',
+      customTagline: 'PERSONALITY-FIRST CONNECTION',
     );
     if (!reduce) {
       logo = logo
@@ -176,19 +176,31 @@ class _RegisterScreenState extends State<RegisterScreen> {
           .scale(begin: const Offset(0.94, 0.94), curve: VynkMotion.easeOut);
     }
 
-    Widget formContent = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Join Vynk',
-          style: VynkTypography.pageTitle(context),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Start your journey to deeper chemistry.',
-          style: VynkTypography.bodySecondary(context),
-        ),
-        const SizedBox(height: 22),
+    Widget card = VynkGlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+      borderRadius: 26,
+      opacity: 0.08,
+      borderColor: Colors.white.withValues(alpha: 0.14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Join Vynk',
+            style: GoogleFonts.outfit(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: VynkColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Start your journey to deeper chemistry.',
+            style: GoogleFonts.outfit(
+              fontSize: 14,
+              color: VynkColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 22),
           AnimatedSwitcher(
             duration: VynkMotion.resolve(context, VynkMotion.fast),
             switchInCurve: VynkMotion.easeOut,
@@ -441,36 +453,80 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ],
-      );
+      ),
+    );
 
     if (!reduce) {
-      formContent = formContent
+      card = card
           .animate()
-          .fadeIn(delay: 100.ms, duration: VynkMotion.normal, curve: VynkMotion.easeOut);
+          .fadeIn(delay: 140.ms, duration: VynkMotion.slow, curve: VynkMotion.easeOut)
+          .slideY(begin: 0.05, end: 0, curve: VynkMotion.easeOut);
     }
 
     return Scaffold(
       backgroundColor: VynkColors.background,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SingleChildScrollView(
-              keyboardDismissBehavior:
-                  ScrollViewKeyboardDismissBehavior.onDrag,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-              child: Column(
-                children: [
-                  const SizedBox(height: 12),
-                  logo,
-                  const SizedBox(height: 28),
-                  formContent,
-                ],
+      body: Stack(
+        children: [
+          Positioned(
+            top: -110,
+            left: -80,
+            child: Container(
+              width: 380,
+              height: 380,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    VynkColors.accent.withValues(alpha: 0.18),
+                    VynkColors.accent.withValues(alpha: 0.05),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
               ),
             ),
           ),
-        ),
+          Positioned(
+            bottom: -100,
+            right: -70,
+            child: Container(
+              width: 360,
+              height: 360,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    VynkColors.primary.withValues(alpha: 0.16),
+                    VynkColors.primary.withValues(alpha: 0.04),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 8),
+                      logo,
+                      const SizedBox(height: 18),
+                      card,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

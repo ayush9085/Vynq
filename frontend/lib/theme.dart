@@ -3,144 +3,47 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'theme_controller.dart';
 
-class VynkSpacing {
-  static const double xs = 4;
-  static const double sm = 8;
-  static const double md = 12;
-  static const double lg = 16;
-  static const double xl = 20;
-  static const double xxl = 24;
-  static const double section = 32;
-  static const double hero = 40;
-  static const double screen = 48;
-}
-
-class VynkRadius {
-  static const double xs = 6;
-  static const double sm = 8;
-  static const double md = 12;
-  static const double lg = 16;
-  static const double xl = 20;
-}
-
-class VynkTypography {
-  static TextStyle display(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 30,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.6,
-        height: 1.15,
-        color: VynkColors.textPrimary,
-      );
-
-  static TextStyle pageTitle(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 22,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
-        height: 1.2,
-        color: VynkColors.textPrimary,
-      );
-
-  static TextStyle sectionHeading(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.1,
-        height: 1.25,
-        color: VynkColors.textPrimary,
-      );
-
-  static TextStyle profileName(BuildContext context, {double fontSize = 26}) =>
-      GoogleFonts.outfit(
-        fontSize: fontSize,
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.4,
-        height: 1.15,
-        color: VynkColors.textPrimary,
-      );
-
-  static TextStyle body(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 15,
-        fontWeight: FontWeight.w400,
-        height: 1.48,
-        color: VynkColors.textPrimary,
-      );
-
-  static TextStyle bodySecondary(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 14,
-        fontWeight: FontWeight.w400,
-        height: 1.45,
-        color: VynkColors.textSecondary,
-      );
-
-  static TextStyle label(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.3,
-        color: VynkColors.textSecondary,
-      );
-
-  static TextStyle metadata(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        height: 1.3,
-        color: VynkColors.textMuted,
-      );
-
-  static TextStyle button(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.1,
-        height: 1.2,
-      );
-
-  static TextStyle caption(BuildContext context) => GoogleFonts.outfit(
-        fontSize: 11,
-        fontWeight: FontWeight.w500,
-        height: 1.3,
-        color: VynkColors.textMuted,
-      );
-}
-
 class VynkColors {
   static bool get isDark => VynkThemeController.instance.isDark;
 
-  // Dynamic surface & text tokens: 90% neutral canvas, 8% elevated surfaces, 2% accent.
+  // Dynamic surface & text tokens switching cleanly between Dark & Light ("White App") modes.
   static Color get background =>
-      isDark ? const Color(0xFF09090A) : const Color(0xFFFAF9FB);
+      isDark ? const Color(0xFF0D0D0D) : const Color(0xFFFAF9FB);
   static Color get surface =>
-      isDark ? const Color(0xFF121214) : const Color(0xFFFFFFFF);
+      isDark ? const Color(0xFF1A1A2E) : const Color(0xFFFFFFFF);
   static Color get surfaceLight =>
-      isDark ? const Color(0xFF1A1A1E) : const Color(0xFFF3F2F5);
+      isDark ? const Color(0xFF252542) : const Color(0xFFF3F1F6);
   static Color get card =>
-      isDark ? const Color(0xFF121214) : const Color(0xFFFFFFFF);
+      isDark ? const Color(0xFF16162A) : const Color(0xFFFFFFFF);
 
   // Accent colors (shared semantic brand palette)
-  static const primary = Color(0xFFFF4D67); // Vynk coral-pink
+  static const primary = Color(0xFFFF4D67); // hot coral-pink
   static const primaryLight = Color(0xFFFF7B93);
-  static const accent = Color(0xFF7C3AED); // Vynk violet
+  static const accent = Color(0xFF7C3AED); // electric violet
   static const accentLight = Color(0xFFA78BFA);
-  static const gold = Color(0xFFF59E0B);
+  static const gold = Color(0xFFFFD700);
   static const superLike = Color(0xFF3B82F6);
   static const like = Color(0xFFFF4D67);
-  static const pass = Color(0xFF71717A);
+  static const pass = Color(0xFF6B7280);
   static const nope = Color(0xFFEF4444);
 
   // Text
   static Color get textPrimary =>
-      isDark ? const Color(0xFFF5F5F5) : const Color(0xFF111113);
+      isDark ? const Color(0xFFF9FAFB) : const Color(0xFF161421);
   static Color get textSecondary =>
-      isDark ? const Color(0xFFA1A1AA) : const Color(0xFF52525B);
+      isDark ? const Color(0xFF9CA3AF) : const Color(0xFF56526A);
   static Color get textMuted =>
-      isDark ? const Color(0xFF71717A) : const Color(0xFF8B8B94);
+      isDark ? const Color(0xFF6B7280) : const Color(0xFF837F96);
 
   // Surfaces & borders
   static Color get cardElevated =>
-      isDark ? const Color(0xFF1A1A1E) : const Color(0xFFF7F6F9);
+      isDark ? const Color(0xFF22223F) : const Color(0xFFF7F5FA);
   static const success = Color(0xFF10B981);
   static Color get borderSubtle =>
-      isDark ? const Color(0x14FFFFFF) : const Color(0x14111113);
+      isDark ? const Color(0x1FFFFFFF) : const Color(0x1A161421);
   static const borderFocus = Color(0x66FF4D67);
 
-  // Gradients (reserved strictly for special brand accents)
+  // Gradients
   static const heroGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -151,8 +54,8 @@ class VynkColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: isDark
-        ? const [Color(0xFF121214), Color(0xFF161619)]
-        : const [Color(0xFFFFFFFF), Color(0xFFF7F6F9)],
+        ? const [Color(0xFF1A1A2E), Color(0xFF16213E)]
+        : const [Color(0xFFFFFFFF), Color(0xFFF5F3F9)],
   );
 
   static const sunsetGradient = LinearGradient(
@@ -165,36 +68,36 @@ class VynkColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: isDark
-        ? const [Color(0x14FFFFFF), Color(0x06FFFFFF)]
-        : const [Color(0xF0FFFFFF), Color(0xDCF7F6F9)],
+        ? const [Color(0x33FFFFFF), Color(0x0DFFFFFF)]
+        : const [Color(0xCCFFFFFF), Color(0x99F6F4FA)],
   );
 
-  // Restrained shadows (no aggressive neon glows)
-  static List<BoxShadow> primaryGlow({double opacity = 0.16}) => [
+  // Shadows
+  static List<BoxShadow> primaryGlow({double opacity = 0.3}) => [
     BoxShadow(
-      color: primary.withValues(alpha: opacity * 0.6),
-      blurRadius: 12,
-      offset: const Offset(0, 4),
+      color: primary.withValues(alpha: opacity),
+      blurRadius: 20,
+      spreadRadius: 2,
     ),
   ];
 
-  static List<BoxShadow> accentGlow({double opacity = 0.14}) => [
+  static List<BoxShadow> accentGlow({double opacity = 0.25}) => [
     BoxShadow(
-      color: accent.withValues(alpha: opacity * 0.55),
-      blurRadius: 12,
-      offset: const Offset(0, 4),
+      color: accent.withValues(alpha: opacity),
+      blurRadius: 20,
+      spreadRadius: 2,
     ),
   ];
 
   static List<BoxShadow> surfaceShadow({
     Color? tint,
     double? opacity,
-    double blurRadius = 18,
+    double blurRadius = 20,
     Offset offset = const Offset(0, 6),
   }) => [
     BoxShadow(
-      color: (tint ?? (isDark ? const Color(0xFF000000) : const Color(0xFF18181B)))
-          .withValues(alpha: isDark ? (opacity ?? 0.36) : ((opacity ?? 0.36) * 0.22)),
+      color: (tint ?? (isDark ? const Color(0xFF0A0A18) : const Color(0xFF28203E)))
+          .withValues(alpha: isDark ? (opacity ?? 0.42) : ((opacity ?? 0.42) * 0.22)),
       blurRadius: blurRadius,
       offset: offset,
     ),
@@ -208,14 +111,14 @@ ThemeData buildTheme({bool? isDark}) {
   final dark = isDark ?? VynkColors.isDark;
   if (dark && _cachedDarkTheme != null) return _cachedDarkTheme!;
   if (!dark && _cachedLightTheme != null) return _cachedLightTheme!;
-  final bg = dark ? const Color(0xFF09090A) : const Color(0xFFFAF9FB);
-  final surface = dark ? const Color(0xFF121214) : const Color(0xFFFFFFFF);
-  final surfaceLight = dark ? const Color(0xFF1A1A1E) : const Color(0xFFF3F2F5);
-  final card = dark ? const Color(0xFF121214) : const Color(0xFFFFFFFF);
-  final textPrimary = dark ? const Color(0xFFF5F5F5) : const Color(0xFF111113);
-  final textSecondary = dark ? const Color(0xFFA1A1AA) : const Color(0xFF52525B);
-  final textMuted = dark ? const Color(0xFF71717A) : const Color(0xFF8B8B94);
-  final borderSubtle = dark ? const Color(0x14FFFFFF) : const Color(0x14111113);
+  final bg = dark ? const Color(0xFF0D0D0D) : const Color(0xFFFAF9FB);
+  final surface = dark ? const Color(0xFF1A1A2E) : const Color(0xFFFFFFFF);
+  final surfaceLight = dark ? const Color(0xFF252542) : const Color(0xFFF3F1F6);
+  final card = dark ? const Color(0xFF16162A) : const Color(0xFFFFFFFF);
+  final textPrimary = dark ? const Color(0xFFF9FAFB) : const Color(0xFF161421);
+  final textSecondary = dark ? const Color(0xFF9CA3AF) : const Color(0xFF56526A);
+  final textMuted = dark ? const Color(0xFF6B7280) : const Color(0xFF837F96);
+  final borderSubtle = dark ? const Color(0x1FFFFFFF) : const Color(0x1A161421);
 
   final result = ThemeData(
     useMaterial3: true,
@@ -234,35 +137,28 @@ ThemeData buildTheme({bool? isDark}) {
             surface: surface,
             onSurface: textPrimary,
           ),
-    dividerTheme: DividerThemeData(
-      color: borderSubtle,
-      thickness: 1,
-      space: 1,
-    ),
     textTheme: GoogleFonts.outfitTextTheme(
       TextTheme(
         displayLarge: TextStyle(
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w900,
           color: textPrimary,
-          letterSpacing: -0.6,
+          letterSpacing: -1,
         ),
         displayMedium: TextStyle(
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
           color: textPrimary,
-          letterSpacing: -0.4,
+          letterSpacing: -0.5,
         ),
         headlineLarge: TextStyle(
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
           color: textPrimary,
-          letterSpacing: -0.3,
         ),
         headlineMedium: TextStyle(
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: textPrimary,
-          letterSpacing: -0.2,
         ),
         headlineSmall: TextStyle(
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: textPrimary,
         ),
         titleLarge: TextStyle(
@@ -280,121 +176,108 @@ ThemeData buildTheme({bool? isDark}) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: surfaceLight,
+      fillColor: surfaceLight.withValues(alpha: dark ? 0.5 : 0.85),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(VynkRadius.md),
-        borderSide: BorderSide(color: borderSubtle),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(
+          color: textMuted.withValues(alpha: 0.22),
+        ),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(VynkRadius.md),
-        borderSide: BorderSide(color: borderSubtle),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(
+          color: textMuted.withValues(alpha: 0.22),
+        ),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(VynkRadius.md),
-        borderSide: const BorderSide(color: VynkColors.primary, width: 1.4),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: VynkColors.primary, width: 1.5),
       ),
       hintStyle: TextStyle(
-        color: textMuted.withValues(alpha: 0.78),
-        fontSize: 14,
+        color: textMuted.withValues(alpha: 0.68),
       ),
       prefixIconColor: textMuted,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        minimumSize: const Size.fromHeight(50),
+        minimumSize: const Size.fromHeight(56),
         backgroundColor: VynkColors.primary,
         foregroundColor: Colors.white,
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(VynkRadius.md),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         textStyle: const TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: 15,
-          letterSpacing: 0.1,
+          fontWeight: FontWeight.w700,
+          fontSize: 16,
+          letterSpacing: 0.5,
         ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(50),
-        side: BorderSide(color: borderSubtle),
-        foregroundColor: textPrimary,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(VynkRadius.md),
-        ),
+        minimumSize: const Size.fromHeight(56),
+        side: BorderSide(color: VynkColors.primary.withValues(alpha: 0.5)),
+        foregroundColor: VynkColors.primary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         textStyle: const TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: 15,
-          letterSpacing: 0.1,
+          fontWeight: FontWeight.w700,
+          fontSize: 16,
+          letterSpacing: 0.5,
         ),
       ),
     ),
     cardTheme: CardThemeData(
       color: card,
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(VynkRadius.lg),
-        side: BorderSide(color: borderSubtle),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      centerTitle: false,
+      centerTitle: true,
       titleTextStyle: GoogleFonts.outfit(
         fontSize: 20,
         fontWeight: FontWeight.w700,
-        letterSpacing: -0.3,
         color: textPrimary,
       ),
       iconTheme: IconThemeData(color: textPrimary),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: surfaceLight,
-      selectedColor: VynkColors.primary.withValues(alpha: 0.16),
+      selectedColor: VynkColors.primary.withValues(alpha: 0.2),
       labelStyle: TextStyle(color: textPrimary, fontSize: 13),
-      side: BorderSide(color: borderSubtle),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(VynkRadius.sm),
-      ),
+      side: BorderSide.none,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: surfaceLight,
+      backgroundColor: surface,
       contentTextStyle: TextStyle(color: textPrimary),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(VynkRadius.md),
-        side: BorderSide(color: borderSubtle),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       behavior: SnackBarBehavior.floating,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(VynkRadius.xl),
-        side: BorderSide(color: borderSubtle),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: surface,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(VynkRadius.xl)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(VynkRadius.md),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: borderSubtle),
       ),
     ),
     bottomNavigationBarTheme: BottomNavigationBarThemeData(
-      backgroundColor: surface,
+      backgroundColor: Colors.transparent,
       selectedItemColor: VynkColors.primary,
       unselectedItemColor: textMuted,
       type: BottomNavigationBarType.fixed,
@@ -409,18 +292,18 @@ ThemeData buildTheme({bool? isDark}) {
   return result;
 }
 
-/// Restrained elevated container decoration (clean border, no heavy glass blur)
+/// Glass-effect container decoration
 BoxDecoration glassDecoration({
   double opacity = 0.08,
-  double borderRadius = VynkRadius.lg,
+  double borderRadius = 20,
   Color borderColor = Colors.white,
-  double borderOpacity = 0.08,
+  double borderOpacity = 0.1,
 }) {
   return BoxDecoration(
-    color: VynkColors.surface,
+    color: Colors.white.withValues(alpha: opacity),
     borderRadius: BorderRadius.circular(borderRadius),
     border: Border.all(
-      color: VynkColors.borderSubtle,
+      color: borderColor.withValues(alpha: borderOpacity),
     ),
   );
 }

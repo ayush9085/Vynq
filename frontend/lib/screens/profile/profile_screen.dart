@@ -621,77 +621,87 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
-                const Divider(height: 1),
-                const SizedBox(height: 20),
+                const SizedBox(height: 22),
 
                 // About & Essentials
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'About',
-                      style: VynkTypography.sectionHeading(context),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: VynkColors.surfaceShadow(
+                      opacity: 0.14,
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
                     ),
-                    VynkPersonalityBadge(
-                      mbti: user.mbti ?? 'ENFP',
-                      fontSize: 11,
-                    ),
-                  ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'About',
+                            style: GoogleFonts.outfit(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              color: VynkColors.textPrimary,
+                            ),
+                          ),
+                          VynkPersonalityBadge(
+                            mbti: user.mbti ?? 'ENFP',
+                            fontSize: 11,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _bioRow('Gender', user.gender ?? 'Not specified'),
+                      if ((user.intent ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _bioRow('Looking for', user.intent!),
+                      ],
+                      if ((user.work ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _bioRow('Work', user.work!),
+                      ],
+                      if ((user.hometown ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _bioRow('From', user.hometown!),
+                      ],
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: (user.interests.isNotEmpty
+                                ? user.interests
+                                : ['Coffee', 'Design', 'Music', 'Travel', 'Art'])
+                            .map((e) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: VynkColors.surfaceLight,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Text(
+                              e,
+                              style: GoogleFonts.outfit(
+                                color: VynkColors.textPrimary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 12),
-                _bioRow('Gender', user.gender ?? 'Not specified'),
-                if ((user.intent ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  _bioRow('Looking for', user.intent!),
-                ],
-                if ((user.work ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  _bioRow('Work', user.work!),
-                ],
-                if ((user.hometown ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  _bioRow('From', user.hometown!),
-                ],
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: (user.interests.isNotEmpty
-                          ? user.interests
-                          : ['Coffee', 'Design', 'Music', 'Travel', 'Art'])
-                      .map((e) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: VynkColors.surfaceLight,
-                        borderRadius: BorderRadius.circular(VynkRadius.xs),
-                        border: Border.all(color: VynkColors.borderSubtle),
-                      ),
-                      child: Text(
-                        e,
-                        style: GoogleFonts.outfit(
-                          color: VynkColors.textPrimary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 24),
-                const Divider(height: 1),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
 
-                // Voice Intro
-                Text(
-                  'Voice Intro',
-                  style: VynkTypography.sectionHeading(context),
-                ),
-                const SizedBox(height: 10),
                 _VoiceBioSection(
                   voiceBioId: user.voiceBioId,
                   onUpdated: (newId) => setState(() {
@@ -699,21 +709,355 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _voiceBioRemoved = newId == null;
                   }),
                 ),
-                const SizedBox(height: 24),
-                const Divider(height: 1),
+                const SizedBox(height: 18),
+
+                // Appearance, Insights & Share grouped cleanly
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: VynkColors.surfaceShadow(
+                      opacity: 0.14,
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      ValueListenableBuilder<bool>(
+                        valueListenable:
+                            VynkThemeController.instance.isDarkNotifier,
+                        builder: (ctx, isDark, _) => _PreferenceRow(
+                          title: 'Light Mode',
+                          subtitle: 'Switch between light and dark appearance',
+                          value: !isDark,
+                          onChanged: (_) =>
+                              VynkThemeController.instance.toggle(),
+                        ),
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.bolt_rounded,
+                          color: VynkColors.primary,
+                        ),
+                        title: Text(
+                          'MBTI Chemistry Calculator',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Check compatibility by @username or type',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: () => context.push('/calculator'),
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.badge_outlined,
+                          color: VynkColors.accentLight,
+                        ),
+                        title: Text(
+                          'Share Personality Card',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Preview & copy your ${user.mbti ?? "MBTI"} summary',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: () => _showPersonalityCardDialog(user),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // Discovery & Privacy Preferences
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: VynkColors.surfaceShadow(
+                      opacity: 0.14,
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Discovery Preferences',
+                        style: GoogleFonts.outfit(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: VynkColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _PreferenceRow(
+                        title: 'Show Personality Type',
+                        subtitle: 'Display your MBTI badge on Discover cards',
+                        value: user.showMbti,
+                        onChanged: (v) async {
+                          setState(() => _showMbtiOverride = v);
+                          _setBoolPref('vynk_pref_show_mbti', v);
+                          try {
+                            await _api.updateProfile(showMbti: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Match Alerts',
+                        subtitle: 'Highlight new likes and chemistry picks',
+                        value: _matchAlerts,
+                        onChanged: (v) {
+                          setState(() => _matchAlerts = v);
+                          _setBoolPref('vynk_pref_alerts', v);
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Real Photos Only',
+                        subtitle: 'Show only people who uploaded a real PFP',
+                        value: user.onlyRealPhotos,
+                        onChanged: (v) async {
+                          setState(() => _prefOnlyRealPhotosOverride = v);
+                          try {
+                            await _api.updateProfile(onlyRealPhotos: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Blind Vibe Mode',
+                        subtitle: 'Blur photos until 3+ messages are exchanged',
+                        value: user.blindMode,
+                        onChanged: (v) async {
+                          setState(() => _blindModeOverride = v);
+                          try {
+                            await _api.updateProfile(blindMode: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Pause Discovery (Incognito)',
+                        subtitle: 'Hide your card from Discover temporarily',
+                        value: user.isPaused,
+                        onChanged: (v) async {
+                          setState(() => _isPausedOverride = v);
+                          try {
+                            await _api.updateProfile(isPaused: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Quiet Hours (11 PM – 8 AM)',
+                        subtitle: 'Mute incoming alert sounds overnight',
+                        value: _quietHours,
+                        onChanged: (v) {
+                          setState(() => _quietHours = v);
+                          _setBoolPref('vynk_pref_quiet_hours', v);
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Voice Calls',
+                        subtitle:
+                            "Turn off if you don't want to get voice calls from someone",
+                        value: user.allowVoiceCalls,
+                        onChanged: (v) async {
+                          setState(() => _allowVoiceCallsOverride = v);
+                          try {
+                            await _api.updateProfile(allowVoiceCalls: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Video Calls',
+                        subtitle:
+                            "Turn off if you don't want to get video calls from someone",
+                        value: user.allowVideoCalls,
+                        onChanged: (v) async {
+                          setState(() => _allowVideoCallsOverride = v);
+                          try {
+                            await _api.updateProfile(allowVideoCalls: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Show Online Status',
+                        subtitle: 'Let matches see when you are active now',
+                        value: user.showOnlineStatus,
+                        onChanged: (v) async {
+                          setState(() => _showOnlineOverride = v);
+                          try {
+                            await _api.updateProfile(showOnlineStatus: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 12),
+                      _PreferenceRow(
+                        title: 'Send Read Receipts',
+                        subtitle: 'Show blue ticks when you read messages',
+                        value: user.sendReadReceipts,
+                        onChanged: (v) async {
+                          setState(() => _readReceiptsOverride = v);
+                          try {
+                            await _api.updateProfile(sendReadReceipts: v);
+                          } catch (_) {}
+                        },
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 18),
+                      Text(
+                        'Interested In',
+                        style: GoogleFonts.outfit(
+                          color: VynkColors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: ['Everyone', 'Female', 'Male', 'Non-binary']
+                            .map((g) {
+                          final active = (user.preferredGender ?? 'Everyone')
+                                  .toLowerCase() ==
+                              g.toLowerCase();
+                          return VynkScaleTap(
+                            onTap: () async {
+                              setState(() => _prefGenderOverride = g);
+                              try {
+                                await _api.updateProfile(preferredGender: g);
+                              } catch (_) {}
+                            },
+                            child: AnimatedContainer(
+                              duration:
+                                  VynkMotion.resolve(context, VynkMotion.fast),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient:
+                                    active ? VynkColors.heroGradient : null,
+                                color: active ? null : VynkColors.surfaceLight,
+                                borderRadius: BorderRadius.circular(16),
+                                border: active
+                                    ? null
+                                    : Border.all(color: VynkColors.borderSubtle),
+                              ),
+                              child: Text(
+                                g,
+                                style: GoogleFonts.outfit(
+                                  color: active
+                                      ? Colors.white
+                                      : VynkColors.textSecondary,
+                                  fontWeight: active
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Age Range',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Text(
+                            '${user.minAge} – ${user.maxAge >= 65 ? "65+" : user.maxAge}',
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.primaryLight,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                      RangeSlider(
+                        values: RangeValues(
+                          user.minAge.clamp(18, 65).toDouble(),
+                          user.maxAge.clamp(18, 65).toDouble(),
+                        ),
+                        min: 18,
+                        max: 65,
+                        divisions: 47,
+                        activeColor: VynkColors.primary,
+                        inactiveColor: VynkColors.surfaceLight,
+                        onChanged: (rv) {
+                          setState(() => _prefAgeRangeOverride = rv);
+                        },
+                        onChangeEnd: (rv) async {
+                          final minA = rv.start.round();
+                          final maxA = rv.end.round() >= 65 ? 99 : rv.end.round();
+                          try {
+                            await _api.updateProfile(minAge: minA, maxAge: maxA);
+                          } catch (_) {}
+                        },
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 20),
 
-                // Profile prompts (editorial typography)
+                // Profile prompts
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Prompts',
-                      style: VynkTypography.sectionHeading(context),
+                      'Profile Prompts',
+                      style: GoogleFonts.outfit(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: VynkColors.textPrimary,
+                      ),
                     ),
                     TextButton.icon(
                       onPressed: () => _openEditPromptsSheet(user),
-                      icon: const Icon(Icons.edit_outlined, size: 15),
+                      icon: const Icon(Icons.edit_outlined, size: 16),
                       label: const Text('Edit'),
                     ),
                   ],
@@ -726,14 +1070,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         : _promptEntries(user))
                     .map(
                   (entry) => Container(
-                    margin: const EdgeInsets.only(bottom: 16),
-                    padding: const EdgeInsets.only(left: 12),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      border: Border(
-                        left: BorderSide(
-                          color: VynkColors.primary.withValues(alpha: 0.45),
-                          width: 2,
-                        ),
+                      color: VynkColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: VynkColors.surfaceShadow(
+                        opacity: 0.1,
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
                     ),
                     child: Column(
@@ -741,511 +1086,258 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         Text(
                           entry.$1,
-                          style: VynkTypography.label(context).copyWith(
+                          style: GoogleFonts.outfit(
                             color: VynkColors.primary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
                         Text(
                           entry.$2,
-                          style: VynkTypography.body(context),
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.textPrimary,
+                            height: 1.4,
+                          ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                const Divider(height: 1),
-                const SizedBox(height: 20),
-
-                // Appearance & Insights (flat native settings rows)
-                Text(
-                  'Appearance & Insights',
-                  style: VynkTypography.sectionHeading(context),
-                ),
-                const SizedBox(height: 8),
-                ValueListenableBuilder<bool>(
-                  valueListenable:
-                      VynkThemeController.instance.isDarkNotifier,
-                  builder: (ctx, isDark, _) => _PreferenceRow(
-                    title: 'Light Mode',
-                    subtitle: 'Switch between light and dark appearance',
-                    value: !isDark,
-                    onChanged: (_) => VynkThemeController.instance.toggle(),
-                  ),
-                ),
-                const Divider(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.psychology_alt_outlined,
-                    color: VynkColors.textSecondary,
-                  ),
-                  title: Text(
-                    'MBTI Chemistry Calculator',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: VynkColors.surfaceShadow(
+                      opacity: 0.14,
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
                     ),
                   ),
-                  subtitle: Text(
-                    'Check compatibility by @username or type',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: () => context.push('/calculator'),
-                ),
-                const Divider(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.badge_outlined,
-                    color: VynkColors.textSecondary,
-                  ),
-                  title: Text(
-                    'Share Personality Card',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Preview & copy your ${user.mbti ?? "MBTI"} summary',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: () => _showPersonalityCardDialog(user),
-                ),
-                const SizedBox(height: 24),
-                const Divider(height: 1),
-                const SizedBox(height: 20),
-
-                // Discovery Preferences
-                Text(
-                  'Discovery Preferences',
-                  style: VynkTypography.sectionHeading(context),
-                ),
-                const SizedBox(height: 8),
-                _PreferenceRow(
-                  title: 'Show Personality Type',
-                  subtitle: 'Display your MBTI badge on Discover cards',
-                  value: user.showMbti,
-                  onChanged: (v) async {
-                    setState(() => _showMbtiOverride = v);
-                    _setBoolPref('vynk_pref_show_mbti', v);
-                    try {
-                      await _api.updateProfile(showMbti: v);
-                    } catch (_) {}
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Match Alerts',
-                  subtitle: 'Highlight new likes and chemistry picks',
-                  value: _matchAlerts,
-                  onChanged: (v) {
-                    setState(() => _matchAlerts = v);
-                    _setBoolPref('vynk_pref_alerts', v);
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Real Photos Only',
-                  subtitle: 'Show only people who uploaded a real PFP',
-                  value: user.onlyRealPhotos,
-                  onChanged: (v) async {
-                    setState(() => _prefOnlyRealPhotosOverride = v);
-                    try {
-                      await _api.updateProfile(onlyRealPhotos: v);
-                    } catch (_) {}
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Blind Vibe Mode',
-                  subtitle: 'Blur photos until 3+ messages are exchanged',
-                  value: user.blindMode,
-                  onChanged: (v) async {
-                    setState(() => _blindModeOverride = v);
-                    try {
-                      await _api.updateProfile(blindMode: v);
-                    } catch (_) {}
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Pause Discovery (Incognito)',
-                  subtitle: 'Hide your card from Discover temporarily',
-                  value: user.isPaused,
-                  onChanged: (v) async {
-                    setState(() => _isPausedOverride = v);
-                    try {
-                      await _api.updateProfile(isPaused: v);
-                    } catch (_) {}
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Quiet Hours (11 PM – 8 AM)',
-                  subtitle: 'Mute incoming alert sounds overnight',
-                  value: _quietHours,
-                  onChanged: (v) {
-                    setState(() => _quietHours = v);
-                    _setBoolPref('vynk_pref_quiet_hours', v);
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Voice Calls',
-                  subtitle:
-                      "Turn off if you don't want to get voice calls from someone",
-                  value: user.allowVoiceCalls,
-                  onChanged: (v) async {
-                    setState(() => _allowVoiceCallsOverride = v);
-                    try {
-                      await _api.updateProfile(allowVoiceCalls: v);
-                    } catch (_) {}
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Video Calls',
-                  subtitle:
-                      "Turn off if you don't want to get video calls from someone",
-                  value: user.allowVideoCalls,
-                  onChanged: (v) async {
-                    setState(() => _allowVideoCallsOverride = v);
-                    try {
-                      await _api.updateProfile(allowVideoCalls: v);
-                    } catch (_) {}
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Show Online Status',
-                  subtitle: 'Let matches see when you are active now',
-                  value: user.showOnlineStatus,
-                  onChanged: (v) async {
-                    setState(() => _showOnlineOverride = v);
-                    try {
-                      await _api.updateProfile(showOnlineStatus: v);
-                    } catch (_) {}
-                  },
-                ),
-                const Divider(height: 12),
-                _PreferenceRow(
-                  title: 'Send Read Receipts',
-                  subtitle: 'Show blue ticks when you read messages',
-                  value: user.sendReadReceipts,
-                  onChanged: (v) async {
-                    setState(() => _readReceiptsOverride = v);
-                    try {
-                      await _api.updateProfile(sendReadReceipts: v);
-                    } catch (_) {}
-                  },
-                ),
-                const Divider(height: 18),
-                Text(
-                  'Interested In',
-                  style: GoogleFonts.outfit(
-                    color: VynkColors.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: ['Everyone', 'Female', 'Male', 'Non-binary']
-                      .map((g) {
-                    final active = (user.preferredGender ?? 'Everyone')
-                            .toLowerCase() ==
-                        g.toLowerCase();
-                    return VynkScaleTap(
-                      onTap: () async {
-                        setState(() => _prefGenderOverride = g);
-                        try {
-                          await _api.updateProfile(preferredGender: g);
-                        } catch (_) {}
-                      },
-                      child: AnimatedContainer(
-                        duration:
-                            VynkMotion.resolve(context, VynkMotion.fast),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Safety & Account',
+                        style: GoogleFonts.outfit(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: VynkColors.textPrimary,
                         ),
-                        decoration: BoxDecoration(
-                          color: active
-                              ? VynkColors.primary.withValues(alpha: 0.14)
-                              : VynkColors.surfaceLight,
-                          borderRadius: BorderRadius.circular(VynkRadius.sm),
-                          border: Border.all(
-                            color: active
-                                ? VynkColors.primary.withValues(alpha: 0.45)
-                                : VynkColors.borderSubtle,
-                          ),
+                      ),
+                      const SizedBox(height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.replay_rounded,
+                          color: VynkColors.primaryLight,
                         ),
-                        child: Text(
-                          g,
+                        title: Text(
+                          'Second Look',
                           style: GoogleFonts.outfit(
-                            color: active
-                                ? VynkColors.primary
-                                : VynkColors.textSecondary,
-                            fontWeight:
-                                active ? FontWeight.w600 : FontWeight.w500,
-                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
                           ),
                         ),
+                        subtitle: Text(
+                          'Review profiles you previously passed',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openSecondLookSheet,
                       ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Age Range',
-                      style: GoogleFonts.outfit(
-                        color: VynkColors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 15,
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.lock_reset_rounded,
+                          color: VynkColors.accentLight,
+                        ),
+                        title: Text(
+                          'Change Password',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Update your account credentials',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openChangePasswordSheet,
                       ),
-                    ),
-                    Text(
-                      '${user.minAge} – ${user.maxAge >= 65 ? "65+" : user.maxAge}',
-                      style: GoogleFonts.outfit(
-                        color: VynkColors.primary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.visibility_off_outlined,
+                          color: VynkColors.primaryLight,
+                        ),
+                        title: Text(
+                          'Hide Known People',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          user.hiddenUsernames.isEmpty
+                              ? 'Block specific @usernames from Discover'
+                              : '${user.hiddenUsernames.length} hidden @usernames',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: () => _openHiddenUsersSheet(user.hiddenUsernames),
                       ),
-                    ),
-                  ],
-                ),
-                RangeSlider(
-                  values: RangeValues(
-                    user.minAge.clamp(18, 65).toDouble(),
-                    user.maxAge.clamp(18, 65).toDouble(),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.block_rounded,
+                          color: VynkColors.nope,
+                        ),
+                        title: Text(
+                          'Blocked Users',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'View and unblock people you previously blocked',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openBlockedUsersSheet,
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.bug_report_outlined,
+                          color: VynkColors.gold,
+                        ),
+                        title: Text(
+                          'Send Feedback / Report Bug',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Share ideas or issues straight with the Vynk team',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openFeedbackSheet,
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.shield_outlined,
+                          color: VynkColors.success,
+                        ),
+                        title: Text(
+                          'Trusted Safety Contact',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Used for 1-tap Date Check-in alerts via WhatsApp or SMS',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: _openTrustedContactSheet,
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 8),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.gavel_rounded,
+                          color: VynkColors.superLike,
+                        ),
+                        title: Text(
+                          'Legal, Privacy & My Data',
+                          style: GoogleFonts.outfit(
+                            fontWeight: FontWeight.w700,
+                            color: VynkColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Terms, Privacy Policy, Community Safety & Data Export',
+                          style: GoogleFonts.outfit(
+                            fontSize: 12,
+                            color: VynkColors.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: VynkColors.textMuted,
+                        ),
+                        onTap: () => showLegalCenterSheet(
+                          context,
+                          showDataExport: true,
+                        ),
+                      ),
+                      Divider(color: VynkColors.borderSubtle, height: 14),
+                      Text(
+                        'Danger Zone — Press and hold to permanently delete your account.',
+                        style: GoogleFonts.outfit(
+                          fontSize: 12,
+                          color: VynkColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      VynkHoldConfirmButton(
+                        label: 'Hold to Delete Account',
+                        holdingLabel: 'Keep holding to delete...',
+                        confirmedLabel: 'Deleting account...',
+                        onConfirmed: _handleDeleteAccount,
+                      ),
+                    ],
                   ),
-                  min: 18,
-                  max: 65,
-                  divisions: 47,
-                  activeColor: VynkColors.primary,
-                  inactiveColor: VynkColors.surfaceLight,
-                  onChanged: (rv) {
-                    setState(() => _prefAgeRangeOverride = rv);
-                  },
-                  onChangeEnd: (rv) async {
-                    final minA = rv.start.round();
-                    final maxA = rv.end.round() >= 65 ? 99 : rv.end.round();
-                    try {
-                      await _api.updateProfile(minAge: minA, maxAge: maxA);
-                    } catch (_) {}
-                  },
-                ),
-                const SizedBox(height: 20),
-                const Divider(height: 1),
-                const SizedBox(height: 20),
-
-                // Safety & Account (clean native settings hierarchy)
-                Text(
-                  'Safety & Account',
-                  style: VynkTypography.sectionHeading(context),
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.replay_rounded,
-                    color: VynkColors.textSecondary,
-                  ),
-                  title: Text(
-                    'Second Look',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Review profiles you previously passed',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: _openSecondLookSheet,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.lock_reset_rounded,
-                    color: VynkColors.textSecondary,
-                  ),
-                  title: Text(
-                    'Change Password',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Update your account credentials',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: _openChangePasswordSheet,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.visibility_off_outlined,
-                    color: VynkColors.textSecondary,
-                  ),
-                  title: Text(
-                    'Hide Known People',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    user.hiddenUsernames.isEmpty
-                        ? 'Block specific @usernames from Discover'
-                        : '${user.hiddenUsernames.length} hidden @usernames',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: () => _openHiddenUsersSheet(user.hiddenUsernames),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.block_rounded,
-                    color: VynkColors.textSecondary,
-                  ),
-                  title: Text(
-                    'Blocked Users',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'View and unblock people you previously blocked',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: _openBlockedUsersSheet,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.bug_report_outlined,
-                    color: VynkColors.textSecondary,
-                  ),
-                  title: Text(
-                    'Send Feedback / Report Bug',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Share ideas or issues straight with the Vynk team',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: _openFeedbackSheet,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
-                    Icons.shield_outlined,
-                    color: VynkColors.primary,
-                  ),
-                  title: Text(
-                    'Trusted Safety Contact',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Used for 1-tap Date Check-in alerts via WhatsApp or SMS',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: _openTrustedContactSheet,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.gavel_rounded,
-                    color: VynkColors.textSecondary,
-                  ),
-                  title: Text(
-                    'Legal, Privacy & My Data',
-                    style: GoogleFonts.outfit(
-                      fontWeight: FontWeight.w600,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Terms, Privacy Policy, Community Safety & Data Export',
-                    style: VynkTypography.metadata(context),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: VynkColors.textMuted,
-                  ),
-                  onTap: () => showLegalCenterSheet(
-                    context,
-                    showDataExport: true,
-                  ),
-                ),
-                const Divider(height: 20),
-                Text(
-                  'Danger Zone — Press and hold to permanently delete your account.',
-                  style: VynkTypography.metadata(context).copyWith(
-                    color: VynkColors.nope,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                VynkHoldConfirmButton(
-                  label: 'Hold to Delete Account',
-                  holdingLabel: 'Keep holding to delete...',
-                  confirmedLabel: 'Deleting account...',
-                  onConfirmed: _handleDeleteAccount,
                 ),
                 const SizedBox(height: 32),
               ],
@@ -3407,112 +3499,78 @@ class _VoiceBioSectionState extends State<_VoiceBioSection> {
   @override
   Widget build(BuildContext context) {
     final hasVoice = widget.voiceBioId != null;
-    const bars = [8.0, 14.0, 19.0, 11.0, 22.0, 16.0, 9.0, 18.0, 13.0, 20.0, 10.0, 15.0];
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(VynkRadius.md),
-        border: Border.all(color: VynkColors.borderSubtle),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: VynkColors.surfaceShadow(
+          opacity: 0.14,
+          blurRadius: 14,
+          offset: const Offset(0, 4),
+        ),
       ),
       child: Row(
         children: [
-          if (hasVoice && !_recording)
-            IconButton(
-              tooltip: _playing ? 'Pause voice intro' : 'Play voice intro',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-              onPressed: _togglePlay,
-              icon: Icon(
-                _playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
-                color: VynkColors.primary,
-                size: 34,
-              ),
-            )
-          else
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: _recording
-                    ? VynkColors.nope.withValues(alpha: 0.14)
-                    : VynkColors.surfaceLight,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                _recording ? Icons.graphic_eq_rounded : Icons.mic_none_rounded,
-                color: _recording ? VynkColors.nope : VynkColors.textSecondary,
-                size: 19,
-              ),
-            ),
+          Icon(
+            _recording ? Icons.graphic_eq_rounded : Icons.mic_rounded,
+            color: _recording ? VynkColors.nope : VynkColors.primaryLight,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (hasVoice && !_recording)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(bars.length, (i) {
-                            final active = _playing && i % 2 == 0;
-                            return Container(
-                              width: 3,
-                              height: bars[i],
-                              decoration: BoxDecoration(
-                                color: active
-                                    ? VynkColors.primary
-                                    : VynkColors.textMuted.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(1.5),
-                              ),
-                            );
-                          }),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        '0:15',
-                        style: VynkTypography.metadata(context),
-                      ),
-                    ],
-                  )
-                else
-                  Text(
-                    _recording
-                        ? 'Recording ${_secs}s / 15s (tap stop to save)'
-                        : _uploading
-                            ? 'Uploading voice prompt...'
-                            : 'Record a 15-second voice intro',
-                    style: VynkTypography.bodySecondary(context).copyWith(
-                      color: VynkColors.textPrimary,
-                      fontWeight: FontWeight.w500,
-                    ),
+                Text(
+                  '15s Voice Intro',
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
                   ),
+                ),
+                Text(
+                  _recording
+                      ? 'Recording ${_secs}s / 15s (tap mic to save)'
+                      : _uploading
+                          ? 'Uploading voice prompt...'
+                          : (hasVoice
+                              ? 'Your voice prompt is live on your profile'
+                              : 'Let matches hear your vibe before swiping'),
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
           ),
-          if (hasVoice && !_recording)
+          if (hasVoice && !_recording) ...[
+            IconButton(
+              tooltip: _playing ? 'Pause voice intro' : 'Play voice intro',
+              onPressed: _togglePlay,
+              icon: Icon(
+                _playing ? Icons.pause_circle_rounded : Icons.play_circle_rounded,
+                color: VynkColors.primary,
+                size: 30,
+              ),
+            ),
             IconButton(
               tooltip: 'Remove voice intro',
               onPressed: () async {
                 await _api.deleteVoiceBio();
                 if (mounted) widget.onUpdated(null);
               },
-              icon: Icon(
-                Icons.delete_outline_rounded,
-                color: VynkColors.textMuted,
-                size: 20,
-              ),
+              icon: Icon(Icons.delete_outline_rounded, color: VynkColors.textMuted),
             ),
+          ],
           IconButton(
             tooltip: _recording ? 'Stop & save' : 'Record voice intro',
             onPressed: _uploading ? null : _toggleRecord,
             icon: Icon(
-              _recording ? Icons.stop_circle_rounded : Icons.mic_rounded,
-              color: _recording ? VynkColors.nope : VynkColors.textSecondary,
-              size: 22,
+              _recording ? Icons.stop_circle_rounded : Icons.fiber_manual_record_rounded,
+              color: _recording ? VynkColors.nope : VynkColors.primary,
+              size: 28,
             ),
           ),
         ],

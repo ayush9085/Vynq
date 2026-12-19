@@ -242,7 +242,7 @@ class _LikesScreenState extends State<LikesScreen> {
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: [
-                            const SizedBox(height: 80),
+                            const SizedBox(height: 120),
                             Center(
                               child: Padding(
                                 padding:
@@ -252,26 +252,33 @@ class _LikesScreenState extends State<LikesScreen> {
                                   children: [
                                     Icon(
                                       Icons.favorite_border_rounded,
-                                      size: 48,
+                                      size: 56,
                                       color: VynkColors.textMuted,
                                     ),
-                                    const SizedBox(height: 12),
+                                    const SizedBox(height: 14),
                                     Text(
                                       'No likes yet',
-                                      style: VynkTypography.sectionHeading(context),
+                                      style: GoogleFonts.outfit(
+                                        color: VynkColors.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 18,
+                                      ),
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      'Add a profile photo and swipe in Discover to start connecting.',
+                                      'Upload a profile photo and swipe in Discover to start getting matches!',
                                       textAlign: TextAlign.center,
-                                      style: VynkTypography.bodySecondary(context),
+                                      style: GoogleFonts.outfit(
+                                        color: VynkColors.textMuted,
+                                        fontSize: 13,
+                                      ),
                                     ),
                                     const SizedBox(height: 20),
                                     VynkButton(
                                       label: 'Discover Profiles',
                                       icon: Icons.style_rounded,
-                                      width: 200,
-                                      height: 46,
+                                      width: 210,
+                                      height: 48,
                                       onPressed: () =>
                                           context.go('/home/matches'),
                                     ),
@@ -317,13 +324,15 @@ class _LikesScreenState extends State<LikesScreen> {
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: VynkColors.card,
-                                  borderRadius: BorderRadius.circular(VynkRadius.lg),
-                                  border: Border.all(
-                                    color: VynkColors.borderSubtle,
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: VynkColors.surfaceShadow(
+                                    opacity: 0.24,
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 6),
                                   ),
                                 ),
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(VynkRadius.lg),
+                                  borderRadius: BorderRadius.circular(20),
                                   child: Stack(
                                     children: [
                                       Positioned.fill(
@@ -379,7 +388,7 @@ class _LikesScreenState extends State<LikesScreen> {
                                                   ? VynkColors.primary
                                                   : VynkColors.superLike,
                                               borderRadius:
-                                                  BorderRadius.circular(VynkRadius.xs),
+                                                  BorderRadius.circular(10),
                                             ),
                                             child: Text(
                                               item.isMatch

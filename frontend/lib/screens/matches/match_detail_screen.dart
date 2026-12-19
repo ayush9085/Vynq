@@ -595,8 +595,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                                 children: [
                                   VynkPersonalityBadge(
                                     mbti: match.mbti,
-                                    fontSize: 11,
-                                    overMedia: true,
+                                    fontSize: 12,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
@@ -620,7 +619,6 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                         VynkCompatibilityBadge(
                           score: match.compatibilityScore.toInt(),
                           size: 38,
-                          overMedia: true,
                         ),
                       ],
                     ),
