@@ -1,5 +1,6 @@
 import base64
 from datetime import timedelta
+import math
 import re
 import time
 import uuid
@@ -122,6 +123,57 @@ async def onboarding(payload: OnboardingRequest, user_id: str = Depends(get_curr
     )
 
 
+CITY_COORDS: dict[str, tuple[float, float]] = {
+    "bengaluru": (12.9716, 77.5946),
+    "bangalore": (12.9716, 77.5946),
+    "mumbai": (19.0760, 72.8777),
+    "delhi": (28.6139, 77.2090),
+    "new delhi": (28.6139, 77.2090),
+    "hyderabad": (17.3850, 78.4867),
+    "pune": (18.5204, 73.8567),
+    "chennai": (13.0827, 80.2707),
+    "kolkata": (22.5726, 88.3639),
+    "ahmedabad": (23.0225, 72.5714),
+    "jaipur": (26.9124, 75.7873),
+    "chandigarh": (30.7333, 76.7794),
+    "kochi": (9.9312, 76.2673),
+    "goa": (15.2993, 74.1240),
+    "gurugram": (28.4595, 77.0266),
+    "gurgaon": (28.4595, 77.0266),
+    "noida": (28.5355, 77.3910),
+    "indore": (22.7196, 75.8577),
+    "lucknow": (26.8467, 80.9462),
+    "london": (51.5072, -0.1276),
+    "new york": (40.7128, -74.0060),
+    "san francisco": (37.7749, -122.4194),
+}
+
+
+def resolve_coordinates(user_doc: dict) -> tuple[float, float] | None:
+    lat = user_doc.get("latitude")
+    lon = user_doc.get("longitude")
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+        return float(lat), float(lon)
+    for field in ("location_tag", "hometown"):
+        raw = (user_doc.get(field) or "").strip().lower()
+        if not raw:
+            continue
+        for city, coords in CITY_COORDS.items():
+            if city in raw:
+                return coords
+    return None
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
 def build_match_result(
     current_user: dict,
     other_user: dict,
@@ -146,6 +198,13 @@ def build_match_result(
     blind = bool(other_user.get("blind_mode", False) or current_user.get("blind_mode", False))
     show_online = bool(other_user.get("show_online_status", True))
     show_mbti = bool(other_user.get("show_mbti", True))
+    my_coords = resolve_coordinates(current_user)
+    other_coords = resolve_coordinates(other_user)
+    distance_km = (
+        round(haversine_km(my_coords[0], my_coords[1], other_coords[0], other_coords[1]), 1)
+        if my_coords and other_coords
+        else None
+    )
 
     return MatchResult(
         match_user_id=other_id,
@@ -164,6 +223,7 @@ def build_match_result(
         mood_tag=other_user.get("mood_tag"),
         anthem=other_user.get("anthem"),
         location_tag=other_user.get("location_tag"),
+        distance_km=distance_km,
         prompts=list(other_user.get("prompts") or []),
         blind_mode=blind,
         message_count=message_count,
@@ -419,7 +479,22 @@ async def update_my_profile(
         updates["anthem"] = payload.anthem.strip()
 
     if payload.location_tag is not None:
-        updates["location_tag"] = payload.location_tag.strip()
+        cleaned_loc = payload.location_tag.strip()
+        updates["location_tag"] = cleaned_loc
+        if payload.latitude is None and payload.longitude is None:
+            matched_coords = resolve_coordinates({"location_tag": cleaned_loc})
+            if matched_coords:
+                updates["latitude"] = matched_coords[0]
+                updates["longitude"] = matched_coords[1]
+
+    if payload.latitude is not None:
+        updates["latitude"] = payload.latitude
+
+    if payload.longitude is not None:
+        updates["longitude"] = payload.longitude
+
+    if payload.max_distance_km is not None:
+        updates["max_distance_km"] = payload.max_distance_km
 
     if payload.prompts is not None:
         cleaned_prompts = []

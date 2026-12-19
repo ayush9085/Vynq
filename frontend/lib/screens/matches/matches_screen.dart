@@ -203,6 +203,10 @@ class _MatchesScreenState extends State<MatchesScreen>
     };
     final filtered = _allMatches.where((m) {
       if (_filter == 'All') return true;
+      if (_filter == 'Nearby') {
+        return m.distanceKm != null ||
+            (m.locationTag ?? '').trim().isNotEmpty;
+      }
       if (_filter == 'Top Picks') return m.compatibilityScore >= 80;
       if (_filter == 'Active Now') return m.isOnline;
       if (_filter == 'Elite 90+') return m.compatibilityScore >= 90;
@@ -214,6 +218,11 @@ class _MatchesScreenState extends State<MatchesScreen>
       }
       return true;
     }).toList();
+    if (_filter == 'Nearby') {
+      filtered.sort(
+        (a, b) => (a.distanceKm ?? 9999).compareTo(b.distanceKm ?? 9999),
+      );
+    }
 
     _cardAnimController.stop();
     _isAnimatingCard = false;
@@ -775,6 +784,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                 scrollDirection: Axis.horizontal,
                 children: const [
                   'All',
+                  'Nearby',
                   'Top Picks',
                   'Active Now',
                   'Long-term',
@@ -1636,6 +1646,34 @@ class _SwipeCardState extends State<_SwipeCard> {
                       color: Colors.white.withValues(alpha: 0.8),
                       fontSize: 11,
                     ),
+                  ),
+                if (match.distanceKm != null ||
+                    (match.locationTag ?? '').trim().isNotEmpty)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.location_on_outlined,
+                        color: Colors.white70,
+                        size: 12,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        [
+                          if ((match.locationTag ?? '').trim().isNotEmpty)
+                            match.locationTag!.trim(),
+                          if (match.distanceKm != null)
+                            match.distanceKm! < 1
+                                ? '<1 km away'
+                                : '${match.distanceKm!.round()} km',
+                        ].join(' · '),
+                        style: GoogleFonts.outfit(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
               ],
             ),

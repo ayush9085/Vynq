@@ -60,6 +60,7 @@ class MatchItem {
   final String? moodTag;
   final String? anthem;
   final String? locationTag;
+  final double? distanceKm;
   final List<Map<String, String>> prompts;
   final bool blindMode;
   final int messageCount;
@@ -93,6 +94,7 @@ class MatchItem {
     this.moodTag,
     this.anthem,
     this.locationTag,
+    this.distanceKm,
     this.prompts = const [],
     this.blindMode = false,
     this.messageCount = 0,
@@ -133,6 +135,7 @@ class MatchItem {
       moodTag: json['mood_tag'] as String?,
       anthem: json['anthem'] as String?,
       locationTag: json['location_tag'] as String?,
+      distanceKm: (json['distance_km'] as num?)?.toDouble(),
       prompts: rawPrompts
           .whereType<Map>()
           .map((e) => e.map((k, v) => MapEntry(k.toString(), v.toString())))
@@ -177,6 +180,9 @@ class UserProfile {
   final String? moodTag;
   final String? anthem;
   final String? locationTag;
+  final double? latitude;
+  final double? longitude;
+  final int maxDistanceKm;
   final List<Map<String, String>> prompts;
   final bool blindMode;
   final bool isPaused;
@@ -216,6 +222,9 @@ class UserProfile {
     this.moodTag,
     this.anthem,
     this.locationTag,
+    this.latitude,
+    this.longitude,
+    this.maxDistanceKm = 100,
     this.prompts = const [],
     this.blindMode = false,
     this.isPaused = false,
@@ -260,6 +269,9 @@ class UserProfile {
       moodTag: json['mood_tag'] as String?,
       anthem: json['anthem'] as String?,
       locationTag: json['location_tag'] as String?,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+      maxDistanceKm: (json['max_distance_km'] as int?) ?? 100,
       prompts: rawPrompts
           .whereType<Map>()
           .map((e) => e.map((k, v) => MapEntry(k.toString(), v.toString())))

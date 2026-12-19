@@ -769,11 +769,19 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                           color: VynkColors.primaryLight,
                           text: match.moodTag!,
                         ),
-                      if ((match.locationTag ?? '').isNotEmpty)
+                      if ((match.locationTag ?? '').isNotEmpty ||
+                          match.distanceKm != null)
                         _MetaPill(
                           icon: Icons.location_on_outlined,
                           color: VynkColors.accentLight,
-                          text: match.locationTag!,
+                          text: [
+                            if ((match.locationTag ?? '').trim().isNotEmpty)
+                              match.locationTag!.trim(),
+                            if (match.distanceKm != null)
+                              match.distanceKm! < 1
+                                  ? '<1 km away'
+                                  : '${match.distanceKm!.round()} km away',
+                          ].join(' · '),
                         ),
                       if ((match.anthem ?? '').isNotEmpty)
                         _MetaPill(

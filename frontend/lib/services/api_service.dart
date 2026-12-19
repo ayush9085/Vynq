@@ -223,6 +223,9 @@ class ApiService {
     String? moodTag,
     String? anthem,
     String? locationTag,
+    double? latitude,
+    double? longitude,
+    int? maxDistanceKm,
     List<Map<String, String>>? prompts,
     bool? blindMode,
     bool? isPaused,
@@ -254,6 +257,9 @@ class ApiService {
       'mood_tag': ?moodTag,
       'anthem': ?anthem,
       'location_tag': ?locationTag,
+      'latitude': ?latitude,
+      'longitude': ?longitude,
+      'max_distance_km': ?maxDistanceKm,
       'prompts': ?prompts,
       'blind_mode': ?blindMode,
       'is_paused': ?isPaused,
@@ -564,6 +570,8 @@ class ApiService {
     String? intent,
     String? city,
     bool activeOnly = false,
+    int? maxDistanceKm,
+    bool nearbyOnly = false,
   }) async {
     final headers = await _authHeaders();
 
@@ -576,6 +584,8 @@ class ApiService {
         if (intent != null && intent.isNotEmpty) 'intent': intent,
         if (city != null && city.isNotEmpty) 'city': city,
         if (activeOnly) 'active_only': 'true',
+        if (maxDistanceKm != null) 'max_distance_km': '$maxDistanceKm',
+        if (nearbyOnly) 'nearby_only': 'true',
       },
     );
     final response = await http.get(uri, headers: headers);

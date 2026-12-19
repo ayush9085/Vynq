@@ -29,6 +29,8 @@ async def find_matches(
     intent: str | None = Query(default=None),
     city: str | None = Query(default=None),
     active_only: bool = Query(default=False),
+    max_distance_km: int | None = Query(default=None, ge=5, le=2000),
+    nearby_only: bool = Query(default=False),
     user_id: str = Depends(get_current_user_id),
 ):
     db = get_db()
@@ -89,8 +91,12 @@ async def find_matches(
     my_hidden = {h.lower() for h in (current_user.get("hidden_usernames") or [])}
     my_username = (current_user.get("username") or "").lower()
 
+    effective_max_dist = max_distance_km or (
+        int(current_user.get("max_distance_km", 100) or 100) if nearby_only else None
+    )
+
     now_iso = now_utc().isoformat()
-    matches: list[tuple[bool, bool, float, MatchResult]] = []
+    matches: list[tuple[bool, bool, float, float, MatchResult]] = []
     for user in users:
         if user_id in set(user.get("blocked_users") or []):
             continue
@@ -126,13 +132,19 @@ async def find_matches(
         )
         if active_only and not built.is_online:
             continue
+        if effective_max_dist is not None and built.distance_km is not None:
+            if built.distance_km > effective_max_dist:
+                continue
 
         is_boosted = bool((user.get("boosted_until") or "") > now_iso)
         has_real_profile = bool(built.photos or built.username)
-        matches.append((is_boosted, has_real_profile, built.compatibility_score, built))
+        dist_rank = -(built.distance_km or 9999.0) if nearby_only else 0.0
+        matches.append(
+            (is_boosted, has_real_profile, dist_rank, built.compatibility_score, built)
+        )
 
-    matches.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
-    return [item[3] for item in matches[:limit]]
+    matches.sort(key=lambda item: (item[0], item[1], item[2], item[3]), reverse=True)
+    return [item[4] for item in matches[:limit]]
 
 
 @router.get("/mutual", response_model=list[MatchResult])

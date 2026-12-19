@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import 'router.dart';
 import 'screens/chat/call_screen.dart';
+import 'services/device_security_service.dart';
 import 'theme.dart';
 import 'theme_controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await VynkThemeController.instance.loadSavedTheme();
+  await DeviceSecurityService.instance.init();
   runApp(const VynkApp());
 }
 

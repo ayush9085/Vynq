@@ -8,6 +8,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/api_service.dart';
+import '../../services/call_audio_service.dart';
 import '../../services/realtime_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
@@ -48,6 +49,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
   void dispose() {
     _autoTimeout?.cancel();
     _sub?.cancel();
+    CallAudioService.instance.stop();
     super.dispose();
   }
 
@@ -69,6 +71,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
         return;
       }
       HapticFeedback.heavyImpact();
+      CallAudioService.instance.startIncomingRingtone();
       setState(() => _pendingInvite = event);
       _autoTimeout?.cancel();
       _autoTimeout = Timer(const Duration(seconds: 35), _decline);
@@ -77,6 +80,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
       if (_pendingInvite != null &&
           (cid == null || cid == _pendingInvite!['call_id'])) {
         _autoTimeout?.cancel();
+        CallAudioService.instance.stop();
         setState(() => _pendingInvite = null);
       }
     }
@@ -84,6 +88,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
 
   void _decline() {
     _autoTimeout?.cancel();
+    CallAudioService.instance.stop();
     final invite = _pendingInvite;
     if (invite == null) return;
     final callerId = invite['caller_id']?.toString() ?? '';
@@ -101,6 +106,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
 
   void _accept() {
     _autoTimeout?.cancel();
+    CallAudioService.instance.stop();
     final invite = _pendingInvite;
     if (invite == null) return;
     setState(() => _pendingInvite = null);
@@ -286,6 +292,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   @override
   void dispose() {
     CallSessionTracker.active = false;
+    CallAudioService.instance.stop();
     _durationTimer?.cancel();
     _ringTimeout?.cancel();
     _wsSub?.cancel();
@@ -346,6 +353,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
         'call_id': widget.callId,
       });
     } else {
+      CallAudioService.instance.startOutgoingRingback();
       RealtimeService.instance.sendRaw({
         'type': 'call_invite',
         'to': widget.otherUserId,
@@ -432,6 +440,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   void _markConnected() {
     if (_connected) return;
     _ringTimeout?.cancel();
+    CallAudioService.instance.stop();
     _connected = true;
     if (!kIsWeb) {
       Helper.setSpeakerphoneOn(_speakerOn);
@@ -567,6 +576,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   void _finishWithStatus(String text, {int delayMs = 1400}) {
     if (_closing) return;
     _closing = true;
+    CallAudioService.instance.stop();
     _durationTimer?.cancel();
     _ringTimeout?.cancel();
     if (mounted) {

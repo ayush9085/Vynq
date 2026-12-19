@@ -107,6 +107,9 @@ class UpdateProfileRequest(BaseModel):
     mood_tag: str | None = Field(default=None, max_length=60)
     anthem: str | None = Field(default=None, max_length=100)
     location_tag: str | None = Field(default=None, max_length=60)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    max_distance_km: int | None = Field(default=None, ge=5, le=2000)
     prompts: list[dict[str, str]] | None = None
     blind_mode: bool | None = None
     is_paused: bool | None = None
@@ -184,6 +187,9 @@ class UserPublic(BaseModel):
     mood_tag: str | None = None
     anthem: str | None = None
     location_tag: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    max_distance_km: int = 100
     prompts: list[dict[str, str]] = Field(default_factory=list)
     blind_mode: bool = False
     is_paused: bool = False
@@ -220,6 +226,7 @@ class MatchResult(BaseModel):
     mood_tag: str | None = None
     anthem: str | None = None
     location_tag: str | None = None
+    distance_km: float | None = None
     prompts: list[dict[str, str]] = Field(default_factory=list)
     blind_mode: bool = False
     message_count: int = 0
@@ -376,6 +383,9 @@ def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
         "mood_tag": doc.get("mood_tag"),
         "anthem": doc.get("anthem"),
         "location_tag": doc.get("location_tag"),
+        "latitude": doc.get("latitude"),
+        "longitude": doc.get("longitude"),
+        "max_distance_km": int(doc.get("max_distance_km", 100) or 100),
         "prompts": list(doc.get("prompts") or []),
         "blind_mode": bool(doc.get("blind_mode", False)),
         "is_paused": bool(doc.get("is_paused", False)),

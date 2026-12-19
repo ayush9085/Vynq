@@ -17,6 +17,7 @@ import 'package:frontend/screens/matches/matches_screen.dart';
 import 'package:frontend/screens/onboarding/analysis_screen.dart';
 import 'package:frontend/screens/onboarding/onboarding_screen.dart';
 import 'package:frontend/screens/profile/profile_screen.dart';
+import 'package:frontend/services/device_security_service.dart';
 import 'package:frontend/theme.dart';
 import 'package:frontend/theme_controller.dart';
 import 'package:frontend/widgets/vynk_components.dart';
@@ -416,5 +417,53 @@ void main() {
     expect(find.byType(ProfileScreen), findsOneWidget);
 
     VynkThemeController.instance.isDarkNotifier.value = true;
+  });
+
+  test('DeviceSecurityService tracks ephemeral and global FLAG_SECURE locks',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final svc = DeviceSecurityService.instance;
+    await svc.setGlobalProtection(false);
+    expect(svc.isSecureActive.value, isFalse);
+
+    await svc.pushEphemeralSecure();
+    expect(svc.isSecureActive.value, isTrue);
+
+    await svc.popEphemeralSecure();
+    expect(svc.isSecureActive.value, isFalse);
+
+    await svc.setGlobalProtection(true);
+    expect(svc.isSecureActive.value, isTrue);
+    await svc.setGlobalProtection(false);
+  });
+
+  test('MatchItem & UserProfile parse location and distance fields cleanly', () {
+    final user = UserProfile.fromJson({
+      'id': 'u1',
+      'first_name': 'Aarav',
+      'last_name': 'Mehta',
+      'interests': ['Coffee'],
+      'location_tag': 'Bengaluru',
+      'latitude': 12.9716,
+      'longitude': 77.5946,
+      'max_distance_km': 45,
+    });
+    expect(user.locationTag, 'Bengaluru');
+    expect(user.latitude, closeTo(12.9716, 0.0001));
+    expect(user.maxDistanceKm, 45);
+
+    final match = MatchItem.fromJson({
+      'match_user_id': 'u2',
+      'name': 'Maya',
+      'mbti': 'ENFP',
+      'compatibility_score': 91.5,
+      'shared_interests': ['Coffee'],
+      'explanation': 'Great fit',
+      'reasons': ['Shared energy'],
+      'location_tag': 'Bengaluru',
+      'distance_km': 3.4,
+    });
+    expect(match.locationTag, 'Bengaluru');
+    expect(match.distanceKm, 3.4);
   });
 }

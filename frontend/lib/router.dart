@@ -20,6 +20,8 @@ import 'screens/onboarding/analysis_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'screens/profile/profile_screen.dart';
 import 'screens/splash_screen.dart';
+import 'services/api_service.dart';
+import 'theme.dart';
 
 CustomTransitionPage<void> _vynkPage({
   required GoRouterState state,
@@ -216,5 +218,90 @@ final router = GoRouter(
         child: const ChemistryScreen(),
       ),
     ),
+    // Shared Profile Deep Link (/u/@username or /u/username)
+    GoRoute(
+      path: '/u/:username',
+      pageBuilder: (context, state) {
+        final raw = state.pathParameters['username'] ?? '';
+        return _vynkPage(
+          state: state,
+          child: _SharedUsernameProfileScreen(username: raw),
+        );
+      },
+    ),
   ],
 );
+
+class _SharedUsernameProfileScreen extends StatefulWidget {
+  final String username;
+  const _SharedUsernameProfileScreen({required this.username});
+
+  @override
+  State<_SharedUsernameProfileScreen> createState() =>
+      _SharedUsernameProfileScreenState();
+}
+
+class _SharedUsernameProfileScreenState
+    extends State<_SharedUsernameProfileScreen> {
+  final _api = ApiService();
+  late Future<MatchItem> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _api.getUserByUsername(widget.username);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<MatchItem>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Scaffold(
+            backgroundColor: VynkColors.background,
+            appBar: AppBar(title: Text('@${widget.username}')),
+            body: const Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snap.hasError || !snap.hasData) {
+          return Scaffold(
+            backgroundColor: VynkColors.background,
+            appBar: AppBar(title: const Text('Profile Link')),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.person_search_rounded,
+                      size: 52,
+                      color: VynkColors.textMuted,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Could not find @${widget.username.replaceFirst(RegExp(r'^@+'), '')}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: VynkColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 17,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: () => context.go('/home'),
+                      child: const Text('Go Home'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+        return MatchDetailScreen(match: snap.data!);
+      },
+    );
+  }
+}

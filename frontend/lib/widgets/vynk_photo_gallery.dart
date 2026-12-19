@@ -2,12 +2,15 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/device_security_service.dart';
+
 /// Full-screen swipeable pinch-to-zoom gallery for profile photos and captions.
 class VynkPhotoGalleryScreen extends StatefulWidget {
   final List<String> urls;
   final List<String> captions;
   final int initialIndex;
   final String title;
+  final bool protectScreen;
 
   const VynkPhotoGalleryScreen({
     super.key,
@@ -15,6 +18,7 @@ class VynkPhotoGalleryScreen extends StatefulWidget {
     this.captions = const [],
     this.initialIndex = 0,
     required this.title,
+    this.protectScreen = true,
   });
 
   static Future<void> open(
@@ -23,6 +27,7 @@ class VynkPhotoGalleryScreen extends StatefulWidget {
     List<String> captions = const [],
     int initialIndex = 0,
     required String title,
+    bool protectScreen = true,
   }) {
     return Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -33,6 +38,7 @@ class VynkPhotoGalleryScreen extends StatefulWidget {
           captions: captions,
           initialIndex: initialIndex,
           title: title,
+          protectScreen: protectScreen,
         ),
       ),
     );
@@ -54,10 +60,16 @@ class _VynkPhotoGalleryScreenState extends State<VynkPhotoGalleryScreen> {
       widget.urls.isEmpty ? 0 : widget.urls.length - 1,
     );
     _pageController = PageController(initialPage: _index);
+    if (widget.protectScreen) {
+      DeviceSecurityService.instance.pushEphemeralSecure();
+    }
   }
 
   @override
   void dispose() {
+    if (widget.protectScreen) {
+      DeviceSecurityService.instance.popEphemeralSecure();
+    }
     _pageController.dispose();
     super.dispose();
   }
