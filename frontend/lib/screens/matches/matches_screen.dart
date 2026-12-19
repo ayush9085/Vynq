@@ -775,11 +775,11 @@ class _MatchesScreenState extends State<MatchesScreen>
           ? _buildSearchBody()
           : Column(
         children: [
-          // Filter chips
+          // Compact Filter Bar (Tinder / Bumble style)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
             child: SizedBox(
-              height: 44,
+              height: 34,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: const [
@@ -797,7 +797,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                 ].map((f) {
                   final selected = _filter == f;
                   return Padding(
-                    padding: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.only(right: 6),
                     child: Semantics(
                       button: true,
                       selected: selected,
@@ -811,26 +811,19 @@ class _MatchesScreenState extends State<MatchesScreen>
                           duration: VynkMotion.resolve(context, VynkMotion.fast),
                           curve: VynkMotion.easeOut,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 10,
+                            horizontal: 13,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
-                            gradient: selected ? VynkColors.heroGradient : null,
-                            color: selected ? null : VynkColors.surface,
-                            borderRadius: BorderRadius.circular(22),
-                            border: selected
-                                ? null
-                                : Border.all(
-                                    color: Colors.white.withValues(alpha: 0.08),
-                                  ),
-                            boxShadow: selected
-                                ? [
-                                    BoxShadow(
-                                      color: VynkColors.primary.withValues(alpha: 0.25),
-                                      blurRadius: 10,
-                                    ),
-                                  ]
-                                : null,
+                            color: selected
+                                ? VynkColors.primary.withValues(alpha: 0.16)
+                                : VynkColors.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: selected
+                                  ? VynkColors.primary.withValues(alpha: 0.55)
+                                  : VynkColors.borderSubtle,
+                            ),
                           ),
                           child: Center(
                             child: Text(
@@ -839,12 +832,12 @@ class _MatchesScreenState extends State<MatchesScreen>
                               softWrap: false,
                               style: GoogleFonts.outfit(
                                 color: selected
-                                    ? Colors.white
+                                    ? VynkColors.primary
                                     : VynkColors.textSecondary,
                                 fontWeight: selected
                                     ? FontWeight.w700
                                     : FontWeight.w500,
-                                fontSize: 13,
+                                fontSize: 12.5,
                               ),
                             ),
                           ),
@@ -854,35 +847,6 @@ class _MatchesScreenState extends State<MatchesScreen>
                   );
                 }).toList(),
               ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          // Stats row with rolling odometer counters
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                _StatChip(
-                  icon: Icons.favorite_rounded,
-                  count: _liked,
-                  semanticPrefix: 'Liked',
-                  color: VynkColors.like,
-                ),
-                const SizedBox(width: 10),
-                _StatChip(
-                  icon: Icons.close_rounded,
-                  count: _passed,
-                  semanticPrefix: 'Passed',
-                  color: VynkColors.pass,
-                ),
-                const SizedBox(width: 10),
-                _StatChip(
-                  icon: Icons.star_rounded,
-                  count: _superLiked,
-                  semanticPrefix: 'Super liked',
-                  color: VynkColors.superLike,
-                ),
-              ],
             ),
           ),
           const SizedBox(height: 10),
@@ -898,7 +862,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                     child: _loading
                         ? const Padding(
                             key: ValueKey('skeleton'),
-                            padding: EdgeInsets.symmetric(horizontal: 16),
+                            padding: EdgeInsets.symmetric(horizontal: 10),
                             child: _SwipeCardSkeleton(),
                           )
                         : _error != null
@@ -908,7 +872,7 @@ class _MatchesScreenState extends State<MatchesScreen>
                                 : Padding(
                                     key: const ValueKey('deck'),
                                     padding:
-                                        const EdgeInsets.symmetric(horizontal: 16),
+                                        const EdgeInsets.symmetric(horizontal: 10),
                                     child: _buildDeck(),
                                   ),
                   ),
@@ -999,9 +963,9 @@ class _MatchesScreenState extends State<MatchesScreen>
               ],
             ),
           ),
-          // Action Buttons Bar
+          // Tactile Tinder-proportioned Action Bar
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+            padding: const EdgeInsets.fromLTRB(24, 10, 24, 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -1009,9 +973,9 @@ class _MatchesScreenState extends State<MatchesScreen>
                 _ActionCircle(
                   icon: Icons.replay_rounded,
                   color: const Color(0xFFF59E0B),
-                  borderColor: const Color(0xFFF59E0B).withValues(alpha: 0.7),
-                  size: 52,
-                  iconSize: 24,
+                  borderColor: VynkColors.borderSubtle,
+                  size: 46,
+                  iconSize: 21,
                   tooltip: 'Rewind last swipe',
                   enabled: _history.isNotEmpty && !_loading,
                   onTap: _rewind,
@@ -1019,9 +983,9 @@ class _MatchesScreenState extends State<MatchesScreen>
                 _ActionCircle(
                   icon: Icons.close_rounded,
                   color: const Color(0xFFFF3B5C),
-                  borderColor: const Color(0xFFFF3B5C),
-                  size: 62,
-                  iconSize: 32,
+                  borderColor: VynkColors.borderSubtle,
+                  size: 56,
+                  iconSize: 28,
                   tooltip: 'Pass',
                   enabled: _deck.isNotEmpty && !_loading,
                   onTap: () => _triggerSwipe('pass'),
@@ -1029,20 +993,19 @@ class _MatchesScreenState extends State<MatchesScreen>
                 _ActionCircle(
                   icon: Icons.star_rounded,
                   color: const Color(0xFF38BDF8),
-                  gradientColors: const [Color(0xFF38BDF8), Color(0xFF6366F1)],
-                  size: 54,
-                  iconSize: 28,
-                  gradient: true,
+                  borderColor: VynkColors.borderSubtle,
+                  size: 46,
+                  iconSize: 23,
                   tooltip: 'Super Like',
                   enabled: _deck.isNotEmpty && !_loading,
                   onTap: () => _triggerSwipe('super'),
                 ),
                 _ActionCircle(
                   icon: Icons.favorite_rounded,
-                  color: const Color(0xFFFF4D67),
-                  gradientColors: const [Color(0xFFFF4D67), Color(0xFF8B5CF6)],
-                  size: 66,
-                  iconSize: 34,
+                  color: VynkColors.primary,
+                  gradientColors: const [Color(0xFFFF4D67), Color(0xFF7C3AED)],
+                  size: 60,
+                  iconSize: 29,
                   gradient: true,
                   tooltip: 'Like',
                   enabled: _deck.isNotEmpty && !_loading,
@@ -1529,7 +1492,6 @@ class _SwipeCardState extends State<_SwipeCard> {
   @override
   Widget build(BuildContext context) {
     final match = widget.match;
-    final enableBlur = widget.enableBlur;
     final elevationProgress = widget.elevationProgress;
     final photos = VynkImages.userPhotos(
       userId: match.matchUserId,
@@ -1539,167 +1501,145 @@ class _SwipeCardState extends State<_SwipeCard> {
     );
     final activeIdx = _photoIndex.clamp(0, photos.length - 1);
 
-    final shadowBlur = 22.0 + (14.0 * elevationProgress);
-    final shadowOffsetY = 10.0 + (8.0 * elevationProgress);
-    final shadowAlpha = 0.42 + (0.16 * elevationProgress);
+    final shadowBlur = 16.0 + (10.0 * elevationProgress);
+    final shadowOffsetY = 6.0 + (6.0 * elevationProgress);
+    final shadowAlpha = (VynkColors.isDark ? 0.34 : 0.14) + (0.12 * elevationProgress);
 
-    final infoPanel = Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: enableBlur ? 0.48 : 0.72),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.15),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  match.age != null
-                      ? '${match.name}, ${match.age}'
-                      : match.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.outfit(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
+    final infoOverlay = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      match.age != null
+                          ? '${match.name}, ${match.age}'
+                          : match.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
-                ),
+                  if (match.isVerified) ...[
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.verified_rounded,
+                      color: Color(0xFF60A5FA),
+                      size: 20,
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(width: 8),
-              VynkCompatibilityBadge(
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: (match.reasons.isNotEmpty || match.explanation.isNotEmpty)
+                  ? () => _showWhyYouVynkSheet(context, match)
+                  : null,
+              child: VynkCompatibilityBadge(
                 score: match.compatibilityScore.toInt(),
               ),
-            ],
-          ),
-          if ((match.username != null && match.username!.isNotEmpty) ||
-              match.isOnline ||
-              match.moodTag?.isNotEmpty == true) ...[
-            const SizedBox(height: 3),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (match.username != null && match.username!.isNotEmpty)
-                  Text(
-                    '@${match.username}',
-                    style: GoogleFonts.outfit(
-                      color: VynkColors.primaryLight,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                if (match.isOnline)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: VynkColors.success,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Active now',
-                        style: GoogleFonts.outfit(
-                          color: VynkColors.success,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                if (match.moodTag != null && match.moodTag!.isNotEmpty)
-                  Text(
-                    match.moodTag!,
-                    style: GoogleFonts.outfit(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                if ((match.intent ?? '').isNotEmpty)
-                  Text(
-                    '· ${match.intent!}',
-                    style: GoogleFonts.outfit(
-                      color: Colors.white.withValues(alpha: 0.86),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                if ((match.work ?? '').isNotEmpty)
-                  Text(
-                    '· ${match.work!}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.outfit(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      fontSize: 11,
-                    ),
-                  ),
-                if (match.distanceKm != null ||
-                    (match.locationTag ?? '').trim().isNotEmpty)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        color: Colors.white70,
-                        size: 12,
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        [
-                          if ((match.locationTag ?? '').trim().isNotEmpty)
-                            match.locationTag!.trim(),
-                          if (match.distanceKm != null)
-                            match.distanceKm! < 1
-                                ? '<1 km away'
-                                : '${match.distanceKm!.round()} km',
-                        ].join(' · '),
-                        style: GoogleFonts.outfit(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
             ),
           ],
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              VynkPersonalityBadge(
-                mbti: match.mbti,
-                fontSize: 11,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${match.sharedInterests.length} shared interests',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.outfit(
-                    color: Colors.white.withValues(alpha: 0.8),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.2),
                 ),
               ),
-            ],
-          ),
+              child: Text(
+                match.mbti,
+                style: GoogleFonts.outfit(
+                  color: Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.7,
+                ),
+              ),
+            ),
+            if (match.isOnline)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: VynkColors.success,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Active now',
+                    style: GoogleFonts.outfit(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            if (match.distanceKm != null ||
+                (match.locationTag ?? '').trim().isNotEmpty)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.location_on_outlined,
+                    color: Colors.white70,
+                    size: 13,
+                  ),
+                  const SizedBox(width: 2),
+                  Text(
+                    [
+                      if ((match.locationTag ?? '').trim().isNotEmpty)
+                        match.locationTag!.trim(),
+                      if (match.distanceKm != null)
+                        match.distanceKm! < 1
+                            ? '<1 km away'
+                            : '${match.distanceKm!.round()} km',
+                    ].join(' · '),
+                    style: GoogleFonts.outfit(
+                      color: Colors.white.withValues(alpha: 0.88),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            if ((match.intent ?? '').isNotEmpty)
+              Text(
+                '· ${match.intent!}',
+                style: GoogleFonts.outfit(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+          ],
+        ),
+        if (match.sharedInterests.isNotEmpty) ...[
           const SizedBox(height: 10),
           Wrap(
             spacing: 6,
@@ -1711,38 +1651,37 @@ class _SwipeCardState extends State<_SwipeCard> {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.black.withValues(alpha: 0.42),
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.18),
+                    color: Colors.white.withValues(alpha: 0.16),
                   ),
                 ),
                 child: Text(
                   i,
                   style: GoogleFonts.outfit(
-                    color: Colors.white.withValues(alpha: 0.95),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withValues(alpha: 0.94),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               );
             }).toList(),
           ),
-          if (match.explanation.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              match.explanation,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(
-                color: Colors.white.withValues(alpha: 0.72),
-                fontSize: 12,
-                height: 1.35,
-              ),
+        ] else if (match.explanation.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            match.explanation,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.outfit(
+              color: Colors.white.withValues(alpha: 0.82),
+              fontSize: 12,
+              height: 1.35,
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
 
     return Semantics(
@@ -1891,21 +1830,90 @@ class _SwipeCardState extends State<_SwipeCard> {
                   ),
                 ],
                 Positioned(
-                  left: 14,
-                  right: 14,
-                  bottom: 14,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: enableBlur
-                        ? BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                            child: infoPanel,
-                          )
-                        : infoPanel,
-                  ),
+                  left: 18,
+                  right: 18,
+                  bottom: 18,
+                  child: infoOverlay,
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showWhyYouVynkSheet(BuildContext context, MatchItem match) {
+    final score = match.compatibilityScore.toInt();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: VynkColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '$score% Vynk',
+                    style: GoogleFonts.outfit(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: VynkColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  VynkPersonalityBadge(mbti: match.mbti, fontSize: 11),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (match.explanation.isNotEmpty)
+                Text(
+                  match.explanation,
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.textPrimary,
+                    fontSize: 14,
+                    height: 1.4,
+                  ),
+                ),
+              if (match.reasons.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                ...match.reasons.map(
+                  (r) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          margin: const EdgeInsets.only(top: 7, right: 10),
+                          decoration: const BoxDecoration(
+                            color: VynkColors.primary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            r,
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textSecondary,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
@@ -1921,8 +1929,8 @@ class _SwipeCardSkeleton extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: VynkColors.card,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: VynkColors.borderSubtle),
       ),
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -1930,37 +1938,22 @@ class _SwipeCardSkeleton extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.end,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: VynkColors.surface.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: const [
-                      VynkSkeletonBox(width: 150, height: 26, borderRadius: 8),
-                      VynkSkeletonBox(width: 62, height: 26, borderRadius: 14),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  const VynkSkeletonBox(width: 180, height: 18, borderRadius: 8),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: const [
-                      VynkSkeletonBox(width: 64, height: 22, borderRadius: 10),
-                      SizedBox(width: 8),
-                      VynkSkeletonBox(width: 72, height: 22, borderRadius: 10),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  const VynkSkeletonBox(width: double.infinity, height: 14, borderRadius: 6),
-                ],
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: const [
+                VynkSkeletonBox(width: 150, height: 26, borderRadius: 8),
+                VynkSkeletonBox(width: 72, height: 24, borderRadius: 8),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const VynkSkeletonBox(width: 180, height: 16, borderRadius: 6),
+            const SizedBox(height: 12),
+            Row(
+              children: const [
+                VynkSkeletonBox(width: 64, height: 22, borderRadius: 8),
+                SizedBox(width: 8),
+                VynkSkeletonBox(width: 72, height: 22, borderRadius: 8),
+              ],
             ),
           ],
         ),
@@ -2044,19 +2037,17 @@ class _ActionCircleState extends State<_ActionCircle> {
                 height: math.max(widget.size, 48),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: widget.gradient ? null : const Color(0xFF1E1D2E),
+                  color: widget.gradient ? null : VynkColors.surface,
                   gradient: effectiveGradient,
                   border: Border.all(
                     color: effectiveBorder,
-                    width: widget.gradient ? 0 : 2,
+                    width: widget.gradient ? 0 : 1.2,
                   ),
-                  boxShadow: widget.enabled
+                  boxShadow: widget.enabled && widget.gradient
                       ? [
                           BoxShadow(
-                            color: widget.color
-                                .withValues(alpha: widget.gradient ? 0.4 : 0.22),
-                            blurRadius: widget.gradient ? 18 : 12,
-                            spreadRadius: widget.gradient ? 1 : 0,
+                            color: widget.color.withValues(alpha: 0.22),
+                            blurRadius: 12,
                             offset: const Offset(0, 4),
                           ),
                         ]
@@ -2072,50 +2063,6 @@ class _ActionCircleState extends State<_ActionCircle> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatChip extends StatelessWidget {
-  final IconData icon;
-  final int count;
-  final String semanticPrefix;
-  final Color color;
-
-  const _StatChip({
-    required this.icon,
-    required this.count,
-    required this.semanticPrefix,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: '$semanticPrefix $count',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withValues(alpha: 0.25)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 6),
-            VynkAnimatedCounter(
-              value: count,
-              style: GoogleFonts.outfit(
-                color: color,
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
-              ),
-            ),
-          ],
         ),
       ),
     );

@@ -6,15 +6,15 @@ import 'theme_controller.dart';
 class VynkColors {
   static bool get isDark => VynkThemeController.instance.isDark;
 
-  // Dynamic surface & text tokens switching cleanly between Dark & Light ("White App") modes.
+  // Dynamic surface & text tokens: clean Instagram/Tinder near-black dark mode + crisp white light mode
   static Color get background =>
-      isDark ? const Color(0xFF0D0D0D) : const Color(0xFFFAF9FB);
+      isDark ? const Color(0xFF0A0A0D) : const Color(0xFFFFFFFF);
   static Color get surface =>
-      isDark ? const Color(0xFF1A1A2E) : const Color(0xFFFFFFFF);
+      isDark ? const Color(0xFF141418) : const Color(0xFFF8F8FA);
   static Color get surfaceLight =>
-      isDark ? const Color(0xFF252542) : const Color(0xFFF3F1F6);
+      isDark ? const Color(0xFF1E1E24) : const Color(0xFFF1F1F5);
   static Color get card =>
-      isDark ? const Color(0xFF16162A) : const Color(0xFFFFFFFF);
+      isDark ? const Color(0xFF141418) : const Color(0xFFFFFFFF);
 
   // Accent colors (shared semantic brand palette)
   static const primary = Color(0xFFFF4D67); // hot coral-pink
@@ -29,18 +29,18 @@ class VynkColors {
 
   // Text
   static Color get textPrimary =>
-      isDark ? const Color(0xFFF9FAFB) : const Color(0xFF161421);
+      isDark ? const Color(0xFFF8FAFC) : const Color(0xFF111114);
   static Color get textSecondary =>
-      isDark ? const Color(0xFF9CA3AF) : const Color(0xFF56526A);
+      isDark ? const Color(0xFFA1A1AA) : const Color(0xFF52525B);
   static Color get textMuted =>
-      isDark ? const Color(0xFF6B7280) : const Color(0xFF837F96);
+      isDark ? const Color(0xFF71717A) : const Color(0xFF8E8E98);
 
   // Surfaces & borders
   static Color get cardElevated =>
-      isDark ? const Color(0xFF22223F) : const Color(0xFFF7F5FA);
+      isDark ? const Color(0xFF1C1C22) : const Color(0xFFF5F5F8);
   static const success = Color(0xFF10B981);
   static Color get borderSubtle =>
-      isDark ? const Color(0x1FFFFFFF) : const Color(0x1A161421);
+      isDark ? const Color(0x14FFFFFF) : const Color(0x14111114);
   static const borderFocus = Color(0x66FF4D67);
 
   // Gradients
@@ -54,8 +54,8 @@ class VynkColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: isDark
-        ? const [Color(0xFF1A1A2E), Color(0xFF16213E)]
-        : const [Color(0xFFFFFFFF), Color(0xFFF5F3F9)],
+        ? const [Color(0xFF141418), Color(0xFF1B1B22)]
+        : const [Color(0xFFFFFFFF), Color(0xFFF5F5F8)],
   );
 
   static const sunsetGradient = LinearGradient(
@@ -68,36 +68,36 @@ class VynkColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: isDark
-        ? const [Color(0x33FFFFFF), Color(0x0DFFFFFF)]
-        : const [Color(0xCCFFFFFF), Color(0x99F6F4FA)],
+        ? const [Color(0x18FFFFFF), Color(0x08FFFFFF)]
+        : const [Color(0xF0FFFFFF), Color(0xDCF7F6F9)],
   );
 
-  // Shadows
-  static List<BoxShadow> primaryGlow({double opacity = 0.3}) => [
+  // Restrained consumer shadows (zero neon gaming spread)
+  static List<BoxShadow> primaryGlow({double opacity = 0.16}) => [
     BoxShadow(
-      color: primary.withValues(alpha: opacity),
-      blurRadius: 20,
-      spreadRadius: 2,
+      color: primary.withValues(alpha: opacity * 0.65),
+      blurRadius: 12,
+      offset: const Offset(0, 4),
     ),
   ];
 
-  static List<BoxShadow> accentGlow({double opacity = 0.25}) => [
+  static List<BoxShadow> accentGlow({double opacity = 0.14}) => [
     BoxShadow(
-      color: accent.withValues(alpha: opacity),
-      blurRadius: 20,
-      spreadRadius: 2,
+      color: accent.withValues(alpha: opacity * 0.55),
+      blurRadius: 12,
+      offset: const Offset(0, 4),
     ),
   ];
 
   static List<BoxShadow> surfaceShadow({
     Color? tint,
     double? opacity,
-    double blurRadius = 20,
-    Offset offset = const Offset(0, 6),
+    double blurRadius = 16,
+    Offset offset = const Offset(0, 4),
   }) => [
     BoxShadow(
-      color: (tint ?? (isDark ? const Color(0xFF0A0A18) : const Color(0xFF28203E)))
-          .withValues(alpha: isDark ? (opacity ?? 0.42) : ((opacity ?? 0.42) * 0.22)),
+      color: (tint ?? (isDark ? const Color(0xFF000000) : const Color(0xFF18181B)))
+          .withValues(alpha: isDark ? (opacity ?? 0.34) : ((opacity ?? 0.34) * 0.18)),
       blurRadius: blurRadius,
       offset: offset,
     ),
@@ -111,14 +111,14 @@ ThemeData buildTheme({bool? isDark}) {
   final dark = isDark ?? VynkColors.isDark;
   if (dark && _cachedDarkTheme != null) return _cachedDarkTheme!;
   if (!dark && _cachedLightTheme != null) return _cachedLightTheme!;
-  final bg = dark ? const Color(0xFF0D0D0D) : const Color(0xFFFAF9FB);
-  final surface = dark ? const Color(0xFF1A1A2E) : const Color(0xFFFFFFFF);
-  final surfaceLight = dark ? const Color(0xFF252542) : const Color(0xFFF3F1F6);
-  final card = dark ? const Color(0xFF16162A) : const Color(0xFFFFFFFF);
-  final textPrimary = dark ? const Color(0xFFF9FAFB) : const Color(0xFF161421);
-  final textSecondary = dark ? const Color(0xFF9CA3AF) : const Color(0xFF56526A);
-  final textMuted = dark ? const Color(0xFF6B7280) : const Color(0xFF837F96);
-  final borderSubtle = dark ? const Color(0x1FFFFFFF) : const Color(0x1A161421);
+  final bg = dark ? const Color(0xFF0A0A0D) : const Color(0xFFFFFFFF);
+  final surface = dark ? const Color(0xFF141418) : const Color(0xFFF8F8FA);
+  final surfaceLight = dark ? const Color(0xFF1E1E24) : const Color(0xFFF1F1F5);
+  final card = dark ? const Color(0xFF141418) : const Color(0xFFFFFFFF);
+  final textPrimary = dark ? const Color(0xFFF8FAFC) : const Color(0xFF111114);
+  final textSecondary = dark ? const Color(0xFFA1A1AA) : const Color(0xFF52525B);
+  final textMuted = dark ? const Color(0xFF71717A) : const Color(0xFF8E8E98);
+  final borderSubtle = dark ? const Color(0x14FFFFFF) : const Color(0x14111114);
 
   final result = ThemeData(
     useMaterial3: true,
@@ -176,53 +176,50 @@ ThemeData buildTheme({bool? isDark}) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: surfaceLight.withValues(alpha: dark ? 0.5 : 0.85),
+      fillColor: surfaceLight,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(
-          color: textMuted.withValues(alpha: 0.22),
-        ),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: borderSubtle),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(
-          color: textMuted.withValues(alpha: 0.22),
-        ),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: borderSubtle),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: VynkColors.primary, width: 1.5),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: VynkColors.primary, width: 1.4),
       ),
       hintStyle: TextStyle(
-        color: textMuted.withValues(alpha: 0.68),
+        color: textMuted.withValues(alpha: 0.78),
+        fontSize: 14,
       ),
       prefixIconColor: textMuted,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
+        minimumSize: const Size.fromHeight(50),
         backgroundColor: VynkColors.primary,
         foregroundColor: Colors.white,
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
-          fontSize: 16,
-          letterSpacing: 0.5,
+          fontSize: 15,
+          letterSpacing: 0.2,
         ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
-        side: BorderSide(color: VynkColors.primary.withValues(alpha: 0.5)),
-        foregroundColor: VynkColors.primary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        minimumSize: const Size.fromHeight(50),
+        side: BorderSide(color: borderSubtle),
+        foregroundColor: textPrimary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
-          fontSize: 16,
-          letterSpacing: 0.5,
+          fontSize: 15,
+          letterSpacing: 0.2,
         ),
       ),
     ),

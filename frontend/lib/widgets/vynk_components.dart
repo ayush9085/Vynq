@@ -500,9 +500,9 @@ class VynkButton extends StatefulWidget {
     this.successLabel,
     this.icon,
     this.variant = VynkButtonVariant.primary,
-    this.height = 54,
+    this.height = 50,
     this.width,
-    this.borderRadius = 27,
+    this.borderRadius = 14,
   });
 
   @override
@@ -660,15 +660,6 @@ class _VynkButtonState extends State<VynkButton> {
           gradient: disabled ? null : VynkColors.heroGradient,
           color: disabled ? VynkColors.surfaceLight : null,
           borderRadius: BorderRadius.circular(widget.borderRadius),
-          boxShadow: disabled
-              ? null
-              : [
-                  BoxShadow(
-                    color: VynkColors.primary.withValues(alpha: 0.36),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
         );
       case VynkButtonVariant.secondary:
         return BoxDecoration(
@@ -677,22 +668,19 @@ class _VynkButtonState extends State<VynkButton> {
               : VynkColors.surfaceLight,
           borderRadius: BorderRadius.circular(widget.borderRadius),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.2),
-            width: 1.5,
+            color: VynkColors.borderSubtle,
+            width: 1,
           ),
-          boxShadow: VynkColors.surfaceShadow(opacity: 0.25, blurRadius: 12),
         );
       case VynkButtonVariant.outline:
         return BoxDecoration(
-          color: disabled
-              ? Colors.transparent
-              : VynkColors.primary.withValues(alpha: 0.12),
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(widget.borderRadius),
           border: Border.all(
             color: disabled
-                ? Colors.white.withValues(alpha: 0.2)
-                : VynkColors.primary,
-            width: 1.5,
+                ? VynkColors.borderSubtle
+                : VynkColors.primary.withValues(alpha: 0.55),
+            width: 1.2,
           ),
         );
       case VynkButtonVariant.text:
@@ -701,14 +689,14 @@ class _VynkButtonState extends State<VynkButton> {
   }
 
   Color _textColor(bool disabled) {
-    if (disabled) return Colors.white.withValues(alpha: 0.45);
+    if (disabled) return VynkColors.textMuted;
     switch (widget.variant) {
       case VynkButtonVariant.primary:
         return Colors.white;
       case VynkButtonVariant.secondary:
-        return Colors.white;
+        return VynkColors.textPrimary;
       case VynkButtonVariant.outline:
-        return Colors.white;
+        return VynkColors.textPrimary;
       case VynkButtonVariant.text:
         return VynkColors.primary;
     }
@@ -735,33 +723,24 @@ class VynkPersonalityBadge extends StatelessWidget {
     final clean = mbti.trim().toUpperCase();
     final badge = Container(
       padding: EdgeInsets.symmetric(
-        horizontal: fontSize * 0.9,
-        vertical: fontSize * 0.35,
+        horizontal: fontSize * 0.78,
+        vertical: fontSize * 0.3,
       ),
       decoration: BoxDecoration(
-        color: VynkColors.accent.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(fontSize * 0.9),
+        color: VynkColors.surfaceLight,
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: VynkColors.accentLight.withValues(alpha: 0.4),
+          color: VynkColors.borderSubtle,
           width: 1,
         ),
-        boxShadow: showGlow
-            ? [
-                BoxShadow(
-                  color: VynkColors.accent.withValues(alpha: 0.3),
-                  blurRadius: 10,
-                  spreadRadius: 1,
-                ),
-              ]
-            : null,
       ),
       child: Text(
         clean.isEmpty ? 'VYNK' : clean,
         style: GoogleFonts.outfit(
           fontSize: fontSize,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 1.0,
-          color: VynkColors.accentLight,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: VynkColors.textSecondary,
         ),
       ),
     );
@@ -773,7 +752,7 @@ class VynkPersonalityBadge extends StatelessWidget {
   }
 }
 
-/// Compatibility score pill or circle
+/// Compatibility score badge (clean editorial pill without neon halo)
 class VynkCompatibilityBadge extends StatelessWidget {
   final int score;
   final double size;
@@ -787,30 +766,33 @@ class VynkCompatibilityBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        gradient: VynkColors.heroGradient,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: VynkColors.primary.withValues(alpha: 0.3),
-            blurRadius: 8,
-            spreadRadius: 1,
-          ),
-        ],
+        color: const Color(0xCC0D0D12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.16),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.bolt_rounded, size: 14, color: Colors.white),
-          const SizedBox(width: 4),
+          Container(
+            width: 6,
+            height: 6,
+            decoration: const BoxDecoration(
+              color: VynkColors.primary,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
           Text(
-            '$score%',
+            '$score% Vynk',
             style: GoogleFonts.outfit(
               color: Colors.white,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               fontSize: 12,
-              letterSpacing: 0.5,
+              letterSpacing: 0.2,
             ),
           ),
         ],

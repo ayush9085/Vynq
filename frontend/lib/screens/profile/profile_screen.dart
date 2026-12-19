@@ -848,19 +848,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       key: const ValueKey('tab_my_profile'),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
-        // Hero Profile Showcase
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: VynkColors.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: VynkColors.borderSubtle),
-            boxShadow: VynkColors.surfaceShadow(
-              opacity: 0.16,
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ),
+        // Hero Profile Header (clean canvas, Instagram-inspired)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
           child: Column(
             children: [
               VynkScaleTap(
@@ -891,7 +881,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           color: VynkColors.primary,
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: VynkColors.surface,
+                            color: VynkColors.background,
                             width: 2.5,
                           ),
                         ),
@@ -1164,109 +1154,90 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
 
-        // Photos Showcase Strip
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: VynkColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: VynkColors.surfaceShadow(
-              opacity: 0.14,
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'My Photos (${galleryUrls.length})',
-                    style: GoogleFonts.outfit(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: VynkColors.textPrimary,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _openPhotoStyleSheet(user, avatarSeed),
-                    child: const Text('Manage'),
-                  ),
-                ],
+        // 3-Column Instagram Photo Grid
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'My Photos (${galleryUrls.length})',
+              style: GoogleFonts.outfit(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w800,
+                color: VynkColors.textPrimary,
               ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 108,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: galleryUrls.length + 1,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (_, idx) {
-                    if (idx == galleryUrls.length) {
-                      return VynkScaleTap(
-                        onTap: () => _openPhotoStyleSheet(user, avatarSeed),
-                        child: Container(
-                          width: 84,
-                          decoration: BoxDecoration(
-                            color: VynkColors.surfaceLight,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: VynkColors.borderSubtle,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.add_a_photo_outlined,
-                                color: VynkColors.primaryLight,
-                                size: 22,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Add photo',
-                                style: GoogleFonts.outfit(
-                                  fontSize: 11,
-                                  color: VynkColors.textSecondary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-                    return VynkScaleTap(
-                      onTap: () => VynkPhotoGalleryScreen.open(
-                        context,
-                        urls: galleryUrls,
-                        initialIndex: idx,
-                        title: '${user.firstName}\'s Photos',
-                        protectScreen: DeviceSecurityService
-                            .instance.globalProtectionEnabled.value,
+            ),
+            TextButton(
+              onPressed: () => _openPhotoStyleSheet(user, avatarSeed),
+              child: const Text('Manage'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: galleryUrls.length + 1,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 6,
+            mainAxisSpacing: 6,
+            childAspectRatio: 0.85,
+          ),
+          itemBuilder: (_, idx) {
+            if (idx == galleryUrls.length) {
+              return VynkScaleTap(
+                onTap: () => _openPhotoStyleSheet(user, avatarSeed),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: VynkColors.borderSubtle),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.add_a_photo_outlined,
+                        color: VynkColors.primaryLight,
+                        size: 22,
                       ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
-                        child: SizedBox(
-                          width: 84,
-                          child: CachedNetworkImage(
-                            imageUrl: galleryUrls[idx],
-                            fit: BoxFit.cover,
-                          ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Add photo',
+                        style: GoogleFonts.outfit(
+                          fontSize: 11,
+                          color: VynkColors.textSecondary,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    );
-                  },
+                    ],
+                  ),
+                ),
+              );
+            }
+            return VynkScaleTap(
+              onTap: () => VynkPhotoGalleryScreen.open(
+                context,
+                urls: galleryUrls,
+                initialIndex: idx,
+                title: '${user.firstName}\'s Photos',
+                protectScreen:
+                    DeviceSecurityService.instance.globalProtectionEnabled.value,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: CachedNetworkImage(
+                  imageUrl: galleryUrls[idx],
+                  fit: BoxFit.cover,
+                  placeholder: (_, _) => Container(color: VynkColors.surfaceLight),
                 ),
               ),
-            ],
-          ),
+            );
+          },
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
 
         if ((user.anthem ?? '').trim().isNotEmpty) ...[
           AnthemPreviewCard(anthem: user.anthem!.trim(), compact: true),
@@ -1275,15 +1246,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         // About & Essentials
         Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: VynkColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: VynkColors.surfaceShadow(
-              opacity: 0.14,
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: VynkColors.borderSubtle),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1325,7 +1292,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: VynkColors.surfaceLight,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       e,
@@ -1383,33 +1350,48 @@ class _ProfileScreenState extends State<ProfileScreen> {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: VynkColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: VynkColors.surfaceShadow(
-                opacity: 0.1,
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: VynkColors.borderSubtle),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  entry.$1,
-                  style: GoogleFonts.outfit(
-                    color: VynkColors.primary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: 3,
+                    decoration: BoxDecoration(
+                      gradient: VynkColors.heroGradient,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  entry.$2,
-                  style: GoogleFonts.outfit(
-                    color: VynkColors.textPrimary,
-                    height: 1.4,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          entry.$1,
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.textSecondary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          entry.$2,
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            height: 1.38,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1417,15 +1399,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         // Share Card & Personality Tools
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(
             color: VynkColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: VynkColors.surfaceShadow(
-              opacity: 0.14,
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: VynkColors.borderSubtle),
           ),
           child: Column(
             children: [
@@ -1533,15 +1511,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       children: [
         // Location & Distance Settings
         Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: VynkColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: VynkColors.surfaceShadow(
-              opacity: 0.14,
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: VynkColors.borderSubtle),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1688,15 +1662,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         // Privacy & Screenshot Shield
         Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: VynkColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: VynkColors.surfaceShadow(
-              opacity: 0.14,
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: VynkColors.borderSubtle),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1838,15 +1808,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         // Appearance & Discovery Preferences
         Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: VynkColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: VynkColors.surfaceShadow(
-              opacity: 0.14,
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: VynkColors.borderSubtle),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2039,15 +2005,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         // Safety & Account
         Container(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: VynkColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: VynkColors.surfaceShadow(
-              opacity: 0.14,
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: VynkColors.borderSubtle),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
