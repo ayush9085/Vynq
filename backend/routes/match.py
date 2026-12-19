@@ -41,7 +41,16 @@ async def find_matches(
     blocked_ids = {
         ObjectId(bid) for bid in current_user.get("blocked_users", []) if ObjectId.is_valid(bid)
     }
-    excluded_ids = [ObjectId(user_id), *blocked_ids]
+    swiped_docs = await db.swipe_actions.find(
+        {"user_id": user_id},
+        {"target_user_id": 1},
+    ).to_list(length=2000)
+    swiped_ids = {
+        ObjectId(s["target_user_id"])
+        for s in swiped_docs
+        if ObjectId.is_valid(s.get("target_user_id", ""))
+    }
+    excluded_ids = [ObjectId(user_id), *blocked_ids, *swiped_ids]
 
     pref_gender = (current_user.get("preferred_gender") or "").strip()
     min_age = int(current_user.get("min_age", 18) or 18)
@@ -83,6 +92,8 @@ async def find_matches(
     now_iso = now_utc().isoformat()
     matches: list[tuple[bool, bool, float, MatchResult]] = []
     for user in users:
+        if user_id in set(user.get("blocked_users") or []):
+            continue
         other_uname = (user.get("username") or "").lower()
         other_hidden = {h.lower() for h in (user.get("hidden_usernames") or [])}
         if other_uname and other_uname in my_hidden:
@@ -197,6 +208,10 @@ async def match_detail(match_user_id: str, user_id: str = Depends(get_current_us
     other_user = await db.users.find_one({"_id": ObjectId(match_user_id)})
 
     if not current_user or not other_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if match_user_id in set(current_user.get("blocked_users") or []) or user_id in set(
+        other_user.get("blocked_users") or []
+    ):
         raise HTTPException(status_code=404, detail="User not found")
 
     msg_count = await db.messages.count_documents(

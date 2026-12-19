@@ -73,8 +73,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() => _error = null);
     if (_step == 0) {
       final parsedAge = int.tryParse(_age.text.trim());
-      if (parsedAge == null || parsedAge < 18 || parsedAge > 100) {
-        setState(() => _error = 'Please enter a valid age (18+)');
+      if (parsedAge == null || parsedAge < 18 || parsedAge > 99) {
+        setState(() => _error = 'Please enter a valid age (18–99)');
         return;
       }
     } else if (_step == 1) {
@@ -107,11 +107,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _submit() async {
     final parsedAge = int.tryParse(_age.text.trim());
-    if (parsedAge == null) {
+    if (parsedAge == null || parsedAge < 18 || parsedAge > 99) {
       setState(() {
         _stepForward = false;
         _step = 0;
-        _error = 'Please enter a valid age';
+        _error = 'Please enter a valid age (18–99)';
       });
       return;
     }
@@ -184,10 +184,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
         leadingWidth: 64,
-        leading: _step > 0
+        leading: (_step > 0 || Navigator.of(context).canPop())
             ? Padding(
                 padding: const EdgeInsets.only(left: 12),
-                child: VynkBackButton(onPressed: _prevStep),
+                child: VynkBackButton(
+                  onPressed: _step > 0
+                      ? _prevStep
+                      : () => Navigator.of(context).maybePop(),
+                ),
               )
             : null,
       ),

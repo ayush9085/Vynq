@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/models/api_models.dart';
 import 'package:frontend/screens/analytics/analytics_screen.dart';
+import 'package:frontend/screens/auth/login_screen.dart';
 import 'package:frontend/screens/auth/register_screen.dart';
 import 'package:frontend/screens/calculator/chemistry_screen.dart';
 import 'package:frontend/screens/chat/chat_list_screen.dart';
@@ -15,13 +16,19 @@ import 'package:frontend/screens/matches/match_detail_screen.dart';
 import 'package:frontend/screens/matches/matches_screen.dart';
 import 'package:frontend/screens/onboarding/analysis_screen.dart';
 import 'package:frontend/screens/onboarding/onboarding_screen.dart';
+import 'package:frontend/screens/profile/profile_screen.dart';
 import 'package:frontend/theme.dart';
 import 'package:frontend/theme_controller.dart';
 import 'package:frontend/widgets/vynk_components.dart';
 
-Widget _wrapScreen(Widget child, {bool disableAnimations = false}) {
+Widget _wrapScreen(
+  Widget child, {
+  bool disableAnimations = false,
+  bool isDark = true,
+}) {
+  VynkThemeController.instance.isDarkNotifier.value = isDark;
   return MaterialApp(
-    theme: buildTheme(),
+    theme: buildTheme(isDark: isDark),
     home: MediaQuery(
       data: MediaQueryData(
         size: const Size(360, 760),
@@ -207,7 +214,7 @@ void main() {
 
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    expect(find.text('Please enter a valid age (18+)'), findsOneWidget);
+    expect(find.text('Please enter a valid age (18–99)'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '23');
     await tester.tap(find.text('Continue'));
@@ -374,5 +381,40 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.text('Hey, see you at 6!'), findsOneWidget);
+  });
+
+  testWidgets('OnboardingScreen enforces 18-99 age range',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(_wrapScreen(const OnboardingScreen(), disableAnimations: true));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, '100');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter a valid age (18–99)'), findsOneWidget);
+  });
+
+  testWidgets('LoginScreen & ProfileScreen render in Light Mode on 360dp',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _wrapScreen(const LoginScreen(), disableAnimations: true, isDark: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+
+    SharedPreferences.setMockInitialValues({'vynk_token': 'test_token'});
+    await tester.pumpWidget(
+      _wrapScreen(const ProfileScreen(), disableAnimations: true, isDark: false),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileScreen), findsOneWidget);
+
+    VynkThemeController.instance.isDarkNotifier.value = true;
   });
 }

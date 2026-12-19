@@ -810,7 +810,7 @@ async def search_users(
     scored_results: list[tuple[int, float, MatchResult]] = []
     for u in candidates:
         uid = str(u["_id"])
-        if uid in blocked_ids:
+        if uid in blocked_ids or user_id in set(u.get("blocked_users") or []):
             continue
         uname = (u.get("username") or "").lower()
         full_name = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
@@ -843,6 +843,11 @@ async def get_user_by_username(
     current_user = await db.users.find_one({"_id": ObjectId(user_id)})
     other_user = await db.users.find_one({"username": clean})
     if not current_user or not other_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    other_id = str(other_user["_id"])
+    if other_id in set(current_user.get("blocked_users") or []) or user_id in set(
+        other_user.get("blocked_users") or []
+    ):
         raise HTTPException(status_code=404, detail="User not found")
     msg_count = await db.messages.count_documents(
         {

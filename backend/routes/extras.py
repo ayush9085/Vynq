@@ -53,6 +53,10 @@ async def generate_icebreakers(
 
     if not me or not other:
         raise HTTPException(status_code=404, detail="User not found")
+    if payload.target_user_id in set(me.get("blocked_users") or []) or user_id in set(
+        other.get("blocked_users") or []
+    ):
+        raise HTTPException(status_code=403, detail="Compliment unavailable for this user")
 
     my_mbti = me.get("mbti", "ENFP")
     their_mbti = other.get("mbti", "ENFP")
@@ -123,7 +127,19 @@ async def record_swipe(
     payload: SwipeAction,
     user_id: str = Depends(get_current_user_id),
 ):
+    if payload.target_user_id == user_id or not ObjectId.is_valid(payload.target_user_id):
+        raise HTTPException(status_code=400, detail="Invalid swipe target")
     db = get_db()
+    me_check = await db.users.find_one({"_id": ObjectId(user_id)}, {"blocked_users": 1})
+    target_check = await db.users.find_one(
+        {"_id": ObjectId(payload.target_user_id)}, {"blocked_users": 1}
+    )
+    if not target_check:
+        raise HTTPException(status_code=404, detail="Target user not found")
+    if payload.target_user_id in set((me_check or {}).get("blocked_users") or []) or user_id in set(
+        target_check.get("blocked_users") or []
+    ):
+        raise HTTPException(status_code=403, detail="Action unavailable for this user")
     ts = now_utc().isoformat()
     doc = {
         "user_id": user_id,
@@ -375,6 +391,8 @@ async def save_profile(
     target_user_id: str,
     user_id: str = Depends(get_current_user_id),
 ):
+    if target_user_id == user_id or not ObjectId.is_valid(target_user_id):
+        raise HTTPException(status_code=400, detail="Invalid profile")
     db = get_db()
     await db.users.update_one(
         {"_id": ObjectId(user_id)},
@@ -504,6 +522,8 @@ async def report_user(
     payload: ReportRequest,
     user_id: str = Depends(get_current_user_id),
 ):
+    if payload.reported_user_id == user_id or not ObjectId.is_valid(payload.reported_user_id):
+        raise HTTPException(status_code=400, detail="Invalid reported user")
     db = get_db()
     doc = {
         "reporter_id": user_id,
@@ -525,6 +545,8 @@ async def block_user(
     target_user_id: str,
     user_id: str = Depends(get_current_user_id),
 ):
+    if target_user_id == user_id or not ObjectId.is_valid(target_user_id):
+        raise HTTPException(status_code=400, detail="Invalid block target")
     db = get_db()
     await db.users.update_one(
         {"_id": ObjectId(user_id)},
@@ -639,6 +661,10 @@ async def send_compliment(
     other = await db.users.find_one({"_id": ObjectId(payload.target_user_id)})
     if not me or not other:
         raise HTTPException(status_code=404, detail="User not found")
+    if payload.target_user_id in set(me.get("blocked_users") or []) or user_id in set(
+        other.get("blocked_users") or []
+    ):
+        raise HTTPException(status_code=403, detail="Compliment unavailable for this user")
 
     ts = now_utc().isoformat()
     await db.swipe_actions.insert_one(

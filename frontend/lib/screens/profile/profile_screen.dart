@@ -2021,6 +2021,16 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
       return;
     }
 
+    final heightText = _heightController.text.trim();
+    int? parsedHeight;
+    if (heightText.isNotEmpty) {
+      parsedHeight = int.tryParse(heightText);
+      if (parsedHeight == null || parsedHeight < 120 || parsedHeight > 230) {
+        setState(() => _error = 'Height must be between 120 and 230 cm.');
+        return;
+      }
+    }
+
     setState(() {
       _saving = true;
       _error = null;
@@ -2041,7 +2051,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
         intent: _intent ?? '',
         work: _workController.text.trim(),
         hometown: _hometownController.text.trim(),
-        heightCm: int.tryParse(_heightController.text.trim()),
+        heightCm: parsedHeight,
       );
       if (!mounted) return;
       setState(() {

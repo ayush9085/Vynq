@@ -130,12 +130,20 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
                 target_id = str(msg.get("to") or "")
                 call_id = str(msg.get("call_id") or "")
                 call_type = "video" if msg.get("call_type") == "video" else "voice"
-                if not target_id or not ObjectId.is_valid(target_id):
+                if not target_id or target_id == user_id or not ObjectId.is_valid(target_id):
                     continue
                 db = get_db()
                 target = await db.users.find_one(
                     {"_id": ObjectId(target_id)},
-                    {"allow_voice_calls": 1, "allow_video_calls": 1},
+                    {"allow_voice_calls": 1, "allow_video_calls": 1, "blocked_users": 1},
+                )
+                caller_blk = (
+                    await db.users.find_one(
+                        {"_id": ObjectId(user_id)},
+                        {"blocked_users": 1},
+                    )
+                    if ObjectId.is_valid(user_id)
+                    else None
                 )
                 if not target:
                     await ws_manager.send_to_user(
@@ -144,6 +152,19 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
                             "type": "call_rejected",
                             "call_id": call_id,
                             "reason": "not_found",
+                            "message": "User could not be reached",
+                        },
+                    )
+                    continue
+                if user_id in set(target.get("blocked_users") or []) or target_id in set(
+                    (caller_blk or {}).get("blocked_users") or []
+                ):
+                    await ws_manager.send_to_user(
+                        user_id,
+                        {
+                            "type": "call_rejected",
+                            "call_id": call_id,
+                            "reason": "unavailable",
                             "message": "User could not be reached",
                         },
                     )
