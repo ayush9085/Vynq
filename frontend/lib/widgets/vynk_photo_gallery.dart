@@ -93,9 +93,29 @@ class _VynkPhotoGalleryScreenState extends State<VynkPhotoGalleryScreen> {
                 child: InteractiveViewer(
                   minScale: 1.0,
                   maxScale: 3.5,
-                  child: CachedNetworkImage(
-                    imageUrl: widget.urls[i],
-                    fit: BoxFit.contain,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CachedNetworkImage(
+                        imageUrl: widget.urls[i],
+                        fit: BoxFit.contain,
+                      ),
+                      if (widget.protectScreen)
+                        IgnorePointer(
+                          child: Transform.rotate(
+                            angle: -0.38,
+                            child: Text(
+                              'VYNK · PRIVATE VIEW',
+                              style: GoogleFonts.outfit(
+                                color: Colors.white.withValues(alpha: 0.14),
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 2.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),

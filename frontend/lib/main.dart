@@ -5,6 +5,7 @@ import 'screens/chat/call_screen.dart';
 import 'services/device_security_service.dart';
 import 'theme.dart';
 import 'theme_controller.dart';
+import 'widgets/biometric_lock_gate.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,9 +27,11 @@ class VynkApp extends StatelessWidget {
         theme: buildTheme(isDark: isDark),
         themeAnimationDuration: Duration.zero,
         routerConfig: router,
-        builder: (context, child) => IncomingCallHost(
-          navigatorKey: rootNavigatorKey,
-          child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => BiometricLockGate(
+          child: IncomingCallHost(
+            navigatorKey: rootNavigatorKey,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );

@@ -1,8 +1,12 @@
 """Icebreakers, Analytics, Report, and Compatibility routes."""
 
+import asyncio
+import json
+import urllib.parse
+import urllib.request
 import uuid
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
@@ -798,4 +802,50 @@ async def waitlist_count():
         
     count = await fetch_waitlist_count()
     return {"count": count}
+
+
+_ANTHEM_PREVIEW_CACHE: dict[str, dict] = {}
+
+
+def _fetch_itunes_preview(term: str) -> dict:
+    url = (
+        "https://itunes.apple.com/search?term="
+        + urllib.parse.quote(term)
+        + "&media=music&entity=song&limit=1"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "VynkApp/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    results = data.get("results") or []
+    if not results:
+        return {"found": False, "query": term}
+    item = results[0]
+    return {
+        "found": True,
+        "query": term,
+        "track_name": item.get("trackName") or term,
+        "artist_name": item.get("artistName") or "",
+        "artwork_url": item.get("artworkUrl100") or "",
+        "preview_url": item.get("previewUrl") or "",
+        "external_url": item.get("trackViewUrl") or "",
+    }
+
+
+@router.get("/anthem-preview")
+async def anthem_preview(q: str = Query(min_length=2, max_length=120)):
+    """Resolve a 30-second playable music preview for a user's favorite anthem."""
+    clean = q.strip()
+    cache_key = clean.lower()
+    if cache_key in _ANTHEM_PREVIEW_CACHE:
+        return _ANTHEM_PREVIEW_CACHE[cache_key]
+    try:
+        res = await asyncio.to_thread(_fetch_itunes_preview, clean)
+    except Exception:
+        return {"found": False, "query": clean}
+    if len(_ANTHEM_PREVIEW_CACHE) > 300:
+        _ANTHEM_PREVIEW_CACHE.clear()
+    if res.get("found"):
+        _ANTHEM_PREVIEW_CACHE[cache_key] = res
+    return res
+
 

@@ -20,7 +20,9 @@ import 'package:frontend/screens/profile/profile_screen.dart';
 import 'package:frontend/services/device_security_service.dart';
 import 'package:frontend/theme.dart';
 import 'package:frontend/theme_controller.dart';
+import 'package:frontend/widgets/anthem_card.dart';
 import 'package:frontend/widgets/vynk_components.dart';
+import 'package:frontend/widgets/vynk_qr.dart';
 
 Widget _wrapScreen(
   Widget child, {
@@ -465,5 +467,49 @@ void main() {
     });
     expect(match.locationTag, 'Bengaluru');
     expect(match.distanceKm, 3.4);
+  });
+
+  test('VynkQrCodec encodes & decodes profile URLs cleanly', () {
+    const url = 'https://vynk.app/u/ayush_9085';
+    final matrix = VynkQrCodec.encode(url);
+    expect(matrix.length, greaterThanOrEqualTo(25));
+    expect(VynkQrCodec.decodeMatrix(matrix), url);
+  });
+
+  test('DeviceSecurityService tracks per-match mute duration cleanly', () async {
+    SharedPreferences.setMockInitialValues({});
+    final svc = DeviceSecurityService.instance;
+    expect(await svc.isUserMuted('user_1'), isFalse);
+
+    await svc.setUserMuted('user_1', const Duration(hours: 1));
+    expect(await svc.isUserMuted('user_1'), isTrue);
+
+    await svc.setUserMuted('user_1', Duration.zero);
+    expect(await svc.isUserMuted('user_1'), isFalse);
+
+    await svc.setUserMuted('user_1', null);
+    expect(await svc.getMuteStatus('user_1'), 'forever');
+    expect(await svc.isUserMuted('user_1'), isTrue);
+  });
+
+  testWidgets('AnthemPreviewCard & VynkQrWidget render without overflow',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      _wrapScreen(
+        const Scaffold(
+          body: Column(
+            children: [
+              AnthemPreviewCard(anthem: 'Night Changes - One Direction'),
+              SizedBox(height: 12),
+              VynkQrWidget(data: 'https://vynk.app/u/tester', size: 120),
+            ],
+          ),
+        ),
+        disableAnimations: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Favorite Anthem'), findsOneWidget);
+    expect(find.byType(VynkQrWidget), findsOneWidget);
   });
 }

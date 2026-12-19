@@ -24,6 +24,7 @@ import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../utils/vynk_time.dart';
 import '../../widgets/vynk_components.dart';
+import '../../widgets/vynk_photo_gallery.dart';
 import 'call_screen.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -91,6 +92,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _otherTypingClearTimer;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   bool _sentTypingTrue = false;
+  bool _isMuted = false;
   int _loadGeneration = 0;
 
   List<_UiMessage> _messages = [];
@@ -112,7 +114,14 @@ class _ChatScreenState extends State<ChatScreen> {
     _messageController.addListener(_onTextChanged);
     _scrollController.addListener(_onChatScroll);
     _wsSub = RealtimeService.instance.events.listen(_handleRealtimeEvent);
+    _loadMuteStatus();
     _initChat();
+  }
+
+  Future<void> _loadMuteStatus() async {
+    final muted =
+        await DeviceSecurityService.instance.isUserMuted(widget.otherUserId);
+    if (mounted) setState(() => _isMuted = muted);
   }
 
   void _onChatScroll() {
@@ -1213,9 +1222,28 @@ class _ChatScreenState extends State<ChatScreen> {
                     constraints: BoxConstraints(
                       maxHeight: MediaQuery.sizeOf(context).height * 0.68,
                     ),
-                    child: CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      fit: BoxFit.contain,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        CachedNetworkImage(
+                          imageUrl: imageUrl,
+                          fit: BoxFit.contain,
+                        ),
+                        IgnorePointer(
+                          child: Transform.rotate(
+                            angle: -0.35,
+                            child: Text(
+                              'VYNK · PROTECTED VIEW',
+                              style: GoogleFonts.outfit(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 2.0,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1280,6 +1308,326 @@ class _ChatScreenState extends State<ChatScreen> {
         SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
       );
     }
+  }
+
+  Future<void> _openMuteSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Mute ${widget.otherUserName}',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Silence alerts & sounds for this chat without blocking or unmatching.',
+                style: GoogleFonts.outfit(
+                  color: VynkColors.textSecondary,
+                  fontSize: 12.5,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.schedule_rounded),
+                title: Text('Mute for 1 hour',
+                    style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
+                onTap: () async {
+                  await DeviceSecurityService.instance.setUserMuted(
+                    widget.otherUserId,
+                    const Duration(hours: 1),
+                  );
+                  if (mounted) setState(() => _isMuted = true);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.bedtime_outlined),
+                title: Text('Mute for 8 hours',
+                    style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
+                onTap: () async {
+                  await DeviceSecurityService.instance.setUserMuted(
+                    widget.otherUserId,
+                    const Duration(hours: 8),
+                  );
+                  if (mounted) setState(() => _isMuted = true);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.notifications_off_outlined),
+                title: Text('Mute always',
+                    style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
+                onTap: () async {
+                  await DeviceSecurityService.instance
+                      .setUserMuted(widget.otherUserId, null);
+                  if (mounted) setState(() => _isMuted = true);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+              ),
+              if (_isMuted)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.notifications_active_outlined,
+                    color: VynkColors.success,
+                  ),
+                  title: Text('Unmute notifications',
+                      style: GoogleFonts.outfit(
+                        color: VynkColors.success,
+                        fontWeight: FontWeight.w700,
+                      )),
+                  onTap: () async {
+                    await DeviceSecurityService.instance.setUserMuted(
+                      widget.otherUserId,
+                      Duration.zero,
+                    );
+                    if (mounted) setState(() => _isMuted = false);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openChatVaultSheet() async {
+    final photos = _messages
+        .where((m) =>
+            m.imageId != null && m.imageId!.isNotEmpty && !m.viewOnce)
+        .toList()
+        .reversed
+        .toList();
+    final voices = _messages
+        .where((m) => m.audioId != null && m.audioId!.isNotEmpty)
+        .toList()
+        .reversed
+        .toList();
+    final urlRegex = RegExp(r'https?://[^\s]+', caseSensitive: false);
+    final linkItems = <({String label, String url, String subtitle})>[];
+    for (final m in _messages.reversed) {
+      if (m.meta?['type'] == 'date_invite') {
+        final place = (m.meta?['place'] ?? '').toString();
+        final time = (m.meta?['time'] ?? '').toString();
+        linkItems.add((
+          label: 'Date Plan: ${(m.meta?['activity'] ?? 'Meetup')}',
+          url: '',
+          subtitle: [place, time].where((s) => s.isNotEmpty).join(' · '),
+        ));
+      }
+      for (final match in urlRegex.allMatches(m.text)) {
+        final url = match.group(0) ?? '';
+        if (url.isNotEmpty) {
+          linkItems.add((
+            label: url,
+            url: url,
+            subtitle: m.isMe ? 'Sent by you' : widget.otherUserName,
+          ));
+        }
+      }
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DefaultTabController(
+        length: 3,
+        child: SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.65,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 16, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Media & Shared Vault',
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.textPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                TabBar(
+                  labelColor: VynkColors.primary,
+                  unselectedLabelColor: VynkColors.textMuted,
+                  indicatorColor: VynkColors.primary,
+                  tabs: [
+                    Tab(text: 'Photos (${photos.length})'),
+                    Tab(text: 'Voice (${voices.length})'),
+                    Tab(text: 'Links & Dates (${linkItems.length})'),
+                  ],
+                ),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      photos.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No shared photos yet.',
+                                style: GoogleFonts.outfit(
+                                    color: VynkColors.textMuted),
+                              ),
+                            )
+                          : GridView.builder(
+                              padding: const EdgeInsets.all(14),
+                              itemCount: photos.length,
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 3,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                              ),
+                              itemBuilder: (_, idx) {
+                                final urls = photos
+                                    .map((p) => VynkImages.chatImageUrl(p.imageId!))
+                                    .toList();
+                                return GestureDetector(
+                                  onTap: () => VynkPhotoGalleryScreen.open(
+                                    ctx,
+                                    urls: urls,
+                                    initialIndex: idx,
+                                    title: '${widget.otherUserName} · Media',
+                                    protectScreen: DeviceSecurityService
+                                        .instance.globalProtectionEnabled.value,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: CachedNetworkImage(
+                                      imageUrl: urls[idx],
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                      voices.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No voice notes yet.',
+                                style: GoogleFonts.outfit(
+                                    color: VynkColors.textMuted),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: voices.length,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (_, idx) {
+                                final v = voices[idx];
+                                final dur = v.audioDurationMs != null
+                                    ? '${(v.audioDurationMs! / 1000).round()}s'
+                                    : 'Voice note';
+                                return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(
+                                    Icons.graphic_eq_rounded,
+                                    color: VynkColors.primary,
+                                  ),
+                                  title: Text(
+                                    v.isMe
+                                        ? 'Your voice note ($dur)'
+                                        : '${widget.otherUserName} ($dur)',
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    VynkTime.formatShortAgo(
+                                      v.rawTimestamp ?? '',
+                                    ),
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.textMuted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                      linkItems.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No shared links or date plans yet.',
+                                style: GoogleFonts.outfit(
+                                    color: VynkColors.textMuted),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.all(16),
+                              itemCount: linkItems.length,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (_, idx) {
+                                final item = linkItems[idx];
+                                return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(
+                                    item.url.isNotEmpty
+                                        ? Icons.link_rounded
+                                        : Icons.event_available_rounded,
+                                    color: VynkColors.accentLight,
+                                  ),
+                                  title: Text(
+                                    item.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    item.subtitle,
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.textMuted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  onTap: item.url.isEmpty
+                                      ? null
+                                      : () => launchUrl(
+                                            Uri.parse(item.url),
+                                            mode:
+                                                LaunchMode.externalApplication,
+                                          ),
+                                );
+                              },
+                            ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _showSparkMenu() {
@@ -2082,6 +2430,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                           widget.otherUserMbti != '----')
                                         widget.otherUserMbti,
                                       presence,
+                                      if (_isMuted) 'Muted',
                                     ];
                                     return parts.join(' · ');
                                   }(),
@@ -2134,6 +2483,10 @@ class _ChatScreenState extends State<ChatScreen> {
             onSelected: (v) {
               if (v == 'profile' && _otherMatchItem != null) {
                 context.push('/home/match-detail', extra: _otherMatchItem);
+              } else if (v == 'vault') {
+                _openChatVaultSheet();
+              } else if (v == 'mute') {
+                _openMuteSheet();
               } else if (v == 'search') {
                 setState(() {
                   _searching = !_searching;
@@ -2159,6 +2512,18 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Text('View Profile',
                       style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
                 ),
+              PopupMenuItem(
+                value: 'vault',
+                child: Text('Media, Voice & Links',
+                    style: GoogleFonts.outfit(color: VynkColors.textPrimary)),
+              ),
+              PopupMenuItem(
+                value: 'mute',
+                child: Text(
+                  _isMuted ? 'Unmute / Mute Settings' : 'Mute Notifications',
+                  style: GoogleFonts.outfit(color: VynkColors.textPrimary),
+                ),
+              ),
               PopupMenuItem(
                 value: 'search',
                 child: Text(

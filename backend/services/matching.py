@@ -1,4 +1,18 @@
+import re
+
 from .explanation import generate_match_explanation
+
+
+_ANTHEM_STOP_WORDS = {
+    "the", "and", "feat", "featuring", "with", "remix", "version", "live", "song",
+}
+
+
+def _anthem_tokens(raw: str | None) -> set[str]:
+    if not raw:
+        return set()
+    tokens = re.findall(r"[a-z0-9]{3,}", raw.lower())
+    return {t for t in tokens if t not in _ANTHEM_STOP_WORDS}
 
 
 def _axis_score(user_mbti: str, other_mbti: str) -> int:
@@ -34,9 +48,23 @@ def compute_match(user: dict, other: dict) -> dict:
 
     base = _axis_score(user_mbti, other_mbti)
     interest_score = len(shared) * 5
-    total = min(100.0, float(base + interest_score))
+
+    my_anthem_tokens = _anthem_tokens(user.get("anthem"))
+    their_anthem_tokens = _anthem_tokens(other.get("anthem"))
+    shared_music = sorted(my_anthem_tokens.intersection(their_anthem_tokens))
+    music_bonus = 5 if shared_music else 0
+
+    total = min(100.0, float(base + interest_score + music_bonus))
 
     reasons, explanation = generate_match_explanation(user_mbti, other_mbti, shared)
+    if shared_music:
+        reasons = list(reasons) + [
+            f"You both vibe to similar music ({', '.join(shared_music[:2])})."
+        ]
+    elif "music" in shared and (other.get("anthem") or "").strip():
+        reasons = list(reasons) + [
+            f"Shared love for music — check their anthem ({other.get('anthem').strip()})."
+        ]
 
     return {
         "compatibility_score": round(total, 1),

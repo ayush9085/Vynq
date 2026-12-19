@@ -9,9 +9,12 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../services/api_service.dart';
 import '../../services/call_audio_service.dart';
+import '../../services/device_security_service.dart';
+import '../../services/notification_service.dart';
 import '../../services/realtime_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
+import '../../widgets/vynk_components.dart';
 
 /// Tracks whether an active call UI is currently presented to suppress duplicate invites.
 class CallSessionTracker {
@@ -36,21 +39,128 @@ class IncomingCallHost extends StatefulWidget {
 
 class _IncomingCallHostState extends State<IncomingCallHost> {
   StreamSubscription<Map<String, dynamic>>? _sub;
+  StreamSubscription<void>? _shakeSub;
+  StreamSubscription<DateTime>? _screenshotSub;
   Map<String, dynamic>? _pendingInvite;
   Timer? _autoTimeout;
+  bool _feedbackSheetOpen = false;
+  bool _showScreenshotBanner = false;
+  Timer? _screenshotBannerTimer;
 
   @override
   void initState() {
     super.initState();
     _sub = RealtimeService.instance.events.listen(_onEvent);
+    _shakeSub = DeviceSecurityService.instance.onShake.listen((_) {
+      _openQuickFeedbackOnShake();
+    });
+    _screenshotSub = DeviceSecurityService.instance.onScreenshot.listen((_) {
+      if (!mounted) return;
+      setState(() => _showScreenshotBanner = true);
+      _screenshotBannerTimer?.cancel();
+      _screenshotBannerTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted) setState(() => _showScreenshotBanner = false);
+      });
+    });
   }
 
   @override
   void dispose() {
     _autoTimeout?.cancel();
+    _screenshotBannerTimer?.cancel();
     _sub?.cancel();
+    _shakeSub?.cancel();
+    _screenshotSub?.cancel();
     CallAudioService.instance.stop();
     super.dispose();
+  }
+
+  Future<void> _openQuickFeedbackOnShake() async {
+    final navContext = widget.navigatorKey.currentContext;
+    if (navContext == null || _feedbackSheetOpen) return;
+    _feedbackSheetOpen = true;
+    final ctrl = TextEditingController();
+    bool sending = false;
+    await showModalBottomSheet<void>(
+      context: navContext,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              16,
+              20,
+              MediaQuery.viewInsetsOf(ctx).bottom + 24,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.bug_report_outlined,
+                      color: VynkColors.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Shake Bug Report',
+                      style: GoogleFonts.outfit(
+                        color: VynkColors.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Spotted something off? Tell us what happened on this screen.',
+                  style: GoogleFonts.outfit(
+                    color: VynkColors.textSecondary,
+                    fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 3,
+                  autofocus: true,
+                  style: TextStyle(color: VynkColors.textPrimary),
+                  decoration: const InputDecoration(
+                    hintText: 'Describe the bug or quick feedback...',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                VynkButton(
+                  label: sending ? 'Sending...' : 'Send Report',
+                  loading: sending,
+                  onPressed: sending
+                      ? null
+                      : () async {
+                          final msg = ctrl.text.trim();
+                          if (msg.length < 3) return;
+                          setSheetState(() => sending = true);
+                          try {
+                            await ApiService().submitFeedback(
+                              category: 'shake_bug',
+                              message: msg,
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          } catch (_) {
+                            setSheetState(() => sending = false);
+                          }
+                        },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    ctrl.dispose();
+    _feedbackSheetOpen = false;
   }
 
   void _onEvent(Map<String, dynamic> event) {
@@ -72,6 +182,10 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
       }
       HapticFeedback.heavyImpact();
       CallAudioService.instance.startIncomingRingtone();
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+        NotificationService.instance.showIncomingCallNotification(event);
+      }
       setState(() => _pendingInvite = event);
       _autoTimeout?.cancel();
       _autoTimeout = Timer(const Duration(seconds: 35), _decline);
@@ -81,6 +195,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
           (cid == null || cid == _pendingInvite!['call_id'])) {
         _autoTimeout?.cancel();
         CallAudioService.instance.stop();
+        NotificationService.instance.cancelIncomingCallNotification();
         setState(() => _pendingInvite = null);
       }
     }
@@ -89,6 +204,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
   void _decline() {
     _autoTimeout?.cancel();
     CallAudioService.instance.stop();
+    NotificationService.instance.cancelIncomingCallNotification();
     final invite = _pendingInvite;
     if (invite == null) return;
     final callerId = invite['caller_id']?.toString() ?? '';
@@ -107,6 +223,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
   void _accept() {
     _autoTimeout?.cancel();
     CallAudioService.instance.stop();
+    NotificationService.instance.cancelIncomingCallNotification();
     final invite = _pendingInvite;
     if (invite == null) return;
     setState(() => _pendingInvite = null);
@@ -141,6 +258,46 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
     return Stack(
       children: [
         widget.child,
+        if (_showScreenshotBanner)
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 10,
+            left: 16,
+            right: 16,
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: VynkColors.surface.withValues(alpha: 0.98),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: VynkColors.gold.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.privacy_tip_outlined,
+                      color: VynkColors.gold,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Screenshot detected — Vynk profiles & chats are private.',
+                        style: GoogleFonts.outfit(
+                          color: VynkColors.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (invite != null)
           Positioned(
             top: MediaQuery.paddingOf(context).top + 10,
@@ -283,9 +440,12 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   void initState() {
     super.initState();
     CallSessionTracker.active = true;
-    _speakerOn = true;
+    _speakerOn = widget.isVideo;
     _statusText = widget.isIncoming ? 'Connecting...' : 'Calling...';
     _wsSub = RealtimeService.instance.events.listen(_onWsEvent);
+    if (!widget.isVideo && !_speakerOn) {
+      DeviceSecurityService.instance.setCallProximityEnabled(true);
+    }
     _start();
   }
 
@@ -293,6 +453,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   void dispose() {
     CallSessionTracker.active = false;
     CallAudioService.instance.stop();
+    DeviceSecurityService.instance.setCallProximityEnabled(false);
     _durationTimer?.cancel();
     _ringTimeout?.cancel();
     _wsSub?.cancel();
@@ -577,6 +738,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     if (_closing) return;
     _closing = true;
     CallAudioService.instance.stop();
+    DeviceSecurityService.instance.setCallProximityEnabled(false);
     _durationTimer?.cancel();
     _ringTimeout?.cancel();
     if (mounted) {
@@ -610,6 +772,9 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     final next = !_speakerOn;
     if (!kIsWeb) {
       await Helper.setSpeakerphoneOn(next);
+    }
+    if (!widget.isVideo) {
+      await DeviceSecurityService.instance.setCallProximityEnabled(!next);
     }
     if (mounted) setState(() => _speakerOn = next);
   }
@@ -800,6 +965,40 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
               ],
             ),
           ),
+          if (!widget.isVideo)
+            ValueListenableBuilder<bool>(
+              valueListenable: DeviceSecurityService.instance.proximityNear,
+              builder: (context, isNear, _) {
+                if (!isNear) return const SizedBox.shrink();
+                return Positioned.fill(
+                  child: AbsorbPointer(
+                    child: Container(
+                      color: Colors.black.withValues(alpha: 0.94),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.hearing_rounded,
+                              color: Colors.white.withValues(alpha: 0.4),
+                              size: 36,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Earpiece active · Screen dimmed',
+                              style: GoogleFonts.outfit(
+                                color: Colors.white.withValues(alpha: 0.45),
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );

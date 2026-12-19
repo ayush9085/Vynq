@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/api_models.dart';
 import '../router.dart';
+import '../screens/chat/call_screen.dart';
 import 'api_service.dart';
+import 'call_audio_service.dart';
+import 'device_security_service.dart';
 import 'realtime_service.dart';
 
 /// Manages real-time notification polling, Android system notifications,
@@ -21,6 +24,10 @@ class NotificationService with WidgetsBindingObserver {
   static const _channelId = 'vynk_alerts_v1';
   static const _channelName = 'Vynk Alerts';
   static const _channelDesc = 'Notifications for messages, likes, and matches';
+  static const _callChannelId = 'vynk_calls_v1';
+  static const _callChannelName = 'Vynk Incoming Calls';
+  static const _callChannelDesc = 'High-priority full-screen alerts for voice & video calls';
+  static const _callNotifId = 99001;
 
   final ApiService _api = ApiService();
   final FlutterLocalNotificationsPlugin _plugin =
@@ -69,6 +76,15 @@ class NotificationService with WidgetsBindingObserver {
               _channelName,
               description: _channelDesc,
               importance: Importance.high,
+            ),
+          );
+          await androidImpl.createNotificationChannel(
+            const AndroidNotificationChannel(
+              _callChannelId,
+              _callChannelName,
+              description: _callChannelDesc,
+              importance: Importance.max,
+              playSound: false,
             ),
           );
           await androidImpl.requestNotificationsPermission();
@@ -126,15 +142,57 @@ class NotificationService with WidgetsBindingObserver {
       if (event.type == 'message' && activeChatUserId == event.actorId) {
         return;
       }
+      if (await DeviceSecurityService.instance.isUserMuted(event.actorId)) {
+        _seenIds.add(event.id);
+        await _saveSeenIds();
+        unawaited(refreshNow());
+        return;
+      }
       if (_seenIds.add(event.id)) {
         final prefs = await SharedPreferences.getInstance();
         final alertsEnabled = prefs.getBool('vynk_pref_alerts') ?? true;
         if (alertsEnabled && !_inQuietHours(prefs)) {
+          unawaited(CallAudioService.instance.playNotificationChime(event.type));
           await _showLocalNotification(event);
         }
         await _saveSeenIds();
       }
       unawaited(refreshNow());
+    } catch (_) {}
+  }
+
+  Future<void> showIncomingCallNotification(Map<String, dynamic> invite) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final callerName = invite['caller_name']?.toString() ?? 'Vynk Match';
+      final isVideo = invite['call_type'] == 'video';
+      final androidDetails = AndroidNotificationDetails(
+        _callChannelId,
+        _callChannelName,
+        channelDescription: _callChannelDesc,
+        importance: Importance.max,
+        priority: Priority.max,
+        category: AndroidNotificationCategory.call,
+        fullScreenIntent: true,
+        ongoing: true,
+        autoCancel: true,
+        visibility: NotificationVisibility.public,
+        icon: '@mipmap/ic_launcher',
+      );
+      await _plugin.show(
+        _callNotifId,
+        callerName,
+        isVideo ? 'Incoming Vynk video call' : 'Incoming Vynk voice call',
+        NotificationDetails(android: androidDetails),
+        payload: jsonEncode({'type': 'call_invite', ...invite}),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> cancelIncomingCallNotification() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _plugin.cancel(_callNotifId);
     } catch (_) {}
   }
 
@@ -255,10 +313,14 @@ class NotificationService with WidgetsBindingObserver {
         _seenIds.add(e.id);
         addedSeen = true;
 
-        // Avoid redundant OS alert if already inside this exact chat screen.
+        // Avoid redundant OS alert if already inside this exact chat screen or muted.
         if (e.type == 'message' && activeChatUserId == e.actorId) {
           continue;
         }
+        if (await DeviceSecurityService.instance.isUserMuted(e.actorId)) {
+          continue;
+        }
+        unawaited(CallAudioService.instance.playNotificationChime(e.type));
         await _showLocalNotification(e);
       }
       if (addedSeen) {
@@ -315,6 +377,26 @@ class NotificationService with WidgetsBindingObserver {
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       final type = data['type'] as String? ?? '';
+      if (type == 'call_invite') {
+        final nav = rootNavigatorKey.currentState;
+        if (nav != null && !CallSessionTracker.active) {
+          CallAudioService.instance.stop();
+          nav.push(
+            MaterialPageRoute<void>(
+              fullscreenDialog: true,
+              builder: (_) => VynkCallScreen(
+                otherUserId: data['caller_id']?.toString() ?? '',
+                otherUserName: data['caller_name']?.toString() ?? 'Vynk Match',
+                otherUserPhotoVersion: data['caller_photo_version']?.toString(),
+                callId: data['call_id']?.toString() ?? '',
+                isVideo: data['call_type'] == 'video',
+                isIncoming: true,
+              ),
+            ),
+          );
+        }
+        return;
+      }
       final actorId = data['actor_id'] as String? ?? '';
       if ((type == 'message' || type == 'match') && actorId.isNotEmpty) {
         unawaited(markRead(actorId: actorId, type: type));

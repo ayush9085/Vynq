@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -22,9 +24,11 @@ import '../../services/notification_service.dart';
 import '../../theme.dart';
 import '../../theme_controller.dart';
 import '../../utils/vynk_images.dart';
+import '../../widgets/anthem_card.dart';
 import '../../widgets/legal_center_sheet.dart';
 import '../../widgets/vynk_components.dart';
 import '../../widgets/vynk_photo_gallery.dart';
+import '../../widgets/vynk_qr.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -1136,6 +1140,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       onPressed: () => _openShareProfileSheet(user, photoUrl),
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  VynkScaleTap(
+                    semanticLabel: 'My QR and Scan QR',
+                    onTap: () => _openQrDialog(user),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: VynkColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: VynkColors.borderSubtle),
+                      ),
+                      child: const Icon(
+                        Icons.qr_code_rounded,
+                        color: VynkColors.primaryLight,
+                        size: 21,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -1244,6 +1267,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
         const SizedBox(height: 16),
+
+        if ((user.anthem ?? '').trim().isNotEmpty) ...[
+          AnthemPreviewCard(anthem: user.anthem!.trim(), compact: true),
+          const SizedBox(height: 16),
+        ],
 
         // About & Essentials
         Container(
@@ -1692,6 +1720,65 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   value: protected,
                   onChanged: (v) =>
                       DeviceSecurityService.instance.setGlobalProtection(v),
+                ),
+              ),
+              Divider(color: VynkColors.borderSubtle, height: 12),
+              ValueListenableBuilder<bool>(
+                valueListenable:
+                    DeviceSecurityService.instance.biometricLockEnabled,
+                builder: (ctx, bioEnabled, _) => _PreferenceRow(
+                  title: 'App Biometric Lock',
+                  subtitle:
+                      'Require fingerprint, face, or device PIN when opening Vynk',
+                  value: bioEnabled,
+                  onChanged: (v) =>
+                      DeviceSecurityService.instance.setBiometricLockEnabled(v),
+                ),
+              ),
+              Divider(color: VynkColors.borderSubtle, height: 12),
+              ValueListenableBuilder<bool>(
+                valueListenable:
+                    DeviceSecurityService.instance.screenshotDetectionEnabled,
+                builder: (ctx, detectOn, _) => _PreferenceRow(
+                  title: 'Screenshot Alerts & Watermark',
+                  subtitle:
+                      'Alert when a screenshot occurs and watermark private galleries',
+                  value: detectOn,
+                  onChanged: (v) => DeviceSecurityService.instance
+                      .setScreenshotDetectionEnabled(v),
+                ),
+              ),
+              ValueListenableBuilder<List<String>>(
+                valueListenable: DeviceSecurityService.instance.screenshotLogs,
+                builder: (ctx, logs, _) {
+                  if (logs.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: InkWell(
+                      onTap: () => _openScreenshotLogsSheet(logs),
+                      child: Text(
+                        'View ${logs.length} recent screenshot alert${logs.length == 1 ? '' : 's'} →',
+                        style: GoogleFonts.outfit(
+                          color: VynkColors.gold,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              Divider(color: VynkColors.borderSubtle, height: 12),
+              ValueListenableBuilder<bool>(
+                valueListenable:
+                    DeviceSecurityService.instance.shakeReportEnabled,
+                builder: (ctx, shakeOn, _) => _PreferenceRow(
+                  title: 'Shake to Report Issue',
+                  subtitle:
+                      'Shake your phone anywhere in Vynk to send a bug report quickly',
+                  value: shakeOn,
+                  onChanged: (v) =>
+                      DeviceSecurityService.instance.setShakeReportEnabled(v),
                 ),
               ),
               Divider(color: VynkColors.borderSubtle, height: 12),
@@ -2265,6 +2352,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  void _openQrDialog(UserProfile user) {
+    final handle = (user.username != null && user.username!.isNotEmpty)
+        ? user.username!
+        : '${user.firstName.toLowerCase()}${user.lastName.toLowerCase()}';
+    showVynkQrSheet(
+      context,
+      handle: handle,
+      displayName: '${user.firstName} ${user.lastName}',
+      mbti: user.mbti ?? 'VYNK',
+      onUsernameResolved: (target) {
+        if (!mounted) return;
+        context.push('/u/${Uri.encodeComponent(target)}');
+      },
+    );
+  }
+
+  Future<void> _openScreenshotLogsSheet(List<String> logs) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Screenshot Activity Log',
+                    style: GoogleFonts.outfit(
+                      color: VynkColors.textPrimary,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      DeviceSecurityService.instance.clearScreenshotLogs();
+                      Navigator.pop(ctx);
+                    },
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ...logs.take(10).map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.privacy_tip_outlined,
+                            size: 16,
+                            color: VynkColors.gold,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              entry,
+                              style: GoogleFonts.outfit(
+                                color: VynkColors.textSecondary,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openShareProfileSheet(UserProfile user, String photoUrl) async {
     final handle = (user.username != null && user.username!.isNotEmpty)
         ? user.username!
@@ -2272,131 +2437,287 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final profileUrl = 'https://vynk.app/u/$handle';
     final shareText =
         'Hey! I am on Vynk ✨ (@$handle) — join Vynk to watch my profile & check our compatibility: $profileUrl';
+    final posterKey = GlobalKey();
+    bool exportingPoster = false;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Share Your Vynk Profile',
-                style: GoogleFonts.outfit(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  color: VynkColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Send your Vynk card straight to WhatsApp or copy your profile link.',
-                style: GoogleFonts.outfit(
-                  fontSize: 12.5,
-                  color: VynkColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: VynkColors.cardGradient,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: VynkColors.primary.withValues(alpha: 0.35),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Share Your Vynk Profile',
+                  style: GoogleFonts.outfit(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: VynkColors.textPrimary,
                   ),
                 ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 30,
-                      backgroundColor: VynkColors.surfaceLight,
-                      backgroundImage: CachedNetworkImageProvider(photoUrl),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${user.firstName} ${user.lastName}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.textPrimary,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 17,
-                            ),
-                          ),
-                          Text(
-                            '@$handle · ${user.mbti ?? "VYNK"}',
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.primaryLight,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Join Vynk to watch my profile',
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.textSecondary,
-                              fontSize: 11.5,
-                            ),
-                          ),
-                        ],
+                const SizedBox(height: 6),
+                Text(
+                  'Export a PNG poster for WhatsApp Status / Instagram, or share your invite link.',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12.5,
+                    color: VynkColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                RepaintBoundary(
+                  key: posterKey,
+                  child: Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF141122), Color(0xFF23173C)],
+                      ),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: VynkColors.primary.withValues(alpha: 0.45),
                       ),
                     ),
-                    const VynkLogo(height: 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const VynkLogo(height: 24),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                user.mbti ?? 'VYNK',
+                                style: GoogleFonts.outfit(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 32,
+                              backgroundColor: VynkColors.surfaceLight,
+                              backgroundImage:
+                                  CachedNetworkImageProvider(photoUrl),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${user.firstName} ${user.lastName}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.outfit(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 19,
+                                    ),
+                                  ),
+                                  Text(
+                                    '@$handle',
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.primaryLight,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  if ((user.locationTag ?? '')
+                                      .trim()
+                                      .isNotEmpty)
+                                    Text(
+                                      user.locationTag!.trim(),
+                                      style: GoogleFonts.outfit(
+                                        color: Colors.white70,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            VynkQrWidget(data: profileUrl, size: 78),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'SWIPE LESS. CONNECT DEEPER. · Join Vynk to watch my profile',
+                          style: GoogleFonts.outfit(
+                            color: Colors.white70,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                VynkButton(
+                  label: exportingPoster
+                      ? 'Preparing PNG Poster...'
+                      : 'Share Poster PNG (WhatsApp / IG)',
+                  icon: Icons.image_outlined,
+                  loading: exportingPoster,
+                  onPressed: exportingPoster
+                      ? null
+                      : () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          final nav = Navigator.of(ctx);
+                          setSheetState(() => exportingPoster = true);
+                          try {
+                            final boundary = posterKey.currentContext
+                                    ?.findRenderObject()
+                                as RenderRepaintBoundary?;
+                            if (boundary == null) {
+                              throw Exception('Card still rendering');
+                            }
+                            final img = await boundary.toImage(pixelRatio: 3.0);
+                            final byteData = await img.toByteData(
+                              format: ui.ImageByteFormat.png,
+                            );
+                            if (byteData == null) {
+                              throw Exception('Could not render PNG');
+                            }
+                            final pngBytes = byteData.buffer.asUint8List();
+                            final shared = await DeviceSecurityService.instance
+                                .shareImageBytes(
+                              bytes: pngBytes,
+                              text: shareText,
+                              title: 'Share Vynk Poster',
+                            );
+                            if (!shared && !kIsWeb) {
+                              final dir = await getTemporaryDirectory();
+                              final out =
+                                  '${dir.path}/vynk_poster_$handle.png';
+                              // Best-effort clipboard copy if native chooser unavailable
+                              await Clipboard.setData(
+                                ClipboardData(text: shareText),
+                              );
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Invite copied! Poster ready ($out).',
+                                  ),
+                                ),
+                              );
+                            } else if (!shared) {
+                              await Clipboard.setData(
+                                ClipboardData(text: shareText),
+                              );
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Poster export shares natively on Android! Invite link copied.',
+                                  ),
+                                ),
+                              );
+                            }
+                            nav.pop();
+                          } catch (e) {
+                            setSheetState(() => exportingPoster = false);
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  e.toString().replaceFirst('Exception: ', ''),
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: VynkButton(
+                        label: 'WhatsApp Text',
+                        icon: Icons.chat_rounded,
+                        variant: VynkButtonVariant.secondary,
+                        height: 44,
+                        onPressed: () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          final nav = Navigator.of(ctx);
+                          final waUri = Uri.parse(
+                            'https://wa.me/?text=${Uri.encodeComponent(shareText)}',
+                          );
+                          await Clipboard.setData(
+                            ClipboardData(text: shareText),
+                          );
+                          final opened = await launchUrl(
+                            waUri,
+                            mode: LaunchMode.externalApplication,
+                          );
+                          nav.pop();
+                          if (mounted && !opened) {
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Invite copied — paste it into WhatsApp!',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: VynkButton(
+                        label: 'QR & Scanner',
+                        icon: Icons.qr_code_scanner_rounded,
+                        variant: VynkButtonVariant.secondary,
+                        height: 44,
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _openQrDialog(user);
+                        },
+                      ),
+                    ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 16),
-              VynkButton(
-                label: 'Share on WhatsApp',
-                icon: Icons.chat_rounded,
-                onPressed: () async {
-                  final waUri = Uri.parse(
-                    'https://wa.me/?text=${Uri.encodeComponent(shareText)}',
-                  );
-                  await Clipboard.setData(ClipboardData(text: shareText));
-                  final opened = await launchUrl(
-                    waUri,
-                    mode: LaunchMode.externalApplication,
-                  );
-                  if (!ctx.mounted) return;
-                  Navigator.pop(ctx);
-                  if (mounted && !opened) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Invite copied — paste it into WhatsApp!'),
-                      ),
-                    );
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-              VynkButton(
-                label: 'Copy Invite Link',
-                icon: Icons.copy_rounded,
-                variant: VynkButtonVariant.secondary,
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: shareText));
-                  if (!ctx.mounted) return;
-                  Navigator.pop(ctx);
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Vynk profile invite copied!'),
-                      ),
-                    );
-                  }
-                },
-              ),
-            ],
+                const SizedBox(height: 10),
+                VynkButton(
+                  label: 'Copy Invite Link',
+                  icon: Icons.copy_rounded,
+                  variant: VynkButtonVariant.outline,
+                  height: 44,
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final nav = Navigator.of(ctx);
+                    await Clipboard.setData(ClipboardData(text: shareText));
+                    nav.pop();
+                    if (mounted) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text('Vynk profile invite copied!'),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),

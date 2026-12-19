@@ -1212,6 +1212,19 @@ class ApiService {
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> getAnthemPreview(String query) async {
+    try {
+      final headers = await _authHeaders();
+      final uri = Uri.parse('$baseUrl/api/extras/anthem-preview')
+          .replace(queryParameters: {'q': query.trim()});
+      final response = await http.get(uri, headers: headers);
+      if (response.statusCode != 200) return {'found': false};
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      return {'found': false};
+    }
+  }
+
   String _errorFromResponse(http.Response response) {
     try {
       final body = jsonDecode(response.body) as Map<String, dynamic>;

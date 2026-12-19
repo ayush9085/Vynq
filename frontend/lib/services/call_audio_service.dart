@@ -4,27 +4,33 @@ import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 
-/// Generates and loops subtle WAV tones for outgoing ringback and incoming calls
-/// without adding binary audio asset bloat to the APK.
+/// Generates and plays lightweight PCM WAV audio in RAM for:
+/// - Outgoing call ringback tone (looped)
+/// - Incoming call ringtone chime (looped)
+/// - Distinct notification chimes for Match, Message, and Like events
 class CallAudioService {
   CallAudioService._();
   static final CallAudioService instance = CallAudioService._();
 
-  final AudioPlayer _player = AudioPlayer();
-  bool _playing = false;
+  final AudioPlayer _callPlayer = AudioPlayer();
+  final AudioPlayer _chimePlayer = AudioPlayer();
+  bool _callPlaying = false;
   Uint8List? _ringbackWav;
   Uint8List? _ringtoneWav;
+  Uint8List? _matchChimeWav;
+  Uint8List? _messageChimeWav;
+  Uint8List? _likeChimeWav;
 
   Future<void> startOutgoingRingback() async {
     await stop();
     try {
       _ringbackWav ??= _buildRingbackWav();
-      _playing = true;
-      await _player.setReleaseMode(ReleaseMode.loop);
-      await _player.setVolume(0.42);
-      await _player.play(BytesSource(_ringbackWav!));
+      _callPlaying = true;
+      await _callPlayer.setReleaseMode(ReleaseMode.loop);
+      await _callPlayer.setVolume(0.42);
+      await _callPlayer.play(BytesSource(_ringbackWav!));
     } catch (_) {
-      _playing = false;
+      _callPlaying = false;
     }
   }
 
@@ -32,24 +38,41 @@ class CallAudioService {
     await stop();
     try {
       _ringtoneWav ??= _buildIncomingRingtoneWav();
-      _playing = true;
-      await _player.setReleaseMode(ReleaseMode.loop);
-      await _player.setVolume(0.75);
-      await _player.play(BytesSource(_ringtoneWav!));
+      _callPlaying = true;
+      await _callPlayer.setReleaseMode(ReleaseMode.loop);
+      await _callPlayer.setVolume(0.75);
+      await _callPlayer.play(BytesSource(_ringtoneWav!));
     } catch (_) {
-      _playing = false;
+      _callPlaying = false;
     }
   }
 
   Future<void> stop() async {
-    if (!_playing) return;
-    _playing = false;
+    if (!_callPlaying) return;
+    _callPlaying = false;
     try {
-      await _player.stop();
+      await _callPlayer.stop();
     } catch (_) {}
   }
 
-  /// Warm soft dual-frequency ringback pulse (1.0s on, 1.8s silence).
+  /// Play a subtle notification sound tailored to 'match', 'like'/'super_like', or 'message'.
+  Future<void> playNotificationChime(String eventType) async {
+    if (_callPlaying) return; // Never talk over active ringing call
+    try {
+      final Uint8List bytes;
+      if (eventType == 'match') {
+        bytes = _matchChimeWav ??= _buildMatchChimeWav();
+      } else if (eventType == 'like' || eventType == 'super_like') {
+        bytes = _likeChimeWav ??= _buildLikeChimeWav();
+      } else {
+        bytes = _messageChimeWav ??= _buildMessageChimeWav();
+      }
+      await _chimePlayer.setReleaseMode(ReleaseMode.release);
+      await _chimePlayer.setVolume(0.55);
+      await _chimePlayer.play(BytesSource(bytes));
+    } catch (_) {}
+  }
+
   Uint8List _buildRingbackWav() {
     const sampleRate = 16000;
     const totalMs = 2800;
@@ -70,33 +93,66 @@ class CallAudioService {
     return _encodePcm16Wav(pcm, sampleRate);
   }
 
-  /// Gentle two-note Vynk incoming chime + cadence (D5 -> G5, repeat).
   Uint8List _buildIncomingRingtoneWav() {
     const sampleRate = 16000;
     const totalMs = 2200;
-    final totalSamples = (sampleRate * totalMs) ~/ 1000;
-    final pcm = Int16List(totalSamples);
-
-    void addNote(int startMs, int durMs, double freq) {
-      final startIdx = (sampleRate * startMs) ~/ 1000;
-      final count = (sampleRate * durMs) ~/ 1000;
-      for (var j = 0; j < count && (startIdx + j) < totalSamples; j++) {
-        final t = j / sampleRate;
-        final fadeIn = (j / 320.0).clamp(0.0, 1.0);
-        final fadeOut = math.exp(-3.4 * (j / count));
-        final env = fadeIn * fadeOut;
-        final sig = 0.72 * math.sin(2 * math.pi * freq * t) +
-            0.22 * math.sin(2 * math.pi * (freq * 2) * t);
-        final mixed = pcm[startIdx + j] + (sig * env * 13000).round();
-        pcm[startIdx + j] = mixed.clamp(-32767, 32767);
-      }
-    }
-
-    addNote(40, 320, 587.33); // D5
-    addNote(250, 420, 783.99); // G5
-    addNote(820, 320, 587.33); // D5
-    addNote(1030, 520, 880.00); // A5
+    final pcm = Int16List((sampleRate * totalMs) ~/ 1000);
+    _addPluckedNote(pcm, sampleRate, 40, 320, 587.33, 13000);
+    _addPluckedNote(pcm, sampleRate, 250, 420, 783.99, 13000);
+    _addPluckedNote(pcm, sampleRate, 820, 320, 587.33, 13000);
+    _addPluckedNote(pcm, sampleRate, 1030, 520, 880.00, 13000);
     return _encodePcm16Wav(pcm, sampleRate);
+  }
+
+  /// Warm ascending triad chime for Matches (C5 -> E5 -> G5 -> C6).
+  Uint8List _buildMatchChimeWav() {
+    const sampleRate = 16000;
+    final pcm = Int16List((sampleRate * 760) ~/ 1000);
+    _addPluckedNote(pcm, sampleRate, 10, 220, 523.25, 11500);
+    _addPluckedNote(pcm, sampleRate, 110, 240, 659.25, 11500);
+    _addPluckedNote(pcm, sampleRate, 210, 280, 783.99, 11500);
+    _addPluckedNote(pcm, sampleRate, 320, 410, 1046.50, 12000);
+    return _encodePcm16Wav(pcm, sampleRate);
+  }
+
+  /// Soft double-pop chime for Messages (G5 -> B5).
+  Uint8List _buildMessageChimeWav() {
+    const sampleRate = 16000;
+    final pcm = Int16List((sampleRate * 320) ~/ 1000);
+    _addPluckedNote(pcm, sampleRate, 10, 120, 783.99, 9800);
+    _addPluckedNote(pcm, sampleRate, 110, 190, 987.77, 10400);
+    return _encodePcm16Wav(pcm, sampleRate);
+  }
+
+  /// Gentle sparkle bell chime for Likes (F5 -> A5).
+  Uint8List _buildLikeChimeWav() {
+    const sampleRate = 16000;
+    final pcm = Int16List((sampleRate * 420) ~/ 1000);
+    _addPluckedNote(pcm, sampleRate, 10, 180, 698.46, 10200);
+    _addPluckedNote(pcm, sampleRate, 140, 250, 880.00, 11000);
+    return _encodePcm16Wav(pcm, sampleRate);
+  }
+
+  void _addPluckedNote(
+    Int16List pcm,
+    int sampleRate,
+    int startMs,
+    int durMs,
+    double freq,
+    double amp,
+  ) {
+    final startIdx = (sampleRate * startMs) ~/ 1000;
+    final count = (sampleRate * durMs) ~/ 1000;
+    for (var j = 0; j < count && (startIdx + j) < pcm.length; j++) {
+      final t = j / sampleRate;
+      final fadeIn = (j / 240.0).clamp(0.0, 1.0);
+      final fadeOut = math.exp(-3.6 * (j / count));
+      final env = fadeIn * fadeOut;
+      final sig = 0.75 * math.sin(2 * math.pi * freq * t) +
+          0.2 * math.sin(2 * math.pi * (freq * 2) * t);
+      final mixed = pcm[startIdx + j] + (sig * env * amp).round();
+      pcm[startIdx + j] = mixed.clamp(-32767, 32767);
+    }
   }
 
   Uint8List _encodePcm16Wav(Int16List samples, int sampleRate) {
@@ -112,9 +168,9 @@ class CallAudioService {
     byteData.setUint32(4, 36 + dataSize, Endian.little);
     writeAscii(8, 'WAVE');
     writeAscii(12, 'fmt ');
-    byteData.setUint32(16, 16, Endian.little); // PCM chunk size
-    byteData.setUint16(20, 1, Endian.little); // PCM format
-    byteData.setUint16(22, 1, Endian.little); // Mono
+    byteData.setUint32(16, 16, Endian.little);
+    byteData.setUint16(20, 1, Endian.little);
+    byteData.setUint16(22, 1, Endian.little);
     byteData.setUint32(24, sampleRate, Endian.little);
     byteData.setUint32(28, sampleRate * 2, Endian.little);
     byteData.setUint16(32, 2, Endian.little);

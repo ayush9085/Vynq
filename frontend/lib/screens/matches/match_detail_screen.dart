@@ -14,6 +14,7 @@ import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../utils/vynk_time.dart';
+import '../../widgets/anthem_card.dart';
 import '../../widgets/mbti_spectrum_card.dart';
 import '../../widgets/vynk_components.dart';
 import '../../widgets/vynk_photo_gallery.dart';
@@ -822,6 +823,10 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                         ),
                     ],
                   ),
+                ],
+                if ((match.anthem ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  AnthemPreviewCard(anthem: match.anthem!.trim()),
                 ],
                 if (match.voiceBioId != null) ...[
                   const SizedBox(height: 16),
