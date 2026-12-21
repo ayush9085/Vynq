@@ -59,12 +59,18 @@ class VynkMotion {
   }
 }
 
-/// Consistent Hero tags across Discover, Home, Likes, Chats, and Full Profile.
+/// Consistent Hero tags across Home, Discover, Likes, Chats, and Full Profile.
+///
+/// Uses explicit [scope] prefixes on tabs hosted inside [IndexedStack] so the
+/// same user never creates duplicate Hero tags across mounted branches.
 class VynkHeroTags {
   VynkHeroTags._();
 
-  static String profilePhoto(String userId, [int index = 0]) =>
-      'vynk_photo_${userId}_$index';
+  static String profilePhoto(String userId, {String scope = 'discover'}) =>
+      'vynk_photo_${scope}_$userId';
+
+  static String galleryPhoto(String prefix, int index) =>
+      'vynk_gallery_${prefix}_$index';
 
   static String chatAvatar(String userId) => 'vynk_chat_avatar_$userId';
 }

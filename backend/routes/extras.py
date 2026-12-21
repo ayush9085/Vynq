@@ -51,16 +51,18 @@ async def generate_icebreakers(
     match_user_id: str,
     user_id: str = Depends(get_current_user_id),
 ):
+    if not ObjectId.is_valid(match_user_id):
+        raise HTTPException(status_code=404, detail="User not found")
     db = get_db()
     me = await db.users.find_one({"_id": ObjectId(user_id)})
     other = await db.users.find_one({"_id": ObjectId(match_user_id)})
 
     if not me or not other:
         raise HTTPException(status_code=404, detail="User not found")
-    if payload.target_user_id in set(me.get("blocked_users") or []) or user_id in set(
+    if match_user_id in set(me.get("blocked_users") or []) or user_id in set(
         other.get("blocked_users") or []
     ):
-        raise HTTPException(status_code=403, detail="Compliment unavailable for this user")
+        raise HTTPException(status_code=403, detail="Icebreakers unavailable for this user")
 
     my_mbti = me.get("mbti", "ENFP")
     their_mbti = other.get("mbti", "ENFP")

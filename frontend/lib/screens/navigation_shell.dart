@@ -36,9 +36,23 @@ class _NavigationShellState extends State<NavigationShell> {
   @override
   Widget build(BuildContext context) {
     Theme.of(context);
+    final tabFadeDuration = VynkMotion.resolve(context, VynkMotion.level1);
     return Scaffold(
       backgroundColor: VynkColors.background,
-      body: widget.navigationShell,
+      body: TweenAnimationBuilder<double>(
+        key: ValueKey<int>(widget.navigationShell.currentIndex),
+        tween: Tween<double>(
+          begin: tabFadeDuration == Duration.zero ? 1.0 : 0.92,
+          end: 1.0,
+        ),
+        duration: tabFadeDuration,
+        curve: VynkMotion.easeOut,
+        builder: (context, opacity, child) => Opacity(
+          opacity: opacity,
+          child: child,
+        ),
+        child: widget.navigationShell,
+      ),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           color: VynkColors.surface,
@@ -127,13 +141,20 @@ class _NavigationShellState extends State<NavigationShell> {
     final iconWidget = Stack(
       clipBehavior: Clip.none,
       children: [
-        AnimatedSwitcher(
+        AnimatedScale(
+          scale: isSelected ? 1.0 : 0.94,
           duration: animDuration,
-          child: Icon(
-            isSelected ? activeIcon : icon,
-            key: ValueKey<bool>(isSelected),
-            color: isSelected ? VynkColors.primary : VynkColors.textMuted,
-            size: 22,
+          curve: VynkMotion.easeOut,
+          child: AnimatedSwitcher(
+            duration: animDuration,
+            switchInCurve: VynkMotion.easeOut,
+            switchOutCurve: VynkMotion.easeIn,
+            child: Icon(
+              isSelected ? activeIcon : icon,
+              key: ValueKey<bool>(isSelected),
+              color: isSelected ? VynkColors.primary : VynkColors.textMuted,
+              size: 22,
+            ),
           ),
         ),
         if (badgeCount > 0)
@@ -180,14 +201,18 @@ class _NavigationShellState extends State<NavigationShell> {
           children: [
             iconWidget,
             const SizedBox(height: 3),
-            Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
+            AnimatedDefaultTextStyle(
+              duration: animDuration,
+              curve: VynkMotion.easeOut,
               style: GoogleFonts.outfit(
                 color: isSelected ? VynkColors.textPrimary : VynkColors.textMuted,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 fontSize: 10.5,
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
               ),
             ),
           ],

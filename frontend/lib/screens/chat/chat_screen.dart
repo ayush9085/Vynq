@@ -2740,10 +2740,10 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             // Contextual Icebreaker Quick Chips
             Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              height: 46,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
-                color: VynkColors.surface.withValues(alpha: 0.65),
+                color: VynkColors.background,
                 border: Border(
                   top: BorderSide(
                     color: VynkColors.borderSubtle,
@@ -2755,63 +2755,71 @@ class _ChatScreenState extends State<ChatScreen> {
                 children: _icebreakers.map(_buildIcebreakerChip).toList(),
               ),
             ),
-            if (_replyTarget != null)
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-                color: VynkColors.surfaceLight,
-                child: Row(
-                  children: [
-                    Container(
-                      width: 3,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        gradient: VynkColors.heroGradient,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+            AnimatedSize(
+              duration: VynkMotion.resolve(context, VynkMotion.fast),
+              curve: VynkMotion.easeOut,
+              child: _replyTarget == null
+                  ? const SizedBox.shrink()
+                  : Container(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                      color: VynkColors.surfaceLight,
+                      child: Row(
                         children: [
-                          Text(
-                            'Replying to ${_replyTarget!.isMe ? "yourself" : widget.otherUserName}',
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.primaryLight,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                          Container(
+                            width: 3,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              gradient: VynkColors.heroGradient,
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
-                          Text(
-                            _replyTarget!.text.isNotEmpty
-                                ? _replyTarget!.text
-                                : '📷 Photo',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.textSecondary,
-                              fontSize: 12,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Replying to ${_replyTarget!.isMe ? "yourself" : widget.otherUserName}',
+                                  style: GoogleFonts.outfit(
+                                    color: VynkColors.primaryLight,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  _replyTarget!.text.isNotEmpty
+                                      ? _replyTarget!.text
+                                      : '📷 Photo',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.outfit(
+                                    color: VynkColors.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: VynkColors.textMuted,
+                            ),
+                            onPressed: () => setState(() => _replyTarget = null),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: Icon(Icons.close_rounded,
-                          size: 18, color: VynkColors.textMuted),
-                      onPressed: () => setState(() => _replyTarget = null),
-                    ),
-                  ],
-                ),
-              ),
+            ),
             // Message Composer
             Container(
-              padding: const EdgeInsets.fromLTRB(10, 10, 12, 12),
+              padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
               decoration: BoxDecoration(
                 color: VynkColors.surface,
                 border: Border(
                   top: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.08),
+                    color: VynkColors.borderSubtle,
                   ),
                 ),
               ),
@@ -2931,7 +2939,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             focusNode: _inputFocus,
                             textInputAction: TextInputAction.send,
                             style: GoogleFonts.outfit(
-                              color: Colors.white,
+                              color: VynkColors.textPrimary,
                               fontSize: 14,
                             ),
                             decoration: InputDecoration(
@@ -2943,26 +2951,26 @@ class _ChatScreenState extends State<ChatScreen> {
                               filled: true,
                               fillColor: VynkColors.background,
                               contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 12,
+                                horizontal: 16,
+                                vertical: 11,
                               ),
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(24),
+                                borderRadius: BorderRadius.circular(20),
                                 borderSide: BorderSide(
-                                  color: Colors.white.withValues(alpha: 0.08),
+                                  color: VynkColors.borderSubtle,
                                 ),
                               ),
                               enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(24),
+                                borderRadius: BorderRadius.circular(20),
                                 borderSide: BorderSide(
-                                  color: Colors.white.withValues(alpha: 0.08),
+                                  color: VynkColors.borderSubtle,
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(24),
+                                borderRadius: BorderRadius.circular(20),
                                 borderSide: const BorderSide(
                                   color: VynkColors.primary,
-                                  width: 1.5,
+                                  width: 1.4,
                                 ),
                               ),
                             ),
@@ -2970,72 +2978,81 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        if (_hasText)
-                          Semantics(
-                            button: true,
-                            enabled: _hasText,
-                            label: 'Send message',
-                            child: VynkScaleTap(
-                              onTap: () => _sendMessage(),
-                              pressedScale: 0.92,
-                              enableHaptic: false,
-                              child: Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  gradient: VynkColors.heroGradient,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: VynkColors.primary
-                                          .withValues(alpha: 0.35),
-                                      blurRadius: 10,
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.send_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          Semantics(
-                            button: true,
-                            label: 'Record voice note',
-                            child: VynkScaleTap(
-                              onTap: _uploadingAudio
-                                  ? null
-                                  : _startVoiceRecording,
-                              pressedScale: 0.92,
-                              child: Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: VynkColors.surfaceLight,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color:
-                                        VynkColors.primary.withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: _uploadingAudio
-                                    ? const Padding(
-                                        padding: EdgeInsets.all(13),
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.mic_rounded,
-                                        color: VynkColors.primaryLight,
-                                        size: 22,
-                                      ),
-                              ),
+                        AnimatedSwitcher(
+                          duration: VynkMotion.resolve(context, VynkMotion.fast),
+                          switchInCurve: VynkMotion.easeOut,
+                          switchOutCurve: VynkMotion.easeIn,
+                          transitionBuilder: (child, anim) => FadeTransition(
+                            opacity: anim,
+                            child: ScaleTransition(
+                              scale: Tween<double>(begin: 0.88, end: 1.0)
+                                  .animate(anim),
+                              child: child,
                             ),
                           ),
+                          child: _hasText
+                              ? Semantics(
+                                  key: const ValueKey('composer_send'),
+                                  button: true,
+                                  enabled: _hasText,
+                                  label: 'Send message',
+                                  child: VynkScaleTap(
+                                    onTap: () => _sendMessage(),
+                                    pressedScale: 0.94,
+                                    enableHaptic: false,
+                                    child: Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        color: VynkColors.primary,
+                                        shape: BoxShape.circle,
+                                        boxShadow: VynkColors.primaryGlow(
+                                          opacity: 0.24,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.send_rounded,
+                                        color: Colors.white,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : Semantics(
+                                  key: const ValueKey('composer_mic'),
+                                  button: true,
+                                  label: 'Record voice note',
+                                  child: VynkScaleTap(
+                                    onTap: _uploadingAudio
+                                        ? null
+                                        : _startVoiceRecording,
+                                    pressedScale: 0.94,
+                                    child: Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        color: VynkColors.surfaceLight,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: VynkColors.borderSubtle,
+                                        ),
+                                      ),
+                                      child: _uploadingAudio
+                                          ? const Padding(
+                                              padding: EdgeInsets.all(13),
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.mic_rounded,
+                                              color: VynkColors.primary,
+                                              size: 22,
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                        ),
                       ],
                     ),
             ),
@@ -3578,11 +3595,11 @@ class _ChatScreenState extends State<ChatScreen> {
       },
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: VynkColors.card,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: VynkColors.accent.withValues(alpha: 0.35)),
+          color: VynkColors.surfaceLight.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: VynkColors.borderSubtle),
         ),
         child: Center(
           child: Text(
@@ -3590,9 +3607,9 @@ class _ChatScreenState extends State<ChatScreen> {
             maxLines: 1,
             softWrap: false,
             style: GoogleFonts.outfit(
-              color: VynkColors.accentLight,
+              color: VynkColors.textSecondary,
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),
@@ -3623,14 +3640,18 @@ class _ChatScreenState extends State<ChatScreen> {
             height: 34,
             decoration: BoxDecoration(
               color: missed
-                  ? VynkColors.nope.withValues(alpha: 0.18)
+                  ? (onBubble
+                      ? Colors.black.withValues(alpha: 0.24)
+                      : VynkColors.nope.withValues(alpha: 0.18))
                   : pillBg,
               shape: BoxShape.circle,
             ),
             child: Icon(
               isVideo ? Icons.videocam_rounded : Icons.call_rounded,
               size: 18,
-              color: missed ? VynkColors.nope : fg,
+              color: onBubble
+                  ? Colors.white
+                  : (missed ? VynkColors.nope : fg),
             ),
           ),
           const SizedBox(width: 10),

@@ -109,12 +109,16 @@ class _AnthemPreviewCardState extends State<AnthemPreviewCard> {
   Widget build(BuildContext context) {
     final hasPreview = _previewUrl != null && _previewUrl!.isNotEmpty;
     return Container(
-      padding: EdgeInsets.all(widget.compact ? 12 : 14),
-      decoration: BoxDecoration(
-        color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: VynkColors.borderSubtle),
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.compact ? 2 : 12,
+        vertical: widget.compact ? 4 : 10,
       ),
+      decoration: widget.compact
+          ? null
+          : BoxDecoration(
+              color: VynkColors.surfaceLight.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(14),
+            ),
       child: Row(
         children: [
           ClipRRect(

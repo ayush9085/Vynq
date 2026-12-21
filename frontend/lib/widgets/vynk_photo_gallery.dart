@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../motion.dart';
 import '../services/device_security_service.dart';
 
 /// Full-screen swipeable pinch-to-zoom gallery for profile photos and captions.
@@ -11,6 +12,8 @@ class VynkPhotoGalleryScreen extends StatefulWidget {
   final int initialIndex;
   final String title;
   final bool protectScreen;
+  final String? heroTagPrefix;
+  final String? initialHeroTag;
 
   const VynkPhotoGalleryScreen({
     super.key,
@@ -19,6 +22,8 @@ class VynkPhotoGalleryScreen extends StatefulWidget {
     this.initialIndex = 0,
     required this.title,
     this.protectScreen = true,
+    this.heroTagPrefix,
+    this.initialHeroTag,
   });
 
   static Future<void> open(
@@ -28,18 +33,36 @@ class VynkPhotoGalleryScreen extends StatefulWidget {
     int initialIndex = 0,
     required String title,
     bool protectScreen = true,
+    String? heroTagPrefix,
+    String? initialHeroTag,
   }) {
+    final reduce = VynkMotion.reduceMotion(context);
     return Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
         barrierColor: Colors.black,
+        transitionDuration: reduce ? Duration.zero : VynkMotion.level2,
+        reverseTransitionDuration: reduce ? Duration.zero : VynkMotion.normal,
         pageBuilder: (_, _, _) => VynkPhotoGalleryScreen(
           urls: urls,
           captions: captions,
           initialIndex: initialIndex,
           title: title,
           protectScreen: protectScreen,
+          heroTagPrefix: heroTagPrefix,
+          initialHeroTag: initialHeroTag,
         ),
+        transitionsBuilder: (_, anim, _, child) {
+          if (reduce) return child;
+          return FadeTransition(
+            opacity: CurvedAnimation(
+              parent: anim,
+              curve: VynkMotion.easeOut,
+              reverseCurve: VynkMotion.easeIn,
+            ),
+            child: child,
+          );
+        },
       ),
     );
   }
@@ -89,36 +112,48 @@ class _VynkPhotoGalleryScreenState extends State<VynkPhotoGalleryScreen> {
               controller: _pageController,
               itemCount: widget.urls.length,
               onPageChanged: (i) => setState(() => _index = i),
-              itemBuilder: (_, i) => Center(
-                child: InteractiveViewer(
-                  minScale: 1.0,
-                  maxScale: 3.5,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      CachedNetworkImage(
-                        imageUrl: widget.urls[i],
-                        fit: BoxFit.contain,
-                      ),
-                      if (widget.protectScreen)
-                        IgnorePointer(
-                          child: Transform.rotate(
-                            angle: -0.38,
-                            child: Text(
-                              'VYNK · PRIVATE VIEW',
-                              style: GoogleFonts.outfit(
-                                color: Colors.white.withValues(alpha: 0.14),
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 2.2,
+              itemBuilder: (_, i) {
+                final tag = (i == widget.initialIndex &&
+                        widget.initialHeroTag != null)
+                    ? widget.initialHeroTag
+                    : (widget.heroTagPrefix != null
+                        ? VynkHeroTags.galleryPhoto(widget.heroTagPrefix!, i)
+                        : null);
+                Widget img = CachedNetworkImage(
+                  imageUrl: widget.urls[i],
+                  fit: BoxFit.contain,
+                );
+                if (tag != null) {
+                  img = Hero(tag: tag, child: img);
+                }
+                return Center(
+                  child: InteractiveViewer(
+                    minScale: 1.0,
+                    maxScale: 3.5,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        img,
+                        if (widget.protectScreen)
+                          IgnorePointer(
+                            child: Transform.rotate(
+                              angle: -0.38,
+                              child: Text(
+                                'VYNK · PRIVATE VIEW',
+                                style: GoogleFonts.outfit(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 2.2,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
             Positioned(
               top: 12,

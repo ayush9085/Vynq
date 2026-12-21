@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -21,8 +20,9 @@ import '../../widgets/vynk_photo_gallery.dart';
 
 class MatchDetailScreen extends StatefulWidget {
   final MatchItem match;
+  final String? heroTag;
 
-  const MatchDetailScreen({super.key, required this.match});
+  const MatchDetailScreen({super.key, required this.match, this.heroTag});
 
   @override
   State<MatchDetailScreen> createState() => _MatchDetailScreenState();
@@ -437,18 +437,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     itemCount: photos.length,
                     onPageChanged: (i) => setState(() => _photoIndex = i),
                     itemBuilder: (_, i) {
-                      Widget photo = TweenAnimationBuilder<double>(
-                        tween: Tween<double>(
-                          begin: match.shouldBlurPhoto ? 16.0 : 0.0,
-                          end: match.shouldBlurPhoto ? 16.0 : 0.0,
-                        ),
-                        duration: VynkMotion.resolve(context, VynkMotion.level3),
-                        curve: VynkMotion.easeOut,
-                        builder: (_, sigma, child) => ImageFiltered(
-                          imageFilter:
-                              ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                          child: child,
-                        ),
+                      Widget photo = VynkBlindRevealPhoto(
+                        blurred: match.shouldBlurPhoto,
                         child: CachedNetworkImage(
                           imageUrl: photos[i],
                           fit: BoxFit.cover,
@@ -467,12 +457,17 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                           ),
                         ),
                       );
-                      if (i == 0) {
-                        photo = Hero(
-                          tag: VynkHeroTags.profilePhoto(match.matchUserId),
-                          child: photo,
-                        );
-                      }
+                      final resolvedTag = i == 0
+                          ? (widget.heroTag ??
+                              VynkHeroTags.profilePhoto(match.matchUserId))
+                          : VynkHeroTags.galleryPhoto(
+                              'detail_${match.matchUserId}',
+                              i,
+                            );
+                      photo = Hero(
+                        tag: resolvedTag,
+                        child: photo,
+                      );
                       return GestureDetector(
                         onTap: match.shouldBlurPhoto
                             ? null
@@ -484,6 +479,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                                       .toList(),
                                   initialIndex: i,
                                   title: match.name,
+                                  heroTagPrefix: 'detail_${match.matchUserId}',
+                                  initialHeroTag: resolvedTag,
                                 ),
                         child: photo,
                       );
@@ -757,102 +754,117 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     match.lastActiveAt != null ||
                     (match.moodTag ?? '').isNotEmpty ||
                     (match.locationTag ?? '').isNotEmpty ||
-                    (match.anthem ?? '').isNotEmpty ||
-                    match.prompts.isNotEmpty) ...[
+                    match.distanceKm != null ||
+                    (match.intent ?? '').isNotEmpty ||
+                    (match.work ?? '').isNotEmpty ||
+                    (match.hometown ?? '').isNotEmpty ||
+                    match.heightCm != null) ...[
                   const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (match.isVerified)
-                        const _MetaPill(
-                          icon: Icons.verified_rounded,
-                          color: VynkColors.success,
-                          text: 'Verified',
-                        ),
-                      if (match.isOnline || match.lastActiveAt != null)
-                        _MetaPill(
-                          icon: Icons.circle,
-                          color: match.isOnline
-                              ? VynkColors.success
-                              : VynkColors.textMuted,
-                          text: VynkTime.formatPresence(
-                            isOnline: match.isOnline,
-                            lastActiveAt: match.lastActiveAt,
+                  if (match.isVerified ||
+                      match.isOnline ||
+                      match.lastActiveAt != null ||
+                      (match.locationTag ?? '').trim().isNotEmpty ||
+                      match.distanceKm != null)
+                    Row(
+                      children: [
+                        if (match.isVerified) ...[
+                          const Icon(
+                            Icons.verified_rounded,
+                            color: VynkColors.superLike,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        if (match.isOnline) ...[
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: VynkColors.success,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Expanded(
+                          child: Text(
+                            [
+                              if (match.isOnline || match.lastActiveAt != null)
+                                VynkTime.formatPresence(
+                                  isOnline: match.isOnline,
+                                  lastActiveAt: match.lastActiveAt,
+                                ),
+                              if ((match.locationTag ?? '').trim().isNotEmpty)
+                                match.locationTag!.trim(),
+                              if (match.distanceKm != null)
+                                match.distanceKm! < 1
+                                    ? '<1 km away'
+                                    : '${match.distanceKm!.round()} km away',
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: VynkText.metadata(context),
                           ),
                         ),
-                      if ((match.moodTag ?? '').isNotEmpty)
-                        _MetaPill(
-                          icon: Icons.bolt_rounded,
-                          color: VynkColors.primaryLight,
-                          text: match.moodTag!,
-                        ),
-                      if ((match.locationTag ?? '').isNotEmpty ||
-                          match.distanceKm != null)
-                        _MetaPill(
-                          icon: Icons.location_on_outlined,
+                      ],
+                    ),
+                  if ((match.intent ?? '').isNotEmpty ||
+                      (match.work ?? '').isNotEmpty ||
+                      (match.hometown ?? '').isNotEmpty ||
+                      match.heightCm != null ||
+                      (match.moodTag ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      [
+                        if ((match.intent ?? '').isNotEmpty) match.intent!,
+                        if ((match.work ?? '').isNotEmpty) match.work!,
+                        if ((match.hometown ?? '').isNotEmpty)
+                          'From ${match.hometown!}',
+                        if (match.heightCm != null) '${match.heightCm} cm',
+                        if ((match.moodTag ?? '').isNotEmpty) match.moodTag!,
+                      ].join(' · '),
+                      style: VynkText.body(
+                        context,
+                        color: VynkColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (match.shouldBlurPhoto) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.visibility_off_outlined,
+                          size: 15,
                           color: VynkColors.accentLight,
-                          text: [
-                            if ((match.locationTag ?? '').trim().isNotEmpty)
-                              match.locationTag!.trim(),
-                            if (match.distanceKm != null)
-                              match.distanceKm! < 1
-                                  ? '<1 km away'
-                                  : '${match.distanceKm!.round()} km away',
-                          ].join(' · '),
                         ),
-                      if ((match.anthem ?? '').isNotEmpty)
-                        _MetaPill(
-                          icon: Icons.music_note_rounded,
-                          color: VynkColors.gold,
-                          text: match.anthem!,
+                        const SizedBox(width: 6),
+                        Text(
+                          'Blind Vibe · Unblurs after ${3 - match.messageCount} messages',
+                          style: GoogleFonts.outfit(
+                            color: VynkColors.accentLight,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      if (match.shouldBlurPhoto)
-                        _MetaPill(
-                          icon: Icons.visibility_off_outlined,
-                          color: VynkColors.textSecondary,
-                          text:
-                              'Blind Vibe (${3 - match.messageCount} msgs to unblur)',
-                        ),
-                      if ((match.intent ?? '').isNotEmpty)
-                        _MetaPill(
-                          icon: Icons.favorite_border_rounded,
-                          color: VynkColors.primary,
-                          text: match.intent!,
-                        ),
-                      if ((match.work ?? '').isNotEmpty)
-                        _MetaPill(
-                          icon: Icons.work_outline_rounded,
-                          color: VynkColors.textSecondary,
-                          text: match.work!,
-                        ),
-                      if ((match.hometown ?? '').isNotEmpty)
-                        _MetaPill(
-                          icon: Icons.home_outlined,
-                          color: VynkColors.textSecondary,
-                          text: match.hometown!,
-                        ),
-                      if (match.heightCm != null)
-                        _MetaPill(
-                          icon: Icons.height_rounded,
-                          color: VynkColors.textSecondary,
-                          text: '${match.heightCm} cm',
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ],
                 if ((match.anthem ?? '').trim().isNotEmpty) ...[
                   const SizedBox(height: 16),
                   AnthemPreviewCard(anthem: match.anthem!.trim()),
                 ],
                 if (match.voiceBioId != null) ...[
-                  const SizedBox(height: 16),
-                  VynkGlassCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: VynkColors.borderSubtle),
+                        bottom: BorderSide(color: VynkColors.borderSubtle),
+                      ),
                     ),
-                    borderRadius: 18,
                     child: Row(
                       children: [
                         IconButton(
@@ -979,31 +991,19 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     fontSize: 14,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 ...match.reasons.map(
-                  (reason) => Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: VynkColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.06),
-                      ),
-                    ),
+                  (reason) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ShaderMask(
-                          shaderCallback: (bounds) =>
-                              VynkColors.heroGradient.createShader(bounds),
-                          child: const Text(
-                            '•',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                            ),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.auto_awesome_rounded,
+                            color: VynkColors.accentLight,
+                            size: 14,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -1012,8 +1012,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                             reason,
                             style: GoogleFonts.outfit(
                               color: VynkColors.textSecondary,
-                              fontSize: 13,
-                              height: 1.35,
+                              fontSize: 13.5,
+                              height: 1.4,
                             ),
                           ),
                         ),
@@ -1285,46 +1285,17 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 const SizedBox(height: 24),
 
                 // Shared interests
-                _sectionTitle('Shared Interests'),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: match.sharedInterests.map((i) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: VynkColors.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: VynkColors.primary.withValues(alpha: 0.25),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.local_fire_department_rounded,
-                            size: 14,
-                            color: VynkColors.primary,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            i,
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.textPrimary,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
+                if (match.sharedInterests.isNotEmpty) ...[
+                  _sectionTitle('Shared Interests'),
+                  const SizedBox(height: 8),
+                  Text(
+                    match.sharedInterests.join(' · '),
+                    style: VynkText.body(context).copyWith(
+                      fontWeight: FontWeight.w500,
+                      height: 1.55,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 36),
               ]),
             ),
@@ -1639,49 +1610,6 @@ class _DetailActionBtn extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _MetaPill extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String text;
-
-  const _MetaPill({
-    required this.icon,
-    required this.color,
-    required this.text,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: color, size: 13),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.outfit(
-                color: VynkColors.textPrimary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

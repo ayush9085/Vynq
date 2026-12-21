@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -67,6 +68,67 @@ class ApiService {
 
   // ── Auth ──
 
+  static const Duration _authTimeout = Duration(seconds: 45);
+
+  static bool _isTransientNetworkError(Object error) {
+    final msg = error.toString().toLowerCase();
+    return msg.contains('socket') ||
+        msg.contains('clientexception') ||
+        msg.contains('failed host lookup') ||
+        msg.contains('connection reset') ||
+        msg.contains('connection abort') ||
+        msg.contains('network is unreachable') ||
+        msg.contains('handshake');
+  }
+
+  static String friendlyError(Object error) {
+    if (error is TimeoutException) {
+      return 'Connection timed out. Vynk may be waking up — please try again in a few seconds.';
+    }
+    final raw = error.toString().replaceAll('Exception: ', '').trim();
+    final lower = raw.toLowerCase();
+    if (lower.contains('failed host lookup') ||
+        lower.contains('socketfailed host lookup') ||
+        lower.contains('no address associated with hostname') ||
+        lower.contains('errno = 7') ||
+        lower.contains('err_name_not_resolved')) {
+      return 'Could not reach Vynk servers. Check your internet connection or try switching between Wi-Fi and mobile data.';
+    }
+    if (lower.contains('socketexception') ||
+        lower.contains('clientexception') ||
+        lower.contains('connection reset') ||
+        lower.contains('connection refused') ||
+        lower.contains('connection closed') ||
+        lower.contains('network is unreachable') ||
+        lower.contains('handshakeexception') ||
+        lower.contains('failed to fetch') ||
+        lower.contains('xmlhttprequest error')) {
+      return 'Network error while connecting to Vynk. Please check your connection and try again.';
+    }
+    return raw.isEmpty ? 'Something went wrong. Please try again.' : raw;
+  }
+
+  Future<http.Response> _postWithRetry(
+    Uri uri, {
+    required Map<String, String> headers,
+    required String body,
+  }) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await http
+            .post(uri, headers: headers, body: body)
+            .timeout(_authTimeout);
+      } catch (e) {
+        if (attempt == 0 && _isTransientNetworkError(e)) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          continue;
+        }
+        rethrow;
+      }
+    }
+    throw Exception('Unable to connect to Vynk servers.');
+  }
+
   Future<AuthResponse> register({
     required String email,
     required String firstName,
@@ -76,7 +138,7 @@ class ApiService {
     bool termsAccepted = true,
     bool ageConfirmed = true,
   }) async {
-    final response = await http.post(
+    final response = await _postWithRetry(
       Uri.parse('$baseUrl/api/auth/register'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
@@ -107,7 +169,7 @@ class ApiService {
     required String email,
     required String password,
   }) async {
-    final response = await http.post(
+    final response = await _postWithRetry(
       Uri.parse('$baseUrl/api/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'email': email, 'password': password}),

@@ -280,7 +280,13 @@ class _LikesScreenState extends State<LikesScreen> {
                               onTap: () async {
                                 final blocked = await context.push<bool>(
                                   '/home/match-detail',
-                                  extra: m,
+                                  extra: {
+                                    'match': m,
+                                    'heroTag': VynkHeroTags.profilePhoto(
+                                      m.matchUserId,
+                                      scope: 'likes',
+                                    ),
+                                  },
                                 );
                                 if (blocked == true && mounted) {
                                   _loadLikes(silent: true);
@@ -302,6 +308,7 @@ class _LikesScreenState extends State<LikesScreen> {
                                         child: Hero(
                                           tag: VynkHeroTags.profilePhoto(
                                             m.matchUserId,
+                                            scope: 'likes',
                                           ),
                                           child: CachedNetworkImage(
                                             imageUrl: photoUrl,

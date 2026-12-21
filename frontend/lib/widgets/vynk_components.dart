@@ -1157,7 +1157,7 @@ class _VynkSkeletonBoxState extends State<VynkSkeletonBox>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1350),
+      duration: const Duration(milliseconds: 1600),
     );
   }
 
@@ -1167,7 +1167,7 @@ class _VynkSkeletonBoxState extends State<VynkSkeletonBox>
     if (VynkMotion.reduceMotion(context)) {
       _controller.stop();
     } else if (!_controller.isAnimating) {
-      _controller.repeat();
+      _controller.repeat(reverse: true);
     }
   }
 
@@ -1184,7 +1184,7 @@ class _VynkSkeletonBoxState extends State<VynkSkeletonBox>
         width: widget.width,
         height: widget.height,
         decoration: BoxDecoration(
-          color: VynkColors.surfaceLight.withValues(alpha: 0.55),
+          color: VynkColors.surfaceLight.withValues(alpha: 0.45),
           borderRadius: BorderRadius.circular(widget.borderRadius),
         ),
       );
@@ -1193,21 +1193,14 @@ class _VynkSkeletonBoxState extends State<VynkSkeletonBox>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
-        final slide = -1.2 + (_controller.value * 2.4);
+        final t = Curves.easeInOutSine.transform(_controller.value);
+        final alpha = 0.34 + (t * 0.20);
         return Container(
           width: widget.width,
           height: widget.height,
           decoration: BoxDecoration(
+            color: VynkColors.surfaceLight.withValues(alpha: alpha),
             borderRadius: BorderRadius.circular(widget.borderRadius),
-            gradient: LinearGradient(
-              begin: Alignment(slide - 0.8, 0),
-              end: Alignment(slide + 0.8, 0),
-              colors: [
-                VynkColors.surfaceLight.withValues(alpha: 0.45),
-                VynkColors.surfaceLight.withValues(alpha: 0.85),
-                VynkColors.surfaceLight.withValues(alpha: 0.45),
-              ],
-            ),
           ),
         );
       },
@@ -1596,7 +1589,7 @@ class VynkListSection extends StatelessWidget {
         separated.add(
           Divider(
             height: 1,
-            indent: 52,
+            indent: 50,
             color: VynkColors.borderSubtle,
           ),
         );
@@ -1669,13 +1662,13 @@ class VynkListRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 54),
+        constraints: const BoxConstraints(minHeight: 52),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: resolvedIconColor),
-              const SizedBox(width: 16),
+              Icon(icon, size: 19, color: resolvedIconColor),
+              const SizedBox(width: 15),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1793,6 +1786,57 @@ class VynkEmptyState extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Signature Blind Vibe photo renderer with controlled focus/scale transition.
+class VynkBlindRevealPhoto extends StatelessWidget {
+  final bool blurred;
+  final double maxSigma;
+  final Widget child;
+
+  const VynkBlindRevealPhoto({
+    super.key,
+    required this.blurred,
+    this.maxSigma = 16.0,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = VynkMotion.reduceMotion(context);
+    final targetSigma = blurred ? maxSigma : 0.0;
+    if (reduce) {
+      return blurred
+          ? ImageFiltered(
+              imageFilter: ImageFilter.blur(
+                sigmaX: maxSigma,
+                sigmaY: maxSigma,
+              ),
+              child: child,
+            )
+          : child;
+    }
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: targetSigma),
+      duration: VynkMotion.resolve(context, VynkMotion.level3),
+      curve: VynkMotion.easeOut,
+      builder: (_, sigma, inner) {
+        final t = maxSigma <= 0 ? 0.0 : (sigma / maxSigma).clamp(0.0, 1.0);
+        final scale = 1.0 + (0.03 * t);
+        return Transform.scale(
+          scale: scale,
+          child: sigma <= 0.08
+              ? inner!
+              : ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                  child: inner,
+                ),
+        );
+      },
+      child: child,
     );
   }
 }

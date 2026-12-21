@@ -30,7 +30,9 @@ import '../../widgets/vynk_qr.dart';
 import 'settings_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final Future<UserProfile> Function()? loadProfile;
+
+  const ProfileScreen({super.key, this.loadProfile});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -45,6 +47,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _quietHours = false;
   bool _verifying = false;
   UserProfile? _latestLoadedUser;
+  final ValueNotifier<UserProfile?> _loadedUserNotifier =
+      ValueNotifier<UserProfile?>(null);
   ValueNotifier<UserProfile>? _settingsUserNotifier;
   final ValueNotifier<bool> _verifiedNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _verifyingNotifier = ValueNotifier<bool>(false);
@@ -84,9 +88,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _future = _api.myProfile();
+    _future = _fetchProfile();
     _loadPrefs();
   }
+
+  Future<UserProfile> _fetchProfile() =>
+      widget.loadProfile != null ? widget.loadProfile!() : _api.myProfile();
 
   Future<void> _loadPrefs() async {
     try {
@@ -106,6 +113,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    _loadedUserNotifier.dispose();
     _settingsUserNotifier?.dispose();
     _verifiedNotifier.dispose();
     _verifyingNotifier.dispose();
@@ -117,6 +125,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   void _syncSettingsUser(UserProfile user, bool isVerified) {
     _latestLoadedUser = user;
+    if (_loadedUserNotifier.value != user) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _loadedUserNotifier.value != user) {
+          _loadedUserNotifier.value = user;
+        }
+      });
+    }
     _verifiedNotifier.value = isVerified;
     final notifier = _settingsUserNotifier;
     if (notifier == null) {
@@ -137,7 +152,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   void _reloadProfile() {
     setState(() {
-      _future = _api.myProfile();
+      _future = _fetchProfile();
     });
   }
 
@@ -317,46 +332,71 @@ class _ProfileScreenState extends State<ProfileScreen> {
         titleSpacing: 20,
         title: Text('Profile', style: VynkText.screenTitle(context)),
         actions: [
-          if (_latestLoadedUser != null)
-            IconButton(
-              tooltip: 'Share profile',
-              onPressed: () {
-                final u = _latestLoadedUser!;
-                final seed = _avatarSeedOverride ?? '${u.firstName} ${u.lastName}';
-                final url = VynkImages.userPhoto(
-                  userId: u.id,
-                  photoVersion: u.photoVersion,
-                  fallbackSeed: seed,
-                );
-                _openShareProfileSheet(u, url);
-              },
-              icon: Icon(
-                Icons.ios_share_rounded,
-                color: VynkColors.textPrimary,
-                size: 21,
-              ),
-            ),
-          IconButton(
-            tooltip: 'Settings',
-            onPressed: _latestLoadedUser == null
-                ? null
-                : () {
-                    HapticFeedback.selectionClick();
-                    final u = _latestLoadedUser!;
-                    final seed =
-                        _avatarSeedOverride ?? '${u.firstName} ${u.lastName}';
-                    final url = VynkImages.userPhoto(
-                      userId: u.id,
-                      photoVersion: u.photoVersion,
-                      fallbackSeed: seed,
-                    );
-                    _openSettingsScreen(u, seed, url);
-                  },
-            icon: Icon(
-              Icons.menu_rounded,
-              color: VynkColors.textPrimary,
-              size: 24,
-            ),
+          ValueListenableBuilder<UserProfile?>(
+            valueListenable: _loadedUserNotifier,
+            builder: (context, loadedUser, _) {
+              final effectiveUser = loadedUser ?? _latestLoadedUser;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (effectiveUser != null)
+                    IconButton(
+                      tooltip: 'Share profile',
+                      onPressed: () {
+                        final seed = _avatarSeedOverride ??
+                            '${effectiveUser.firstName} ${effectiveUser.lastName}';
+                        final url = VynkImages.userPhoto(
+                          userId: effectiveUser.id,
+                          photoVersion: effectiveUser.photoVersion,
+                          fallbackSeed: seed,
+                        );
+                        _openShareProfileSheet(effectiveUser, url);
+                      },
+                      icon: Icon(
+                        Icons.ios_share_rounded,
+                        color: VynkColors.textPrimary,
+                        size: 21,
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Settings',
+                    onPressed: () async {
+                      HapticFeedback.selectionClick();
+                      var u = _loadedUserNotifier.value ?? _latestLoadedUser;
+                      if (u == null) {
+                        try {
+                          u = await _future;
+                        } catch (_) {}
+                      }
+                      if (!mounted) return;
+                      if (u == null) {
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Profile is still loading — tap Retry or try again.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      final seed = _avatarSeedOverride ??
+                          '${u.firstName} ${u.lastName}';
+                      final url = VynkImages.userPhoto(
+                        userId: u.id,
+                        photoVersion: u.photoVersion,
+                        fallbackSeed: seed,
+                      );
+                      _openSettingsScreen(u, seed, url);
+                    },
+                    icon: Icon(
+                      Icons.menu_rounded,
+                      color: VynkColors.textPrimary,
+                      size: 24,
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           const SizedBox(width: 8),
         ],
@@ -1171,16 +1211,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   urls: galleryUrls,
                   initialIndex: idx,
                   title: '${user.firstName}\'s Photos',
+                  heroTagPrefix: user.id,
                   protectScreen: DeviceSecurityService
                       .instance.globalProtectionEnabled.value,
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox(
-                    width: 92,
-                    child: CachedNetworkImage(
-                      imageUrl: galleryUrls[idx],
-                      fit: BoxFit.cover,
+                child: Hero(
+                  tag: VynkHeroTags.galleryPhoto(user.id, idx),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox(
+                      width: 92,
+                      child: CachedNetworkImage(
+                        imageUrl: galleryUrls[idx],
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                 ),
@@ -1210,30 +1254,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 8),
           _bioRow('From', user.hometown!),
         ],
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: (user.interests.isNotEmpty
+        const SizedBox(height: 16),
+        Text(
+          'Interests',
+          style: VynkText.label(context, color: VynkColors.textMuted),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          (user.interests.isNotEmpty
                   ? user.interests
-                  : ['Coffee', 'Design', 'Music', 'Travel', 'Art'])
-              .map((e) {
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: VynkColors.surfaceLight,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                e,
-                style: GoogleFonts.outfit(
-                  color: VynkColors.textPrimary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            );
-          }).toList(),
+                  : const ['Coffee', 'Design', 'Music', 'Travel', 'Art'])
+              .join(' · '),
+          style: VynkText.body(context).copyWith(
+            fontWeight: FontWeight.w500,
+            height: 1.55,
+          ),
         ),
         const SizedBox(height: 24),
         Divider(color: VynkColors.borderSubtle, height: 1),
@@ -1730,31 +1765,38 @@ class _ProfileSkeleton extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Center(
-          child: Column(
-            children: const [
-              VynkSkeletonBox(width: 92, height: 92, borderRadius: 46),
-              SizedBox(height: 16),
-              VynkSkeletonBox(width: 180, height: 24, borderRadius: 8),
-              SizedBox(height: 10),
-              VynkSkeletonBox(width: 120, height: 24, borderRadius: 12),
-            ],
-          ),
+        Row(
+          children: [
+            const VynkSkeletonBox(width: 84, height: 84, borderRadius: 42),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  VynkSkeletonBox(width: 165, height: 22, borderRadius: 8),
+                  SizedBox(height: 10),
+                  VynkSkeletonBox(width: 120, height: 18, borderRadius: 9),
+                  SizedBox(height: 8),
+                  VynkSkeletonBox(width: 90, height: 14, borderRadius: 7),
+                ],
+              ),
+            ),
+          ],
         ),
+        const SizedBox(height: 18),
+        const VynkSkeletonBox(width: double.infinity, height: 46, borderRadius: 12),
         const SizedBox(height: 24),
         Row(
           children: const [
-            Expanded(child: VynkSkeletonBox(height: 92, borderRadius: 12)),
+            VynkSkeletonBox(width: 92, height: 124, borderRadius: 14),
             SizedBox(width: 10),
-            Expanded(child: VynkSkeletonBox(height: 92, borderRadius: 12)),
-            SizedBox(width: 10),
-            Expanded(child: VynkSkeletonBox(height: 92, borderRadius: 12)),
+            VynkSkeletonBox(width: 92, height: 124, borderRadius: 14),
           ],
         ),
         const SizedBox(height: 20),
-        const VynkSkeletonBox(width: double.infinity, height: 76, borderRadius: 14),
+        const VynkSkeletonBox(width: double.infinity, height: 74, borderRadius: 16),
         const SizedBox(height: 20),
-        const VynkSkeletonBox(width: double.infinity, height: 140, borderRadius: 14),
+        const VynkSkeletonBox(width: double.infinity, height: 120, borderRadius: 16),
       ],
     );
   }
@@ -3436,17 +3478,8 @@ class _VoiceBioSectionState extends State<_VoiceBioSection> {
   @override
   Widget build(BuildContext context) {
     final hasVoice = widget.voiceBioId != null;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: VynkColors.surfaceShadow(
-          opacity: 0.14,
-          blurRadius: 14,
-          offset: const Offset(0, 4),
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
           Icon(
@@ -3504,10 +3537,23 @@ class _VoiceBioSectionState extends State<_VoiceBioSection> {
           IconButton(
             tooltip: _recording ? 'Stop & save' : 'Record voice intro',
             onPressed: _uploading ? null : _toggleRecord,
-            icon: Icon(
-              _recording ? Icons.stop_circle_rounded : Icons.fiber_manual_record_rounded,
-              color: _recording ? VynkColors.nope : VynkColors.primary,
-              size: 28,
+            icon: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: (_recording ? VynkColors.nope : VynkColors.primary)
+                    .withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: (_recording ? VynkColors.nope : VynkColors.primary)
+                      .withValues(alpha: 0.45),
+                ),
+              ),
+              child: Icon(
+                _recording ? Icons.stop_rounded : Icons.mic_rounded,
+                color: _recording ? VynkColors.nope : VynkColors.primary,
+                size: 18,
+              ),
             ),
           ),
         ],

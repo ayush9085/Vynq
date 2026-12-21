@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:frontend/main.dart';
 import 'package:frontend/models/api_models.dart';
+import 'package:frontend/motion.dart';
+import 'package:frontend/services/api_service.dart';
 import 'package:frontend/screens/analytics/analytics_screen.dart';
 import 'package:frontend/screens/auth/login_screen.dart';
 import 'package:frontend/screens/auth/register_screen.dart';
@@ -589,5 +593,134 @@ void main() {
     await tester.tap(find.text('Privacy, Security & Safety'));
     await tester.pumpAndSettle();
     expect(find.text('Block Screenshots (FLAG_SECURE)'), findsOneWidget);
+  });
+
+  test('ApiService.friendlyError translates network and timeout errors cleanly', () {
+    expect(
+      ApiService.friendlyError(
+        Exception(
+          "ClientException with SocketFailed host lookup: 'vynk-api-hflm.onrender.com' (OS Error: No address associated with hostname, errno = 7)",
+        ),
+      ),
+      'Could not reach Vynk servers. Check your internet connection or try switching between Wi-Fi and mobile data.',
+    );
+    expect(
+      ApiService.friendlyError(TimeoutException('timeout')),
+      'Connection timed out. Vynk may be waking up — please try again in a few seconds.',
+    );
+    expect(
+      ApiService.friendlyError(Exception('Invalid email or password')),
+      'Invalid email or password',
+    );
+  });
+
+  testWidgets(
+      'ProfileScreen enables Share & Settings menu after async load and opens Settings',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final mockProfile = UserProfile(
+      id: 'u_test',
+      firstName: 'Ayush',
+      lastName: 'Pandey',
+      username: 'ayush9085',
+      age: 20,
+      gender: 'Prefer not to say',
+      bio: 'Music & late night drives',
+      interests: const ['music', 'travel', 'coffee'],
+      mbti: 'ENTJ',
+      confidence: 0.9,
+      isVerified: true,
+    );
+
+    await tester.pumpWidget(
+      _wrapScreen(
+        ProfileScreen(
+          loadProfile: () async {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            return mockProfile;
+          },
+        ),
+        disableAnimations: true,
+      ),
+    );
+
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Share profile'), findsOneWidget);
+    expect(find.byTooltip('Settings'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Discovery Preferences & Location'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Second pass primitives: scoped Heroes, VynkBlindRevealPhoto, and de-pilled MatchDetailScreen',
+      (WidgetTester tester) async {
+    expect(
+      VynkHeroTags.profilePhoto('u1', scope: 'home_top'),
+      isNot(equals(VynkHeroTags.profilePhoto('u1', scope: 'discover'))),
+    );
+    expect(
+      VynkHeroTags.profilePhoto('u1', scope: 'likes'),
+      isNot(equals(VynkHeroTags.profilePhoto('u1', scope: 'discover'))),
+    );
+
+    await tester.pumpWidget(
+      _wrapScreen(
+        const VynkBlindRevealPhoto(
+          blurred: false,
+          child: SizedBox(width: 100, height: 100),
+        ),
+        disableAnimations: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(VynkBlindRevealPhoto), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrapScreen(const HomeScreen(), disableAnimations: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('☕ Coffee run'), findsNothing);
+
+    final match = MatchItem(
+      matchUserId: 'm_99',
+      name: 'Riya',
+      mbti: 'INFJ',
+      compatibilityScore: 91,
+      explanation: 'Balanced conversation energy',
+      sharedInterests: const ['Music', 'Coffee', 'Cinema'],
+      reasons: const ['Shared communication rhythm'],
+      locationTag: 'Mumbai',
+      intent: 'Long-term',
+    );
+    await tester.pumpWidget(
+      _wrapScreen(
+        MatchDetailScreen(
+          match: match,
+          heroTag: VynkHeroTags.profilePhoto('m_99', scope: 'discover'),
+        ),
+        disableAnimations: true,
+        isDark: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Mumbai'), findsOneWidget);
+    expect(find.text('Long-term'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Music · Coffee · Cinema'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Music · Coffee · Cinema'), findsOneWidget);
+    VynkThemeController.instance.isDarkNotifier.value = true;
   });
 }

@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -33,17 +31,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<MatchItem> _curatedMatches = [];
   List<LikeReceivedItem> _likes = [];
   List<Conversation> _recentChats = [];
-  String? _selectedMood;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
-
-  static const _moodOptions = [
-    '☕ Coffee run',
-    '🎧 Late-night talk',
-    '🎬 Movie night',
-    '🚶 Sunset walk',
-    '📚 Study date',
-    '✨ Open to chat',
-  ];
 
   @override
   void initState() {
@@ -93,7 +81,6 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       setState(() {
         _me = me;
-        _selectedMood = me?.moodTag;
         _topPick = matches.isNotEmpty ? matches.first : null;
         _curatedMatches = matches.length > 1 ? matches.skip(1).take(6).toList() : [];
         _likes = likes;
@@ -110,15 +97,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (hour < 12) return 'Good morning';
     if (hour < 17) return 'Good afternoon';
     return 'Good evening';
-  }
-
-  Future<void> _setMood(String mood) async {
-    HapticFeedback.selectionClick();
-    final next = _selectedMood == mood ? '' : mood;
-    setState(() => _selectedMood = next.isEmpty ? null : next);
-    try {
-      await _api.updateProfile(moodTag: next);
-    } catch (_) {}
   }
 
   void _openActivitySheet() {
@@ -149,8 +127,17 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _openMatchDetail(MatchItem m) async {
-    final changed = await context.push<bool>('/home/match-detail', extra: m);
+  Future<void> _openMatchDetail(
+    MatchItem m, {
+    String heroScope = 'home_top',
+  }) async {
+    final changed = await context.push<bool>(
+      '/home/match-detail',
+      extra: {
+        'match': m,
+        'heroTag': VynkHeroTags.profilePhoto(m.matchUserId, scope: heroScope),
+      },
+    );
     if (changed == true && mounted) {
       _loadDashboard(silent: true);
     }
@@ -163,7 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => _SavedProfilesSheet(
         onOpenMatch: (m) {
           Navigator.pop(ctx);
-          _openMatchDetail(m);
+          _openMatchDetail(m, heroScope: 'home_saved');
         },
       ),
     );
@@ -294,55 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       style: VynkText.metadata(context),
                     ),
                   ],
-                  const SizedBox(height: 14),
-
-                  // Quick Mood / Vibe Strip
-                  SizedBox(
-                    height: 34,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _moodOptions.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (context, idx) {
-                        final m = _moodOptions[idx];
-                        final active = _selectedMood == m;
-                        return VynkScaleTap(
-                          onTap: () => _setMood(m),
-                          child: AnimatedContainer(
-                            duration:
-                                VynkMotion.resolve(context, VynkMotion.fast),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? VynkColors.primary.withValues(alpha: 0.14)
-                                  : VynkColors.surface,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: active
-                                    ? VynkColors.primary.withValues(alpha: 0.45)
-                                    : VynkColors.borderSubtle,
-                              ),
-                            ),
-                            child: Text(
-                              m,
-                              style: GoogleFonts.outfit(
-                                color: active
-                                    ? VynkColors.primary
-                                    : VynkColors.textSecondary,
-                                fontSize: 12.5,
-                                fontWeight:
-                                    active ? FontWeight.w600 : FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 22),
 
                   // Today's Top Pick
                   VynkSectionHeader(
@@ -542,18 +481,19 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           GestureDetector(
-            onTap: () => _openMatchDetail(pick),
+            onTap: () => _openMatchDetail(pick, heroScope: 'home_top'),
             child: SizedBox(
               height: 320,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   Hero(
-                    tag: VynkHeroTags.profilePhoto(pick.matchUserId),
-                    child: ImageFiltered(
-                      imageFilter: blurPhoto
-                          ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
-                          : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                    tag: VynkHeroTags.profilePhoto(
+                      pick.matchUserId,
+                      scope: 'home_top',
+                    ),
+                    child: VynkBlindRevealPhoto(
+                      blurred: blurPhoto,
                       child: CachedNetworkImage(
                         imageUrl: photoUrl,
                         fit: BoxFit.cover,
@@ -697,7 +637,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: 'View Profile',
                     height: 48,
                     variant: VynkButtonVariant.secondary,
-                    onPressed: () => _openMatchDetail(pick),
+                    onPressed: () =>
+                        _openMatchDetail(pick, heroScope: 'home_top'),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -741,7 +682,7 @@ class _HomeScreenState extends State<HomeScreen> {
             fallbackSeed: m.name,
           );
           return VynkScaleTap(
-            onTap: () => _openMatchDetail(m),
+            onTap: () => _openMatchDetail(m, heroScope: 'home_curated'),
             child: Container(
               width: 152,
               decoration: BoxDecoration(
@@ -753,15 +694,20 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ImageFiltered(
-                    imageFilter: m.shouldBlurPhoto
-                        ? ImageFilter.blur(sigmaX: 12, sigmaY: 12)
-                        : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-                    child: CachedNetworkImage(
-                      imageUrl: photoUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) =>
-                          Container(color: VynkColors.surfaceLight),
+                  Hero(
+                    tag: VynkHeroTags.profilePhoto(
+                      m.matchUserId,
+                      scope: 'home_curated',
+                    ),
+                    child: VynkBlindRevealPhoto(
+                      blurred: m.shouldBlurPhoto,
+                      maxSigma: 12,
+                      child: CachedNetworkImage(
+                        imageUrl: photoUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (_, _) =>
+                            Container(color: VynkColors.surfaceLight),
+                      ),
                     ),
                   ),
                   const DecoratedBox(

@@ -152,8 +152,17 @@ final router = GoRouter(
     GoRoute(
       path: '/home/match-detail',
       pageBuilder: (context, state) {
-        final item = state.extra;
-        if (item is! MatchItem) {
+        final extra = state.extra;
+        MatchItem? item;
+        String? heroTag;
+        if (extra is MatchItem) {
+          item = extra;
+        } else if (extra is Map) {
+          final rawMatch = extra['match'];
+          if (rawMatch is MatchItem) item = rawMatch;
+          heroTag = extra['heroTag'] as String?;
+        }
+        if (item == null) {
           return _vynkPage(
             state: state,
             child: Scaffold(
@@ -169,8 +178,8 @@ final router = GoRouter(
         }
         return _vynkPage(
           state: state,
-          child: MatchDetailScreen(match: item),
-          beginOffset: const Offset(0, 0.08),
+          child: MatchDetailScreen(match: item, heroTag: heroTag),
+          beginOffset: const Offset(0, 0.06),
         );
       },
     ),
