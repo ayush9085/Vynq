@@ -634,6 +634,7 @@ class ApiService {
     bool activeOnly = false,
     int? maxDistanceKm,
     bool nearbyOnly = false,
+    bool includeSwiped = false,
   }) async {
     final headers = await _authHeaders();
 
@@ -648,6 +649,7 @@ class ApiService {
         if (activeOnly) 'active_only': 'true',
         if (maxDistanceKm != null) 'max_distance_km': '$maxDistanceKm',
         if (nearbyOnly) 'nearby_only': 'true',
+        if (includeSwiped) 'include_swiped': 'true',
       },
     );
     final response = await http.get(uri, headers: headers);

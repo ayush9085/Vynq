@@ -159,7 +159,7 @@ class _MatchesScreenState extends State<MatchesScreen>
     }
   }
 
-  Future<void> _loadMatches() async {
+  Future<void> _loadMatches({bool includeSwiped = false}) async {
     final token = await _api.token();
     if (token == null || token.isEmpty) {
       if (mounted) {
@@ -176,7 +176,7 @@ class _MatchesScreenState extends State<MatchesScreen>
       _api.myProfile().then((me) {
         if (mounted) _me = me;
       }).catchError((_) {});
-      final matches = await _api.findMatches();
+      final matches = await _api.findMatches(includeSwiped: includeSwiped);
       _allMatches
         ..clear()
         ..addAll(matches);
@@ -1551,13 +1551,13 @@ class _MatchesScreenState extends State<MatchesScreen>
             ? 'You are all caught up'
             : 'No profiles in $_filter',
         message: 'Switch filter or refresh to discover new people.',
-        actionLabel: _filter == 'All' ? 'Refresh Profiles' : 'Show All',
+        actionLabel: _filter == 'All' ? 'Browse Profiles Again' : 'Show All',
         onAction: () {
           if (_filter != 'All') {
             setState(() => _filter = 'All');
             _applyFilter();
           } else {
-            _loadMatches();
+            _loadMatches(includeSwiped: true);
           }
         },
       ),

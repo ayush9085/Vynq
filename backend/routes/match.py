@@ -31,6 +31,7 @@ async def find_matches(
     active_only: bool = Query(default=False),
     max_distance_km: int | None = Query(default=None, ge=5, le=2000),
     nearby_only: bool = Query(default=False),
+    include_swiped: bool = Query(default=False),
     user_id: str = Depends(get_current_user_id),
 ):
     db = get_db()
@@ -52,27 +53,32 @@ async def find_matches(
         for s in swiped_docs
         if ObjectId.is_valid(s.get("target_user_id", ""))
     }
-    excluded_ids = [ObjectId(user_id), *blocked_ids, *swiped_ids]
+    match_docs = await db.matches.find({"users": user_id}, {"users": 1}).to_list(length=500)
+    mutual_ids = {
+        ObjectId(other)
+        for doc in match_docs
+        for other in (doc.get("users") or [])
+        if other != user_id and ObjectId.is_valid(other)
+    }
 
     pref_gender = (current_user.get("preferred_gender") or "").strip()
     min_age = int(current_user.get("min_age", 18) or 18)
     max_age = int(current_user.get("max_age", 99) or 99)
     only_real_photos = bool(current_user.get("only_real_photos", False))
 
-    query: dict = {
-        "_id": {"$nin": excluded_ids},
-        "mbti": {"$ne": None},
-        "is_paused": {"$ne": True},
-    }
-    if pref_gender and pref_gender.lower() not in ("everyone", "all", "any"):
-        query["gender"] = pref_gender
-    if only_real_photos:
-        query["photo_version"] = {"$ne": None}
-    if mbti_group and mbti_group in MBTI_GROUP_LETTERS:
-        query["mbti"] = {"$in": list(MBTI_GROUP_LETTERS[mbti_group])}
-
-    cursor = db.users.find(query).sort("_id", -1).limit(250)
-    users = await cursor.to_list(length=250)
+    def _build_query(exclude_oids: list[ObjectId]) -> dict:
+        q: dict = {
+            "_id": {"$nin": exclude_oids},
+            "mbti": {"$ne": None},
+            "is_paused": {"$ne": True},
+        }
+        if pref_gender and pref_gender.lower() not in ("everyone", "all", "any"):
+            q["gender"] = pref_gender
+        if only_real_photos:
+            q["photo_version"] = {"$ne": None}
+        if mbti_group and mbti_group in MBTI_GROUP_LETTERS:
+            q["mbti"] = {"$in": list(MBTI_GROUP_LETTERS[mbti_group])}
+        return q
 
     # Batch message counts with current user for Blind Vibe Mode unlock threshold
     msg_counts: dict[str, int] = {}
@@ -96,52 +102,70 @@ async def find_matches(
     )
 
     now_iso = now_utc().isoformat()
-    matches: list[tuple[bool, bool, float, float, MatchResult]] = []
-    for user in users:
-        if user_id in set(user.get("blocked_users") or []):
-            continue
-        other_uname = (user.get("username") or "").lower()
-        other_hidden = {h.lower() for h in (user.get("hidden_usernames") or [])}
-        if other_uname and other_uname in my_hidden:
-            continue
-        if my_username and my_username in other_hidden:
-            continue
-        age = user.get("age")
-        if age is not None and (age < min_age or age > max_age):
-            continue
-        if interest_lower:
-            user_interests = [i.lower() for i in user.get("interests", [])]
-            if not any(interest_lower in i for i in user_interests):
-                continue
-        if mood_lower:
-            if mood_lower not in (user.get("mood_tag") or "").lower():
-                continue
-        if intent_lower:
-            if intent_lower not in (user.get("intent") or "").lower():
-                continue
-        if city_lower:
-            loc = f"{user.get('location_tag') or ''} {user.get('hometown') or ''}".lower()
-            if city_lower not in loc:
-                continue
 
-        uid = str(user["_id"])
-        built = build_match_result(
-            current_user,
-            user,
-            message_count=msg_counts.get(uid, 0),
-        )
-        if active_only and not built.is_online:
-            continue
-        if effective_max_dist is not None and built.distance_km is not None:
-            if built.distance_km > effective_max_dist:
+    def _collect_matches(
+        candidate_docs: list[dict],
+    ) -> list[tuple[bool, bool, float, float, MatchResult]]:
+        collected: list[tuple[bool, bool, float, float, MatchResult]] = []
+        for user in candidate_docs:
+            if user_id in set(user.get("blocked_users") or []):
                 continue
+            other_uname = (user.get("username") or "").lower()
+            other_hidden = {h.lower() for h in (user.get("hidden_usernames") or [])}
+            if other_uname and other_uname in my_hidden:
+                continue
+            if my_username and my_username in other_hidden:
+                continue
+            age = user.get("age")
+            if age is not None and (age < min_age or age > max_age):
+                continue
+            if interest_lower:
+                user_interests = [i.lower() for i in user.get("interests", [])]
+                if not any(interest_lower in i for i in user_interests):
+                    continue
+            if mood_lower:
+                if mood_lower not in (user.get("mood_tag") or "").lower():
+                    continue
+            if intent_lower:
+                if intent_lower not in (user.get("intent") or "").lower():
+                    continue
+            if city_lower:
+                loc = f"{user.get('location_tag') or ''} {user.get('hometown') or ''}".lower()
+                if city_lower not in loc:
+                    continue
 
-        is_boosted = bool((user.get("boosted_until") or "") > now_iso)
-        has_real_profile = bool(built.photos or built.username)
-        dist_rank = -(built.distance_km or 9999.0) if nearby_only else 0.0
-        matches.append(
-            (is_boosted, has_real_profile, dist_rank, built.compatibility_score, built)
-        )
+            uid = str(user["_id"])
+            built = build_match_result(
+                current_user,
+                user,
+                message_count=msg_counts.get(uid, 0),
+            )
+            if active_only and not built.is_online:
+                continue
+            if effective_max_dist is not None and built.distance_km is not None:
+                if built.distance_km > effective_max_dist:
+                    continue
+
+            is_boosted = bool((user.get("boosted_until") or "") > now_iso)
+            has_real_profile = bool(built.photos or built.username)
+            dist_rank = -(built.distance_km or 9999.0) if nearby_only else 0.0
+            collected.append(
+                (is_boosted, has_real_profile, dist_rank, built.compatibility_score, built)
+            )
+        return collected
+
+    primary_excluded = (
+        [ObjectId(user_id), *blocked_ids, *mutual_ids]
+        if include_swiped
+        else [ObjectId(user_id), *blocked_ids, *swiped_ids, *mutual_ids]
+    )
+    users = await db.users.find(_build_query(primary_excluded)).sort("_id", -1).limit(250).to_list(length=250)
+    matches = _collect_matches(users)
+    if not matches and not include_swiped and swiped_ids:
+        # Fallback once small user pools are exhausted: revisit non-blocked, non-matched profiles.
+        fallback_excluded = [ObjectId(user_id), *blocked_ids, *mutual_ids]
+        fallback_users = await db.users.find(_build_query(fallback_excluded)).sort("_id", -1).limit(250).to_list(length=250)
+        matches = _collect_matches(fallback_users)
 
     matches.sort(key=lambda item: (item[0], item[1], item[2], item[3]), reverse=True)
     return [item[4] for item in matches[:limit]]
