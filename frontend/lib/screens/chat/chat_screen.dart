@@ -2373,14 +2373,17 @@ class _ChatScreenState extends State<ChatScreen> {
               : () => context.push('/home/match-detail', extra: _otherMatchItem),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: VynkColors.surfaceLight,
-                backgroundImage: CachedNetworkImageProvider(
-                  VynkImages.userPhoto(
-                    userId: widget.otherUserId,
-                    photoVersion: _resolvedPhotoVersion,
-                    fallbackSeed: widget.otherUserName,
+              Hero(
+                tag: VynkHeroTags.chatAvatar(widget.otherUserId),
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: VynkColors.surfaceLight,
+                  backgroundImage: CachedNetworkImageProvider(
+                    VynkImages.userPhoto(
+                      userId: widget.otherUserId,
+                      photoVersion: _resolvedPhotoVersion,
+                      fallbackSeed: widget.otherUserName,
+                    ),
                   ),
                 ),
               ),

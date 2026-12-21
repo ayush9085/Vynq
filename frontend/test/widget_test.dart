@@ -17,6 +17,7 @@ import 'package:frontend/screens/matches/matches_screen.dart';
 import 'package:frontend/screens/onboarding/analysis_screen.dart';
 import 'package:frontend/screens/onboarding/onboarding_screen.dart';
 import 'package:frontend/screens/profile/profile_screen.dart';
+import 'package:frontend/screens/profile/settings_screen.dart';
 import 'package:frontend/services/device_security_service.dart';
 import 'package:frontend/theme.dart';
 import 'package:frontend/theme_controller.dart';
@@ -511,5 +512,82 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Favorite Anthem'), findsOneWidget);
     expect(find.byType(VynkQrWidget), findsOneWidget);
+  });
+
+  testWidgets('VynkSettingsScreen navigates through Discovery and Privacy sub-pages',
+      (WidgetTester tester) async {
+    final userNotifier = ValueNotifier<UserProfile>(
+      UserProfile(
+        id: 'u1',
+        firstName: 'Ayush',
+        lastName: 'Sharma',
+        username: 'ayush_9085',
+        age: 23,
+        interests: const ['Coffee', 'Music'],
+        mbti: 'ENFP',
+      ),
+    );
+    final delegate = VynkSettingsDelegate(
+      user: userNotifier,
+      verified: ValueNotifier<bool>(false),
+      verifying: ValueNotifier<bool>(false),
+      matchAlerts: ValueNotifier<bool>(true),
+      quietHours: ValueNotifier<bool>(false),
+      detectingLocation: ValueNotifier<bool>(false),
+      openEditProfile: () async {},
+      verifySelfie: () async {},
+      openChangePassword: () async {},
+      openSecondLook: () async {},
+      openHiddenUsers: (_) async {},
+      openBlockedUsers: () async {},
+      openTrustedContact: () async {},
+      openScreenshotLogs: (_) async {},
+      openFeedback: () async {},
+      openShareProfile: () async {},
+      detectLocation: () async {},
+      selectCity: (_) async {},
+      updatePreference: ({
+        preferredGender,
+        minAge,
+        maxAge,
+        maxDistanceKm,
+        onlyRealPhotos,
+        blindMode,
+        isPaused,
+        allowVoiceCalls,
+        allowVideoCalls,
+        showOnlineStatus,
+        sendReadReceipts,
+        showMbti,
+      }) async {},
+      setMatchAlerts: (_) {},
+      setQuietHours: (_) {},
+      logout: (_) async {},
+      deleteAccount: () async {},
+    );
+
+    await tester.pumpWidget(
+      _wrapScreen(
+        VynkSettingsScreen(delegate: delegate),
+        disableAnimations: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Your Account'.toUpperCase()), findsOneWidget);
+    expect(find.text('Discovery Preferences & Location'), findsOneWidget);
+
+    await tester.tap(find.text('Discovery Preferences & Location'));
+    await tester.pumpAndSettle();
+    expect(find.text('Interested In'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Privacy, Security & Safety'), findsOneWidget);
+
+    await tester.tap(find.text('Privacy, Security & Safety'));
+    await tester.pumpAndSettle();
+    expect(find.text('Block Screenshots (FLAG_SECURE)'), findsOneWidget);
   });
 }

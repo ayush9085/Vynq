@@ -310,15 +310,6 @@ class VynkAppIcon extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: variant == VynkIconVariant.gradient
-            ? [
-                BoxShadow(
-                  color: VynkColors.primary.withValues(alpha: 0.35),
-                  blurRadius: 16,
-                  spreadRadius: 1,
-                ),
-              ]
-            : null,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
@@ -500,9 +491,9 @@ class VynkButton extends StatefulWidget {
     this.successLabel,
     this.icon,
     this.variant = VynkButtonVariant.primary,
-    this.height = 54,
+    this.height = 50,
     this.width,
-    this.borderRadius = 27,
+    this.borderRadius = 16,
   });
 
   @override
@@ -660,15 +651,7 @@ class _VynkButtonState extends State<VynkButton> {
           gradient: disabled ? null : VynkColors.heroGradient,
           color: disabled ? VynkColors.surfaceLight : null,
           borderRadius: BorderRadius.circular(widget.borderRadius),
-          boxShadow: disabled
-              ? null
-              : [
-                  BoxShadow(
-                    color: VynkColors.primary.withValues(alpha: 0.36),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+          boxShadow: disabled ? null : VynkColors.primaryGlow(opacity: 0.22),
         );
       case VynkButtonVariant.secondary:
         return BoxDecoration(
@@ -677,22 +660,19 @@ class _VynkButtonState extends State<VynkButton> {
               : VynkColors.surfaceLight,
           borderRadius: BorderRadius.circular(widget.borderRadius),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.2),
-            width: 1.5,
+            color: VynkColors.borderSubtle,
+            width: 1,
           ),
-          boxShadow: VynkColors.surfaceShadow(opacity: 0.25, blurRadius: 12),
         );
       case VynkButtonVariant.outline:
         return BoxDecoration(
-          color: disabled
-              ? Colors.transparent
-              : VynkColors.primary.withValues(alpha: 0.12),
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(widget.borderRadius),
           border: Border.all(
             color: disabled
-                ? Colors.white.withValues(alpha: 0.2)
-                : VynkColors.primary,
-            width: 1.5,
+                ? VynkColors.borderSubtle
+                : VynkColors.primary.withValues(alpha: 0.6),
+            width: 1.2,
           ),
         );
       case VynkButtonVariant.text:
@@ -701,14 +681,14 @@ class _VynkButtonState extends State<VynkButton> {
   }
 
   Color _textColor(bool disabled) {
-    if (disabled) return Colors.white.withValues(alpha: 0.45);
+    if (disabled) return VynkColors.textMuted;
     switch (widget.variant) {
       case VynkButtonVariant.primary:
         return Colors.white;
       case VynkButtonVariant.secondary:
-        return Colors.white;
+        return VynkColors.textPrimary;
       case VynkButtonVariant.outline:
-        return Colors.white;
+        return VynkColors.primary;
       case VynkButtonVariant.text:
         return VynkColors.primary;
     }
@@ -735,33 +715,27 @@ class VynkPersonalityBadge extends StatelessWidget {
     final clean = mbti.trim().toUpperCase();
     final badge = Container(
       padding: EdgeInsets.symmetric(
-        horizontal: fontSize * 0.9,
-        vertical: fontSize * 0.35,
+        horizontal: fontSize * 0.78,
+        vertical: fontSize * 0.32,
       ),
       decoration: BoxDecoration(
-        color: VynkColors.accent.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(fontSize * 0.9),
+        color: VynkColors.accent.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: VynkColors.accentLight.withValues(alpha: 0.4),
+          color: VynkColors.accentLight.withValues(alpha: 0.3),
           width: 1,
         ),
         boxShadow: showGlow
-            ? [
-                BoxShadow(
-                  color: VynkColors.accent.withValues(alpha: 0.3),
-                  blurRadius: 10,
-                  spreadRadius: 1,
-                ),
-              ]
+            ? VynkColors.accentGlow(opacity: 0.18)
             : null,
       ),
       child: Text(
         clean.isEmpty ? 'VYNK' : clean,
         style: GoogleFonts.outfit(
           fontSize: fontSize,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 1.0,
-          color: VynkColors.accentLight,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: VynkColors.isDark ? VynkColors.accentLight : VynkColors.accent,
         ),
       ),
     );
@@ -773,49 +747,60 @@ class VynkPersonalityBadge extends StatelessWidget {
   }
 }
 
-/// Compatibility score pill or circle
+/// Compatibility score indicator (restrained Vynk pill without neon bloom)
 class VynkCompatibilityBadge extends StatelessWidget {
   final int score;
   final double size;
+  final VoidCallback? onTap;
+  final String? suffixLabel;
 
   const VynkCompatibilityBadge({
     super.key,
     required this.score,
     this.size = 32,
+    this.onTap,
+    this.suffixLabel,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        gradient: VynkColors.heroGradient,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: VynkColors.primary.withValues(alpha: 0.3),
-            blurRadius: 8,
-            spreadRadius: 1,
-          ),
-        ],
+        color: const Color(0xD90E0E14),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.18),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.bolt_rounded, size: 14, color: Colors.white),
-          const SizedBox(width: 4),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: VynkColors.heroGradient,
+            ),
+          ),
+          const SizedBox(width: 6),
           Text(
-            '$score%',
+            suffixLabel != null ? '$score% $suffixLabel' : '$score%',
             style: GoogleFonts.outfit(
               color: Colors.white,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               fontSize: 12,
-              letterSpacing: 0.5,
+              letterSpacing: 0.3,
             ),
           ),
         ],
       ),
     );
+    if (onTap != null) {
+      return GestureDetector(onTap: onTap, child: pill);
+    }
+    return pill;
   }
 }
 
@@ -1540,6 +1525,273 @@ class VynkBackButton extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Quiet editorial section header with optional right-aligned text action.
+class VynkSectionHeader extends StatelessWidget {
+  final String title;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const VynkSectionHeader({
+    super.key,
+    required this.title,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: VynkText.sectionHeading(context),
+          ),
+        ),
+        if (actionLabel != null && onAction != null)
+          GestureDetector(
+            onTap: onAction,
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+              child: Text(
+                actionLabel!,
+                style: GoogleFonts.outfit(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: VynkColors.primary,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Grouped settings/menu section using a calm hairline container instead of floating cards.
+class VynkListSection extends StatelessWidget {
+  final String? heading;
+  final List<Widget> children;
+
+  const VynkListSection({
+    super.key,
+    this.heading,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final separated = <Widget>[];
+    for (int i = 0; i < children.length; i++) {
+      separated.add(children[i]);
+      if (i != children.length - 1) {
+        separated.add(
+          Divider(
+            height: 1,
+            indent: 52,
+            color: VynkColors.borderSubtle,
+          ),
+        );
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (heading != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              heading!.toUpperCase(),
+              style: GoogleFonts.outfit(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+                color: VynkColors.textMuted,
+              ),
+            ),
+          ),
+        ],
+        Container(
+          decoration: BoxDecoration(
+            color: VynkColors.surface,
+            borderRadius: BorderRadius.circular(VynkRadii.md),
+            border: Border.all(color: VynkColors.borderSubtle),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: separated,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Standard native-style row inside settings & secondary menus.
+class VynkListRow extends StatelessWidget {
+  final IconData icon;
+  final Color? iconColor;
+  final String title;
+  final String? subtitle;
+  final String? valueText;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final bool destructive;
+
+  const VynkListRow({
+    super.key,
+    required this.icon,
+    this.iconColor,
+    required this.title,
+    this.subtitle,
+    this.valueText,
+    this.onTap,
+    this.trailing,
+    this.destructive = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final titleColor =
+        destructive ? VynkColors.nope : VynkColors.textPrimary;
+    final resolvedIconColor =
+        iconColor ?? (destructive ? VynkColors.nope : VynkColors.textSecondary);
+
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 54),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: resolvedIconColor),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: GoogleFonts.outfit(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: titleColor,
+                      ),
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: GoogleFonts.outfit(
+                          fontSize: 12.5,
+                          color: VynkColors.textSecondary,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (valueText != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  valueText!,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: VynkColors.textMuted,
+                  ),
+                ),
+              ],
+              if (trailing != null) ...[
+                const SizedBox(width: 8),
+                trailing!,
+              ] else if (onTap != null) ...[
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: VynkColors.textMuted,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Restrained empty state without oversized decorative poster geometry.
+class VynkEmptyState extends StatelessWidget {
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final IconData? icon;
+
+  const VynkEmptyState({
+    super.key,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 36),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (icon != null) ...[
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: VynkColors.surfaceLight,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 22, color: VynkColors.textSecondary),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: VynkText.sectionHeading(context),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: VynkText.metadata(context),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 18),
+            VynkButton(
+              label: actionLabel!,
+              variant: VynkButtonVariant.secondary,
+              width: 200,
+              height: 48,
+              onPressed: onAction,
+            ),
+          ],
+        ],
       ),
     );
   }

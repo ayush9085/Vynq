@@ -31,6 +31,14 @@ class VynkMotion {
   // ── Popover scale baseline ──
   static const double popoverStartScale = 0.95;
 
+  // ── Motion Levels ──
+  // Level 1: invisible microinteractions (150–250ms)
+  static const Duration level1 = Duration(milliseconds: 180);
+  // Level 2: spatial transitions (250–400ms)
+  static const Duration level2 = Duration(milliseconds: 300);
+  // Level 3: signature Vynk moments (400–900ms)
+  static const Duration level3 = Duration(milliseconds: 620);
+
   /// Returns true when the platform prefers reduced animations.
   static bool reduceMotion(BuildContext context) {
     final media = MediaQuery.maybeOf(context);
@@ -49,4 +57,14 @@ class VynkMotion {
     final clamped = index.clamp(0, maxStaggerItems);
     return Duration(milliseconds: clamped * staggerStep.inMilliseconds);
   }
+}
+
+/// Consistent Hero tags across Discover, Home, Likes, Chats, and Full Profile.
+class VynkHeroTags {
+  VynkHeroTags._();
+
+  static String profilePhoto(String userId, [int index = 0]) =>
+      'vynk_photo_${userId}_$index';
+
+  static String chatAvatar(String userId) => 'vynk_chat_avatar_$userId';
 }

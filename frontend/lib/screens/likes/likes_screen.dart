@@ -183,12 +183,12 @@ class _LikesScreenState extends State<LikesScreen> {
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
                 childAspectRatio: 0.72,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
               ),
               itemBuilder: (_, _) => const VynkSkeletonBox(
                 height: double.infinity,
-                borderRadius: 24,
+                borderRadius: 16,
               ),
             )
           : _error != null && _likes.isEmpty
@@ -242,49 +242,14 @@ class _LikesScreenState extends State<LikesScreen> {
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: [
-                            const SizedBox(height: 120),
-                            Center(
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 32),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.favorite_border_rounded,
-                                      size: 56,
-                                      color: VynkColors.textMuted,
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      'No likes yet',
-                                      style: GoogleFonts.outfit(
-                                        color: VynkColors.textPrimary,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 18,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Upload a profile photo and swipe in Discover to start getting matches!',
-                                      textAlign: TextAlign.center,
-                                      style: GoogleFonts.outfit(
-                                        color: VynkColors.textMuted,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 20),
-                                    VynkButton(
-                                      label: 'Discover Profiles',
-                                      icon: Icons.style_rounded,
-                                      width: 210,
-                                      height: 48,
-                                      onPressed: () =>
-                                          context.go('/home/matches'),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                            const SizedBox(height: 88),
+                            VynkEmptyState(
+                              icon: Icons.favorite_border_rounded,
+                              title: 'No incoming likes yet',
+                              message:
+                                  'Likes and compliments will appear here as people discover your profile.',
+                              actionLabel: 'Explore Discover',
+                              onAction: () => context.go('/home/matches'),
                             ),
                           ],
                         )
@@ -295,9 +260,9 @@ class _LikesScreenState extends State<LikesScreen> {
                           gridDelegate:
                               const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 2,
-                            childAspectRatio: 0.68,
-                            crossAxisSpacing: 14,
-                            mainAxisSpacing: 14,
+                            childAspectRatio: 0.70,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
                           ),
                           itemBuilder: (context, index) {
                             final item = _likes[index];
@@ -324,33 +289,36 @@ class _LikesScreenState extends State<LikesScreen> {
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: VynkColors.card,
-                                  borderRadius: BorderRadius.circular(20),
-                                  boxShadow: VynkColors.surfaceShadow(
-                                    opacity: 0.24,
-                                    blurRadius: 14,
-                                    offset: const Offset(0, 6),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: VynkColors.borderSubtle,
                                   ),
                                 ),
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: BorderRadius.circular(16),
                                   child: Stack(
                                     children: [
                                       Positioned.fill(
-                                        child: CachedNetworkImage(
-                                          imageUrl: photoUrl,
-                                          fit: BoxFit.cover,
-                                          placeholder: (ctx, url) =>
-                                              const VynkSkeletonBox(
-                                            height: double.infinity,
-                                            borderRadius: 20,
+                                        child: Hero(
+                                          tag: VynkHeroTags.profilePhoto(
+                                            m.matchUserId,
                                           ),
-                                          errorWidget: (ctx, url, err) =>
-                                              Container(
-                                            color: VynkColors.surfaceLight,
-                                            child: const Icon(
-                                              Icons.person_rounded,
-                                              color: VynkColors.primary,
-                                              size: 40,
+                                          child: CachedNetworkImage(
+                                            imageUrl: photoUrl,
+                                            fit: BoxFit.cover,
+                                            placeholder: (ctx, url) =>
+                                                const VynkSkeletonBox(
+                                              height: double.infinity,
+                                              borderRadius: 16,
+                                            ),
+                                            errorWidget: (ctx, url, err) =>
+                                                Container(
+                                              color: VynkColors.surfaceLight,
+                                              child: const Icon(
+                                                Icons.person_rounded,
+                                                color: VynkColors.primary,
+                                                size: 40,
+                                              ),
                                             ),
                                           ),
                                         ),

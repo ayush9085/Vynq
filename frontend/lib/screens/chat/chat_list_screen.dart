@@ -556,74 +556,71 @@ class _ChatListScreenState extends State<ChatListScreen> {
           ...(_mutualMatches.isNotEmpty ? _mutualMatches : _suggestedMatches)
               .take(6)
               .map(
-            (m) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: VynkScaleTap(
-                onTap: () => _openChat(
-                  userId: m.matchUserId,
-                  name: m.name,
-                  mbti: m.mbti,
-                  username: m.username,
-                  photoVersion: m.photoVersion,
-                ),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: VynkColors.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: VynkColors.borderSubtle),
+            (m) => Column(
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _openChat(
+                    userId: m.matchUserId,
+                    name: m.name,
+                    mbti: m.mbti,
+                    username: m.username,
+                    photoVersion: m.photoVersion,
                   ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 22,
-                        backgroundColor: VynkColors.surfaceLight,
-                        backgroundImage: CachedNetworkImageProvider(
-                          VynkImages.userPhoto(
-                            userId: m.matchUserId,
-                            photoVersion: m.photoVersion,
-                            fallbackSeed: m.name,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      children: [
+                        _avatarWithPresence(
+                          userId: m.matchUserId,
+                          photoVersion: m.photoVersion,
+                          name: m.name,
+                          isOnline: m.isOnline,
+                          radius: 24,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                m.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.outfit(
+                                  color: VynkColors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                m.mbti != '----'
+                                    ? '${m.compatibilityScore.toInt()}% compatibility · ${m.mbti}'
+                                    : '${m.compatibilityScore.toInt()}% compatibility',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: VynkText.caption(context),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              m.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.outfit(
-                                color: VynkColors.textPrimary,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${m.compatibilityScore.toInt()}% compatibility',
-                              style: GoogleFonts.outfit(
-                                color: VynkColors.textSecondary,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                        const SizedBox(width: 10),
+                        Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          color: VynkColors.textSecondary,
+                          size: 18,
                         ),
-                      ),
-                      VynkPersonalityBadge(mbti: m.mbti, fontSize: 10),
-                      const SizedBox(width: 10),
-                      const Icon(
-                        Icons.send_rounded,
-                        color: VynkColors.primary,
-                        size: 18,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
+                Divider(
+                  height: 1,
+                  indent: 62,
+                  color: VynkColors.borderSubtle,
+                ),
+              ],
             ),
           ),
         ] else if (_query.isEmpty) ...[
@@ -806,16 +803,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
           final sectionIndex = index - visible.length;
           if (sectionIndex == 0) {
             return Padding(
-              padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
               child: Row(
                 children: [
                   Text(
                     'People on Vynk',
-                    style: GoogleFonts.outfit(
-                      color: VynkColors.textSecondary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
+                    style: VynkText.label(context),
                   ),
                   if (_searchingPeople) ...[
                     const SizedBox(width: 8),
@@ -830,79 +823,79 @@ class _ChatListScreenState extends State<ChatListScreen> {
             );
           }
           final person = extraPeople[sectionIndex - 1];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: VynkScaleTap(
-              onTap: () => _openChat(
-                userId: person.matchUserId,
-                name: person.name,
-                mbti: person.mbti,
-                username: person.username,
-                photoVersion: person.photoVersion,
-              ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: VynkColors.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: VynkColors.borderSubtle),
+          return Column(
+            children: [
+              InkWell(
+                onTap: () => _openChat(
+                  userId: person.matchUserId,
+                  name: person.name,
+                  mbti: person.mbti,
+                  username: person.username,
+                  photoVersion: person.photoVersion,
                 ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 24,
-                      backgroundColor: VynkColors.surfaceLight,
-                      backgroundImage: CachedNetworkImageProvider(
-                        VynkImages.userPhoto(
-                          userId: person.matchUserId,
-                          photoVersion: person.photoVersion,
-                          fallbackSeed: person.name,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 24,
+                        backgroundColor: VynkColors.surfaceLight,
+                        backgroundImage: CachedNetworkImageProvider(
+                          VynkImages.userPhoto(
+                            userId: person.matchUserId,
+                            photoVersion: person.photoVersion,
+                            fallbackSeed: person.name,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            person.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.textPrimary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              person.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.outfit(
+                                color: VynkColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 15,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            person.username != null && person.username!.isNotEmpty
-                                ? '@${person.username}'
-                                : '${person.compatibilityScore.toInt()}% match',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.outfit(
-                              color: VynkColors.primaryLight,
-                              fontSize: 12,
+                            const SizedBox(height: 2),
+                            Text(
+                              person.username != null &&
+                                      person.username!.isNotEmpty
+                                  ? '@${person.username}'
+                                  : '${person.compatibilityScore.toInt()}% match',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: VynkText.caption(context),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    if (person.mbti != '----') ...[
-                      VynkPersonalityBadge(mbti: person.mbti, fontSize: 10),
-                      const SizedBox(width: 8),
+                      if (person.mbti != '----') ...[
+                        VynkPersonalityBadge(mbti: person.mbti, fontSize: 10),
+                        const SizedBox(width: 10),
+                      ],
+                      Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        color: VynkColors.textSecondary,
+                        size: 18,
+                      ),
                     ],
-                    const Icon(
-                      Icons.send_rounded,
-                      color: VynkColors.primary,
-                      size: 18,
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+              Divider(
+                height: 1,
+                indent: 82,
+                color: VynkColors.borderSubtle,
+              ),
+            ],
           );
         }
 
@@ -957,12 +950,15 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
                   child: Row(
                     children: [
-                      _avatarWithPresence(
-                        userId: chat.userId,
-                        photoVersion: chat.photoVersion,
-                        name: chat.name,
-                        isOnline: chat.isOnline,
-                        radius: 27,
+                      Hero(
+                        tag: VynkHeroTags.chatAvatar(chat.userId),
+                        child: _avatarWithPresence(
+                          userId: chat.userId,
+                          photoVersion: chat.photoVersion,
+                          name: chat.name,
+                          isOnline: chat.isOnline,
+                          radius: 27,
+                        ),
                       ),
                       const SizedBox(width: 14),
                       Expanded(

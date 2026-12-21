@@ -436,22 +436,19 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   PageView.builder(
                     itemCount: photos.length,
                     onPageChanged: (i) => setState(() => _photoIndex = i),
-                    itemBuilder: (_, i) => GestureDetector(
-                      onTap: match.shouldBlurPhoto
-                          ? null
-                          : () => VynkPhotoGalleryScreen.open(
-                                context,
-                                urls: photos,
-                                captions: match.photos
-                                    .map((pid) => match.photoCaptions[pid] ?? '')
-                                    .toList(),
-                                initialIndex: i,
-                                title: match.name,
-                              ),
-                      child: ImageFiltered(
-                        imageFilter: match.shouldBlurPhoto
-                            ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
-                            : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                    itemBuilder: (_, i) {
+                      Widget photo = TweenAnimationBuilder<double>(
+                        tween: Tween<double>(
+                          begin: match.shouldBlurPhoto ? 16.0 : 0.0,
+                          end: match.shouldBlurPhoto ? 16.0 : 0.0,
+                        ),
+                        duration: VynkMotion.resolve(context, VynkMotion.level3),
+                        curve: VynkMotion.easeOut,
+                        builder: (_, sigma, child) => ImageFiltered(
+                          imageFilter:
+                              ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                          child: child,
+                        ),
                         child: CachedNetworkImage(
                           imageUrl: photos[i],
                           fit: BoxFit.cover,
@@ -469,8 +466,28 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                             ),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                      if (i == 0) {
+                        photo = Hero(
+                          tag: VynkHeroTags.profilePhoto(match.matchUserId),
+                          child: photo,
+                        );
+                      }
+                      return GestureDetector(
+                        onTap: match.shouldBlurPhoto
+                            ? null
+                            : () => VynkPhotoGalleryScreen.open(
+                                  context,
+                                  urls: photos,
+                                  captions: match.photos
+                                      .map((pid) => match.photoCaptions[pid] ?? '')
+                                      .toList(),
+                                  initialIndex: i,
+                                  title: match.name,
+                                ),
+                        child: photo,
+                      );
+                    },
                   ),
                   if (!match.shouldBlurPhoto)
                     Positioned(

@@ -260,40 +260,51 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
         widget.child,
         if (_showScreenshotBanner)
           Positioned(
-            top: MediaQuery.paddingOf(context).top + 10,
-            left: 16,
-            right: 16,
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: VynkColors.surface.withValues(alpha: 0.98),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: VynkColors.gold.withValues(alpha: 0.55),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.privacy_tip_outlined,
-                      color: VynkColors.gold,
-                      size: 18,
+            bottom: MediaQuery.paddingOf(context).bottom + 76,
+            left: 24,
+            right: 24,
+            child: IgnorePointer(
+              child: Center(
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Screenshot detected — Vynk profiles & chats are private.',
-                        style: GoogleFonts.outfit(
-                          color: VynkColors.textPrimary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    decoration: BoxDecoration(
+                      color: VynkColors.surface.withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: VynkColors.borderSubtle),
+                      boxShadow: VynkColors.surfaceShadow(
+                        opacity: 0.25,
+                        blurRadius: 12,
                       ),
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.shield_outlined,
+                          color: VynkColors.textSecondary,
+                          size: 15,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Screenshot noticed · Logged privately',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.outfit(
+                              color: VynkColors.textPrimary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),

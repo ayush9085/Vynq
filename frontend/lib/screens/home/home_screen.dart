@@ -285,28 +285,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     greetingLine,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.outfit(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: VynkColors.textPrimary,
-                      letterSpacing: -0.4,
-                    ),
+                    style: VynkText.display(context).copyWith(fontSize: 25),
                   ),
                   if (_me?.isPaused == true) ...[
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
                       'Discovery is paused — only active chats see you',
-                      style: GoogleFonts.outfit(
-                        fontSize: 12.5,
-                        color: VynkColors.textSecondary,
-                      ),
+                      style: VynkText.metadata(context),
                     ),
                   ],
                   const SizedBox(height: 14),
 
                   // Quick Mood / Vibe Strip
                   SizedBox(
-                    height: 36,
+                    height: 34,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: _moodOptions.length,
@@ -320,14 +312,19 @@ class _HomeScreenState extends State<HomeScreen> {
                             duration:
                                 VynkMotion.resolve(context, VynkMotion.fast),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 7,
+                              horizontal: 12,
+                              vertical: 6,
                             ),
                             decoration: BoxDecoration(
                               color: active
                                   ? VynkColors.primary.withValues(alpha: 0.14)
-                                  : VynkColors.surfaceLight,
-                              borderRadius: BorderRadius.circular(18),
+                                  : VynkColors.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: active
+                                    ? VynkColors.primary.withValues(alpha: 0.45)
+                                    : VynkColors.borderSubtle,
+                              ),
                             ),
                             child: Text(
                               m,
@@ -337,7 +334,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     : VynkColors.textSecondary,
                                 fontSize: 12.5,
                                 fontWeight:
-                                    active ? FontWeight.w700 : FontWeight.w500,
+                                    active ? FontWeight.w600 : FontWeight.w500,
                               ),
                             ),
                           ),
@@ -345,10 +342,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 28),
 
                   // Today's Top Pick
-                  _sectionHeader(
+                  VynkSectionHeader(
                     title: "Today's Top Pick",
                     actionLabel: 'Discover all',
                     onAction: () => context.go('/home/matches'),
@@ -356,13 +353,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 12),
                   _loading
                       ? const VynkSkeletonBox(
-                          height: 330,
-                          borderRadius: 24,
+                          height: 340,
+                          borderRadius: 18,
                         )
                       : _buildTopPickCard(context),
                   if (!_loading && _curatedMatches.isNotEmpty) ...[
-                    const SizedBox(height: 24),
-                    _sectionHeader(
+                    const SizedBox(height: 28),
+                    VynkSectionHeader(
                       title: 'Curated For You',
                       actionLabel: 'See deck',
                       onAction: () => context.go('/home/matches'),
@@ -370,30 +367,30 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 12),
                     _buildCuratedStrip(context),
                   ],
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 28),
 
-                  // Who Liked You (Real incoming likes)
-                  _sectionHeader(
+                  // Who Liked You (Quiet summary — zero circular avatar strip)
+                  VynkSectionHeader(
                     title: 'Who Liked You',
                     actionLabel: _likes.isNotEmpty
                         ? '${_likes.length} waiting'
                         : 'Open Likes',
                     onAction: () => context.go('/home/likes'),
                   ),
-                  const SizedBox(height: 12),
-                  _buildLikesStrip(context),
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 10),
+                  _buildLikesSummary(context),
+                  const SizedBox(height: 28),
 
                   // Recent Conversations
                   if (_recentChats.isNotEmpty) ...[
-                    _sectionHeader(
+                    VynkSectionHeader(
                       title: 'Continue Chatting',
                       actionLabel: 'All chats',
                       onAction: () => context.go('/home/chat'),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     ..._recentChats.take(3).map(_buildRecentChatTile),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 24),
                   ],
 
                   // Clean inline shortcut (replaces boxy SaaS card grid)
@@ -457,45 +454,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _sectionHeader({
-    required String title,
-    required String actionLabel,
-    required VoidCallback onAction,
-  }) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.outfit(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: VynkColors.textPrimary,
-            ),
-          ),
-        ),
-        TextButton(
-          onPressed: onAction,
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            minimumSize: const Size(44, 36),
-          ),
-          child: Text(
-            actionLabel,
-            style: GoogleFonts.outfit(
-              color: VynkColors.primaryLight,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
     );
   }
 
@@ -569,15 +527,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ? '"${pick.prompts.first['answer'] ?? ''}"'
         : (pick.bio?.isNotEmpty == true ? pick.bio! : pick.explanation);
 
+    final whyReason = pick.reasons.isNotEmpty
+        ? pick.reasons.first
+        : (pick.explanation.isNotEmpty ? pick.explanation : quote);
+
     return Container(
       decoration: BoxDecoration(
         color: VynkColors.surface,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: VynkColors.surfaceShadow(
-          opacity: 0.22,
-          blurRadius: 18,
-          offset: const Offset(0, 8),
-        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: VynkColors.borderSubtle),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -586,19 +544,22 @@ class _HomeScreenState extends State<HomeScreen> {
           GestureDetector(
             onTap: () => _openMatchDetail(pick),
             child: SizedBox(
-              height: 292,
+              height: 320,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ImageFiltered(
-                    imageFilter: blurPhoto
-                        ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
-                        : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-                    child: CachedNetworkImage(
-                      imageUrl: photoUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) => Container(
-                        color: VynkColors.surfaceLight,
+                  Hero(
+                    tag: VynkHeroTags.profilePhoto(pick.matchUserId),
+                    child: ImageFiltered(
+                      imageFilter: blurPhoto
+                          ? ImageFilter.blur(sigmaX: 16, sigmaY: 16)
+                          : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                      child: CachedNetworkImage(
+                        imageUrl: photoUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (_, _) => Container(
+                          color: VynkColors.surfaceLight,
+                        ),
                       ),
                     ),
                   ),
@@ -608,12 +569,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Color(0x450B0A14),
+                          Color(0x300D0D0D),
                           Colors.transparent,
-                          Color(0xD80B0A14),
-                          Color(0xFA0B0A14),
+                          Color(0xCC0D0D0D),
+                          Color(0xF50D0D0D),
                         ],
-                        stops: [0.0, 0.36, 0.74, 1.0],
+                        stops: [0.0, 0.4, 0.74, 1.0],
                       ),
                     ),
                   ),
@@ -640,6 +601,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         const Spacer(),
                         VynkCompatibilityBadge(
                           score: pick.compatibilityScore.toInt(),
+                          suffixLabel: 'Vynk',
                         ),
                       ],
                     ),
@@ -665,7 +627,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       overflow: TextOverflow.ellipsis,
                                       style: GoogleFonts.outfit(
                                         color: Colors.white,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         fontSize: 23,
                                         letterSpacing: -0.3,
                                       ),
@@ -675,7 +637,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     const SizedBox(width: 6),
                                     const Icon(
                                       Icons.verified_rounded,
-                                      color: VynkColors.success,
+                                      color: VynkColors.superLike,
                                       size: 18,
                                     ),
                                   ],
@@ -704,13 +666,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             style: GoogleFonts.outfit(
                               color: Colors.white70,
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ],
                         const SizedBox(height: 8),
                         Text(
-                          quote,
+                          whyReason,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.outfit(
@@ -733,7 +695,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Expanded(
                   child: VynkButton(
                     label: 'View Profile',
-                    height: 44,
+                    height: 48,
                     variant: VynkButtonVariant.secondary,
                     onPressed: () => _openMatchDetail(pick),
                   ),
@@ -742,8 +704,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 Expanded(
                   child: VynkButton(
                     label: 'Message',
-                    icon: Icons.chat_bubble_rounded,
-                    height: 44,
+                    icon: Icons.chat_bubble_outline_rounded,
+                    height: 48,
                     onPressed: () => context.push(
                       '/chat/${pick.matchUserId}',
                       extra: {
@@ -784,12 +746,8 @@ class _HomeScreenState extends State<HomeScreen> {
               width: 152,
               decoration: BoxDecoration(
                 color: VynkColors.surface,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: VynkColors.surfaceShadow(
-                  opacity: 0.16,
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: VynkColors.borderSubtle),
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
@@ -813,7 +771,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.transparent,
-                          Color(0xDD0B0A14),
+                          Color(0xDD0D0D0D),
                         ],
                         stops: [0.45, 1.0],
                       ),
@@ -884,102 +842,75 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildLikesStrip(BuildContext context) {
+  Widget _buildLikesSummary(BuildContext context) {
     if (_likes.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: VynkColors.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.favorite_border_rounded,
-              color: VynkColors.textMuted,
-              size: 22,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'People who like your profile appear here.',
-                style: GoogleFonts.outfit(
-                  color: VynkColors.textSecondary,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ],
-        ),
+      return Text(
+        'People who like your profile will appear here.',
+        style: VynkText.metadata(context),
       );
     }
 
-    return SizedBox(
-      height: 92,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: _likes.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 14),
-        itemBuilder: (context, index) {
-          final item = _likes[index];
-          final m = item.match;
-          final url = VynkImages.userPhoto(
-            userId: m.matchUserId,
-            photoVersion: m.photoVersion,
-            fallbackSeed: m.name,
-          );
-          return VynkScaleTap(
-            onTap: () => _openMatchDetail(m),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(2.5),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: item.isMatch ? VynkColors.heroGradient : null,
-                    border: item.isMatch
-                        ? null
-                        : Border.all(
-                            color: VynkColors.primary.withValues(alpha: 0.5),
-                            width: 1.8,
-                          ),
-                  ),
-                  child: ClipOval(
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: ImageFiltered(
-                        imageFilter: m.shouldBlurPhoto
-                            ? ImageFilter.blur(sigmaX: 10, sigmaY: 10)
-                            : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-                        child: CachedNetworkImage(
-                          imageUrl: url,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: 66,
-                  child: Text(
-                    m.name.split(' ').first,
+    final first = _likes.first.match;
+    final others = _likes.length - 1;
+    final subtitle = others > 0
+        ? '${first.name} and $others other${others == 1 ? '' : 's'} liked you'
+        : '${first.name} liked your profile';
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(VynkRadii.md),
+      onTap: () => context.go('/home/likes'),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: VynkColors.surface,
+          borderRadius: BorderRadius.circular(VynkRadii.md),
+          border: Border.all(color: VynkColors.borderSubtle),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: VynkColors.primary.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.favorite_rounded,
+                color: VynkColors.primary,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
                     style: GoogleFonts.outfit(
-                      fontSize: 12,
                       color: VynkColors.textPrimary,
                       fontWeight: FontWeight.w600,
+                      fontSize: 14.5,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    'Review incoming likes & compliments',
+                    style: VynkText.caption(context),
+                  ),
+                ],
+              ),
             ),
-          );
-        },
+            Icon(
+              Icons.chevron_right_rounded,
+              color: VynkColors.textMuted,
+              size: 20,
+            ),
+          ],
+        ),
       ),
     );
   }
