@@ -12,7 +12,6 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from backend.database.models import DevicePushTokenRegisterRequest, MuteConversationRequest, now_utc
-from backend.routes import calls as calls_route
 from backend.routes import notifications as notif_route
 from backend.routes.ws import ws_manager
 from backend.services.push import PushEventType, PushNotificationService
@@ -282,97 +281,3 @@ def test_push_respects_privacy_mute_blocks_and_invalid_token_cleanup(monkeypatch
         )
     )
     assert res_fg == {"sent": 0, "disabled": 0}
-
-
-def test_call_session_lifecycle_blocks_cancel_and_missed_expiry(monkeypatch):
-    caller = ObjectId()
-    recipient = ObjectId()
-    db = _FakeDB(
-        users=[
-            {"_id": caller, "first_name": "Tara", "last_name": "S", "blocked_users": []},
-            {
-                "_id": recipient,
-                "first_name": "Ayush",
-                "last_name": "P",
-                "blocked_users": [],
-                "allow_voice_calls": True,
-                "allow_video_calls": True,
-            },
-        ],
-        tokens=[{"user_id": str(recipient), "device_id": "d1", "fcm_token": "tok_call_1234567890", "enabled": True}],
-    )
-    monkeypatch.setattr(calls_route, "get_db", lambda: db)
-    monkeypatch.setattr(calls_route, "_schedule_expiry", lambda _cid: None)
-
-    push_calls = []
-
-    async def _fake_push(**kwargs):
-        push_calls.append(kwargs)
-        return {"sent": 1, "disabled": 0}
-
-    monkeypatch.setattr(calls_route.push_service, "send_event", _fake_push)
-    monkeypatch.setattr(ws_manager, "is_online", lambda _: False)
-
-    # Start outgoing voice call to offline recipient -> wakes via data-only high-priority FCM
-    session = _run(
-        calls_route.start_call_session(
-            caller_id=str(caller),
-            recipient_id=str(recipient),
-            call_type="voice",
-            call_id="call_test_1",
-        )
-    )
-    assert session["status"] == "ringing"
-    assert push_calls[0]["event_type"] == PushEventType.INCOMING_VOICE_CALL
-    assert push_calls[0]["data_only"] is True
-    assert push_calls[0]["high_priority"] is True
-
-    # Caller cancels while ringing -> status becomes cancelled and sends CALL_CANCELLED push
-    res_cancel = _run(
-        calls_route.respond_to_call_session(
-            call_id="call_test_1",
-            actor_id=str(caller),
-            action="cancel",
-        )
-    )
-    assert res_cancel["status"] == "cancelled"
-    assert push_calls[-1]["event_type"] == PushEventType.CALL_CANCELLED
-
-    # Expired call transitions to missed and cannot be accepted later
-    expired_at = (now_utc() - timedelta(seconds=5)).isoformat()
-    db.call_sessions.docs.append(
-        {
-            "call_id": "call_expired_1",
-            "caller_id": str(caller),
-            "recipient_id": str(recipient),
-            "caller_name": "Tara S",
-            "call_type": "video",
-            "status": "ringing",
-            "created_at": expired_at,
-            "expires_at": expired_at,
-        }
-    )
-    with pytest.raises(HTTPException) as exc:
-        _run(
-            calls_route.respond_to_call_session(
-                call_id="call_expired_1",
-                actor_id=str(recipient),
-                action="accept",
-            )
-        )
-    assert exc.value.status_code == 410
-    assert any(n["type"] == "missed_call" for n in db.notifications.docs)
-    assert any(p["event_type"] == PushEventType.MISSED_CALL for p in push_calls)
-
-    # Blocked user cannot start a call
-    db.users.docs[1]["blocked_users"] = [str(caller)]
-    with pytest.raises(HTTPException) as blk_exc:
-        _run(
-            calls_route.start_call_session(
-                caller_id=str(caller),
-                recipient_id=str(recipient),
-                call_type="voice",
-                call_id="call_blocked_1",
-            )
-        )
-    assert blk_exc.value.status_code == 403

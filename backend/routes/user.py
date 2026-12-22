@@ -297,9 +297,6 @@ async def delete_my_account(user_id: str = Depends(get_current_user_id)):
     await db.analytics_events.delete_many({"user_id": user_id})
     await db.feedback.delete_many({"user_id": user_id})
     await db.device_push_tokens.delete_many({"user_id": user_id})
-    await db.call_sessions.delete_many(
-        {"$or": [{"caller_id": user_id}, {"recipient_id": user_id}]}
-    )
     await db.users.update_many(
         {"$or": [{"saved_profiles": user_id}, {"blocked_users": user_id}]},
         {"$pull": {"saved_profiles": user_id, "blocked_users": user_id}},

@@ -10,8 +10,8 @@ import 'api_service.dart';
 import 'notification_service.dart';
 
 /// Top-level background/terminated FCM handler.
-/// Runs inside a separate headless isolate on Android when a high-priority
-/// data-only push (incoming call or call cancellation) arrives.
+/// Non-call notifications display via the OS notification payload; kept registered
+/// for Firebase Messaging plugin initialization.
 @pragma('vm:entry-point')
 Future<void> vynkFirebaseBackgroundHandler(RemoteMessage message) async {
   try {
@@ -19,27 +19,6 @@ Future<void> vynkFirebaseBackgroundHandler(RemoteMessage message) async {
       await Firebase.initializeApp();
     }
   } catch (_) {}
-
-  final data = message.data;
-  if (data.isEmpty) return;
-
-  final pushType = data['push_type']?.toString() ?? data['type']?.toString() ?? '';
-  if (pushType == 'incoming_voice_call' ||
-      pushType == 'incoming_video_call' ||
-      pushType == 'call_invite') {
-    final expRaw = data['expires_at']?.toString();
-    if (expRaw != null && expRaw.isNotEmpty) {
-      final exp = DateTime.tryParse(expRaw);
-      if (exp != null && DateTime.now().toUtc().isAfter(exp)) {
-        return; // Expired before wake-up — ignore stale ring
-      }
-    }
-    await NotificationService.instance.init();
-    await NotificationService.instance.showIncomingCallNotification(data);
-  } else if (pushType == 'call_cancelled' || pushType == 'call_end') {
-    await NotificationService.instance.init();
-    await NotificationService.instance.cancelIncomingCallNotification();
-  }
 }
 
 /// Manages Firebase Cloud Messaging (FCM) initialization, token sync,

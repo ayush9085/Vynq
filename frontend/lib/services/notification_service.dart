@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/api_models.dart';
@@ -18,33 +17,14 @@ import 'realtime_service.dart';
 
 const int _vynkCallNotifId = 99001;
 
-/// Top-level background handler for notification action buttons (e.g. Decline Call
-/// straight from lockscreen/notification shade without opening the app UI).
+/// Top-level background handler for local notification action buttons.
 @pragma('vm:entry-point')
 Future<void> vynkBackgroundNotificationResponse(
   NotificationResponse response,
 ) async {
-  final raw = response.payload;
-  if (raw == null || raw.isEmpty) return;
-  try {
-    final data = jsonDecode(raw) as Map<String, dynamic>;
-    final callId = data['call_id']?.toString() ?? '';
-    if (response.actionId == 'DECLINE_CALL' && callId.isNotEmpty) {
-      await FlutterLocalNotificationsPlugin().cancel(_vynkCallNotifId);
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('vynk_token');
-      if (token != null && token.isNotEmpty) {
-        await http.post(
-          Uri.parse('${ApiService.baseUrl}/api/calls/$callId/respond'),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({'action': 'decline', 'reason': 'declined'}),
-        );
-      }
-    }
-  } catch (_) {}
+  if (response.actionId == 'DECLINE_CALL') {
+    await FlutterLocalNotificationsPlugin().cancel(_vynkCallNotifId);
+  }
 }
 
 /// Manages real-time notification polling, Android system notifications,
@@ -762,21 +742,6 @@ class NotificationService with WidgetsBindingObserver {
   }
 
   void handleForegroundRemoteMessage(Map<String, dynamic> data) {
-    final pushType = data['push_type']?.toString() ?? data['type']?.toString() ?? '';
-    if (pushType == 'call_cancelled' || pushType == 'call_end') {
-      unawaited(cancelIncomingCallNotification());
-      return;
-    }
-    if (pushType == 'incoming_voice_call' ||
-        pushType == 'incoming_video_call' ||
-        pushType == 'call_invite') {
-      for (final cb in List<VoidCallback>.from(_resumeCallbacks)) {
-        try {
-          cb();
-        } catch (_) {}
-      }
-      return;
-    }
     final eventId = data['event_id']?.toString() ?? '';
     if (eventId.isNotEmpty) {
       _seenIds.add(eventId);
@@ -811,16 +776,16 @@ class NotificationService with WidgetsBindingObserver {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       if (response.actionId == 'DECLINE_CALL') {
         final callId = data['call_id']?.toString() ?? '';
+        final callerId = data['caller_id']?.toString() ?? '';
         unawaited(cancelIncomingCallNotification());
         CallAudioService.instance.stop();
-        if (callId.isNotEmpty) {
-          unawaited(
-            _api.respondToCallSession(
-              callId: callId,
-              action: 'decline',
-              reason: 'declined',
-            ),
-          );
+        if (callerId.isNotEmpty && callId.isNotEmpty) {
+          RealtimeService.instance.sendRaw({
+            'type': 'call_decline',
+            'to': callerId,
+            'call_id': callId,
+            'reason': 'declined',
+          });
         }
         return;
       }
@@ -835,39 +800,13 @@ class NotificationService with WidgetsBindingObserver {
 
       final type =
           data['type']?.toString() ?? data['push_type']?.toString() ?? '';
-      if (type == 'call_invite' ||
-          type == 'incoming_voice_call' ||
-          type == 'incoming_video_call') {
+      if (type == 'call_invite') {
         final callId = data['call_id']?.toString() ?? '';
         final callerId = data['caller_id']?.toString() ?? '';
         await cancelIncomingCallNotification();
         CallAudioService.instance.stop();
-        if (callId.isNotEmpty) {
-          final session = await _api.getCallSession(callId);
-          final status = session?['status']?.toString() ?? '';
-          if (status != 'ringing') {
-            if (status == 'missed' && callerId.isNotEmpty) {
-              router.push(
-                '/chat/$callerId',
-                extra: {
-                  'name': data['caller_name']?.toString() ?? 'User',
-                  'mbti': data['caller_mbti']?.toString() ?? '',
-                },
-              );
-            } else {
-              final ctx = rootNavigatorKey.currentContext;
-              if (ctx != null && ctx.mounted) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(content: Text('This call has already ended.')),
-                );
-              }
-            }
-            return;
-          }
-        }
-
         final nav = rootNavigatorKey.currentState;
-        if (nav != null && !CallSessionTracker.active) {
+        if (nav != null && !CallSessionTracker.active && callerId.isNotEmpty) {
           nav.push(
             MaterialPageRoute<void>(
               fullscreenDialog: true,
@@ -876,8 +815,7 @@ class NotificationService with WidgetsBindingObserver {
                 otherUserName: data['caller_name']?.toString() ?? 'Vynk Match',
                 otherUserPhotoVersion: data['caller_photo_version']?.toString(),
                 callId: callId,
-                isVideo: data['call_type'] == 'video' ||
-                    type == 'incoming_video_call',
+                isVideo: data['call_type'] == 'video',
                 isIncoming: true,
               ),
             ),

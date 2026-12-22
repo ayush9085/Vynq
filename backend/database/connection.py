@@ -46,8 +46,6 @@ async def connect_to_db() -> None:
         )
         await _db.device_push_tokens.create_index([("user_id", 1), ("enabled", 1)])
         await _db.device_push_tokens.create_index("fcm_token")
-        await _db.call_sessions.create_index("call_id", unique=True)
-        await _db.call_sessions.create_index([("recipient_id", 1), ("status", 1)])
         print("✓ Database connected successfully")
     except Exception as e:
         print(f"✗ Database connection failed: {e}")

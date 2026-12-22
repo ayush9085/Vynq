@@ -162,29 +162,98 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
                 target_id = str(msg.get("to") or "")
                 call_id = str(msg.get("call_id") or "")
                 call_type = "video" if msg.get("call_type") == "video" else "voice"
-                if __package__ and __package__.startswith("backend"):
-                    from .calls import start_call_session
-                else:
-                    from routes.calls import start_call_session
-                try:
-                    await start_call_session(
-                        caller_id=user_id,
-                        recipient_id=target_id,
-                        call_type=call_type,
-                        call_id=call_id or None,
+                if not target_id or target_id == user_id or not ObjectId.is_valid(target_id):
+                    continue
+                db = get_db()
+                target = await db.users.find_one(
+                    {"_id": ObjectId(target_id)},
+                    {"allow_voice_calls": 1, "allow_video_calls": 1, "blocked_users": 1},
+                )
+                caller_blk = (
+                    await db.users.find_one(
+                        {"_id": ObjectId(user_id)},
+                        {"blocked_users": 1},
                     )
-                except Exception as exc:
-                    detail = getattr(exc, "detail", None) or "User could not be reached"
-                    reason = "offline" if "offline" in str(detail).lower() else "unavailable"
+                    if ObjectId.is_valid(user_id)
+                    else None
+                )
+                if not target:
                     await ws_manager.send_to_user(
                         user_id,
                         {
                             "type": "call_rejected",
                             "call_id": call_id,
-                            "reason": reason,
-                            "message": str(detail),
+                            "reason": "not_found",
+                            "message": "User could not be reached",
                         },
                     )
+                    continue
+                if user_id in set(target.get("blocked_users") or []) or target_id in set(
+                    (caller_blk or {}).get("blocked_users") or []
+                ):
+                    await ws_manager.send_to_user(
+                        user_id,
+                        {
+                            "type": "call_rejected",
+                            "call_id": call_id,
+                            "reason": "unavailable",
+                            "message": "User could not be reached",
+                        },
+                    )
+                    continue
+                allowed = (
+                    bool(target.get("allow_video_calls", True))
+                    if call_type == "video"
+                    else bool(target.get("allow_voice_calls", True))
+                )
+                if not allowed:
+                    label = "video calls" if call_type == "video" else "voice calls"
+                    await ws_manager.send_to_user(
+                        user_id,
+                        {
+                            "type": "call_rejected",
+                            "call_id": call_id,
+                            "reason": "calls_disabled",
+                            "message": f"User has turned off {label} in settings",
+                        },
+                    )
+                    continue
+                if not ws_manager.is_online(target_id):
+                    await ws_manager.send_to_user(
+                        user_id,
+                        {
+                            "type": "call_rejected",
+                            "call_id": call_id,
+                            "reason": "offline",
+                            "message": "User is currently offline",
+                        },
+                    )
+                    continue
+                caller = (
+                    await db.users.find_one(
+                        {"_id": ObjectId(user_id)},
+                        {"first_name": 1, "last_name": 1, "mbti": 1, "photo_version": 1},
+                    )
+                    if ObjectId.is_valid(user_id)
+                    else None
+                )
+                caller_name = (
+                    f"{caller.get('first_name', '')} {caller.get('last_name', '')}".strip()
+                    if caller
+                    else ""
+                ) or "Vynk Match"
+                await ws_manager.send_to_user(
+                    target_id,
+                    {
+                        "type": "call_invite",
+                        "call_id": call_id,
+                        "call_type": call_type,
+                        "caller_id": user_id,
+                        "caller_name": caller_name,
+                        "caller_mbti": (caller or {}).get("mbti") or "",
+                        "caller_photo_version": (caller or {}).get("photo_version"),
+                    },
+                )
             elif event_type in (
                 "call_accept",
                 "call_decline",
@@ -194,30 +263,6 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
                 "call_end",
             ):
                 target_id = str(msg.get("to") or "")
-                call_id = str(msg.get("call_id") or "")
-                if call_id and event_type in ("call_accept", "call_decline", "call_end"):
-                    if __package__ and __package__.startswith("backend"):
-                        from .calls import respond_to_call_session
-                    else:
-                        from routes.calls import respond_to_call_session
-                    action_map = {
-                        "call_accept": "accept",
-                        "call_decline": "decline",
-                        "call_end": "end",
-                    }
-                    try:
-                        await respond_to_call_session(
-                            call_id=call_id,
-                            actor_id=user_id,
-                            action=action_map[event_type],
-                            reason=str(msg.get("reason") or "") or None,
-                        )
-                        continue
-                    except Exception as exc:
-                        # If the session was already accepted/declined/ended via HTTP,
-                        # do not forward a duplicate signaling frame to the peer.
-                        if getattr(exc, "status_code", None) in (409, 410):
-                            continue
                 if target_id:
                     forwarded = dict(msg)
                     forwarded["sender_id"] = user_id
