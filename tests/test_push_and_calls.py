@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from backend.database.models import DevicePushTokenRegisterRequest, MuteConversationRequest, now_utc
 from backend.routes import calls as calls_route
+from backend.routes import chat as chat_route
 from backend.routes import notifications as notif_route
 from backend.routes.ws import ws_manager
 from backend.services.push import PushEventType, PushNotificationService
@@ -376,3 +377,54 @@ def test_call_session_lifecycle_blocks_cancel_and_missed_expiry(monkeypatch):
             )
         )
     assert blk_exc.value.status_code == 403
+
+
+def test_ice_servers_supports_dynamic_cloudflare_and_metered_turn(monkeypatch):
+    chat_route._TURN_CACHE.update({"expires_at": 0.0, "servers": [], "cache_key": ""})
+    monkeypatch.setenv("CLOUDFLARE_TURN_KEY_ID", "cf_key_1")
+    monkeypatch.setenv("CLOUDFLARE_TURN_API_TOKEN", "cf_tok_1")
+    monkeypatch.setenv("METERED_TURN_DOMAIN", "https://vynk.metered.live/")
+    monkeypatch.setenv("METERED_TURN_API_KEY", "met_key_1")
+    monkeypatch.setenv("TURN_URLS", "turn:custom.example.com:3478")
+    monkeypatch.setenv("TURN_USERNAME", "u1")
+    monkeypatch.setenv("TURN_CREDENTIAL", "p1")
+
+    class _FakeResp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, **kwargs):
+            assert "cf_key_1" in url
+            return _FakeResp(
+                200,
+                {"iceServers": {"urls": ["turn:turn.cloudflare.com:3478"], "username": "cf", "credential": "c"}},
+            )
+
+        async def get(self, url, **kwargs):
+            assert url == "https://vynk.metered.live/api/v1/turn/credentials"
+            return _FakeResp(
+                200,
+                [{"urls": "turn:global.relay.metered.ca:443?transport=tcp", "username": "m", "credential": "k"}],
+            )
+
+    monkeypatch.setattr(chat_route.httpx, "AsyncClient", _FakeClient)
+    res = _run(chat_route.get_ice_servers(user_id="user_1"))
+    urls = [str(entry.get("urls")) for entry in res["iceServers"]]
+    assert any("stun.l.google.com" in u for u in urls)
+    assert any("turn.cloudflare.com" in u for u in urls)
+    assert any("global.relay.metered.ca" in u for u in urls)
+    assert any("custom.example.com" in u for u in urls)

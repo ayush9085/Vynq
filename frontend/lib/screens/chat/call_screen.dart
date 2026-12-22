@@ -635,6 +635,8 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     final config = {
       'iceServers': iceServers,
       'sdpSemantics': 'unified-plan',
+      'bundlePolicy': 'max-bundle',
+      'rtcpMuxPolicy': 'require',
       'iceCandidatePoolSize': 6,
     };
     final pc = await createPeerConnection(config);

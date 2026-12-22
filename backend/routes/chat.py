@@ -6,6 +6,7 @@ import os
 import time
 import uuid
 
+import httpx
 from bson import Binary, ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response
 
@@ -45,6 +46,66 @@ else:
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
+_TURN_CACHE: dict[str, object] = {"expires_at": 0.0, "servers": [], "cache_key": ""}
+
+
+def _normalize_domain(raw: str) -> str:
+    cleaned = raw.strip().removeprefix("https://").removeprefix("http://")
+    return cleaned.split("/")[0].strip()
+
+
+async def _fetch_dynamic_turn_servers() -> list[dict]:
+    """Fetch ephemeral TURN credentials from Cloudflare or Metered when configured."""
+    cf_key = os.getenv("CLOUDFLARE_TURN_KEY_ID", "").strip()
+    cf_token = os.getenv("CLOUDFLARE_TURN_API_TOKEN", "").strip()
+    metered_domain = _normalize_domain(os.getenv("METERED_TURN_DOMAIN", ""))
+    metered_key = os.getenv("METERED_TURN_API_KEY", "").strip()
+
+    cache_key = f"{cf_key}:{bool(cf_token)}:{metered_domain}:{bool(metered_key)}"
+    now_ts = time.monotonic()
+    cached = _TURN_CACHE.get("servers") or []
+    if (
+        cached
+        and _TURN_CACHE.get("cache_key") == cache_key
+        and float(_TURN_CACHE.get("expires_at") or 0.0) > now_ts
+    ):
+        return list(cached)  # type: ignore[arg-type]
+
+    fetched: list[dict] = []
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            if cf_key and cf_token:
+                resp = await client.post(
+                    f"https://rtc.live.cloudflare.com/v1/turn/keys/{cf_key}/credentials/generate-ice-servers",
+                    headers={"Authorization": f"Bearer {cf_token}"},
+                    json={"ttl": 86400},
+                )
+                if resp.status_code < 400:
+                    body = resp.json()
+                    ice = body.get("iceServers") if isinstance(body, dict) else body
+                    if isinstance(ice, list):
+                        fetched.extend(e for e in ice if isinstance(e, dict))
+                    elif isinstance(ice, dict):
+                        fetched.append(ice)
+            if metered_domain and metered_key:
+                resp = await client.get(
+                    f"https://{metered_domain}/api/v1/turn/credentials",
+                    params={"apiKey": metered_key},
+                )
+                if resp.status_code < 400:
+                    body = resp.json()
+                    if isinstance(body, list):
+                        fetched.extend(e for e in body if isinstance(e, dict))
+    except Exception:
+        return []
+
+    if fetched:
+        _TURN_CACHE["cache_key"] = cache_key
+        _TURN_CACHE["servers"] = fetched
+        _TURN_CACHE["expires_at"] = now_ts + 600.0
+    return fetched
+
+
 @router.get("/ice-servers")
 async def get_ice_servers(user_id: str = Depends(get_current_user_id)):
     servers: list[dict] = [
@@ -53,6 +114,9 @@ async def get_ice_servers(user_id: str = Depends(get_current_user_id)):
         {"urls": "stun:stun2.l.google.com:19302"},
         {"urls": "stun:stun.cloudflare.com:3478"},
     ]
+    dynamic_turn = await _fetch_dynamic_turn_servers()
+    if dynamic_turn:
+        servers.extend(dynamic_turn)
     turn_url = os.getenv("TURN_URLS", "").strip()
     if turn_url:
         entry: dict = {"urls": [u.strip() for u in turn_url.split(",") if u.strip()]}
