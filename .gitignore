@@ -63,3 +63,8 @@ node_modules/
 npm-debug.log
 .vercel
 .env*
+
+# Firebase credentials (keep local/server-side only)
+frontend/android/app/google-services.json
+*firebase-adminsdk*.json
+firebase-service-account.json

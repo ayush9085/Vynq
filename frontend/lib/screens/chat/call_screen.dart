@@ -51,6 +51,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
   void initState() {
     super.initState();
     _sub = RealtimeService.instance.events.listen(_onEvent);
+    NotificationService.instance.addResumeCallback(_reconcileActiveCalls);
     _shakeSub = DeviceSecurityService.instance.onShake.listen((_) {
       _openQuickFeedbackOnShake();
     });
@@ -66,6 +67,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
 
   @override
   void dispose() {
+    NotificationService.instance.removeResumeCallback(_reconcileActiveCalls);
     _autoTimeout?.cancel();
     _screenshotBannerTimer?.cancel();
     _sub?.cancel();
@@ -163,6 +165,24 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
     _feedbackSheetOpen = false;
   }
 
+  Future<void> _reconcileActiveCalls() async {
+    if (!mounted || CallSessionTracker.active || _pendingInvite != null) return;
+    try {
+      final active = await ApiService().getActiveCalls();
+      if (!mounted || active.isEmpty) return;
+      final first = active.first;
+      _onEvent({
+        'type': 'call_invite',
+        'call_id': first['call_id'],
+        'call_type': first['call_type'],
+        'caller_id': first['caller_id'],
+        'caller_name': first['caller_name'],
+        'caller_mbti': first['caller_mbti'],
+        'caller_photo_version': first['caller_photo_version'],
+      });
+    } catch (_) {}
+  }
+
   void _onEvent(Map<String, dynamic> event) {
     if (!mounted) return;
     final type = event['type'];
@@ -218,6 +238,15 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
       });
     }
     setState(() => _pendingInvite = null);
+    if (callId.isNotEmpty) {
+      unawaited(
+        ApiService().respondToCallSession(
+          callId: callId,
+          action: 'decline',
+          reason: 'declined',
+        ),
+      );
+    }
   }
 
   void _accept() {
@@ -519,6 +548,18 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     await _createPeerConnection();
 
     if (widget.isIncoming) {
+      final session = await ApiService().getCallSession(widget.callId);
+      final status = session?['status']?.toString() ?? 'ringing';
+      if (session != null && status != 'ringing' && status != 'accepted') {
+        _finishWithStatus('This call has already ended');
+        return;
+      }
+      unawaited(
+        ApiService().respondToCallSession(
+          callId: widget.callId,
+          action: 'accept',
+        ),
+      );
       RealtimeService.instance.sendRaw({
         'type': 'call_accept',
         'to': widget.otherUserId,
@@ -526,13 +567,28 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       });
     } else {
       CallAudioService.instance.startOutgoingRingback();
-      RealtimeService.instance.sendRaw({
-        'type': 'call_invite',
-        'to': widget.otherUserId,
-        'call_id': widget.callId,
-        'call_type': widget.isVideo ? 'video' : 'voice',
-      });
-      _ringTimeout = Timer(const Duration(seconds: 35), () {
+      try {
+        await ApiService().startCallSession(
+          recipientId: widget.otherUserId,
+          callType: widget.isVideo ? 'video' : 'voice',
+          callId: widget.callId,
+        );
+      } catch (e) {
+        final msg = e.toString().replaceFirst('Exception: ', '').trim();
+        if (msg.contains('turned off') ||
+            msg.contains('offline') ||
+            msg.contains('reached')) {
+          _finishWithStatus(msg);
+          return;
+        }
+        RealtimeService.instance.sendRaw({
+          'type': 'call_invite',
+          'to': widget.otherUserId,
+          'call_id': widget.callId,
+          'call_type': widget.isVideo ? 'video' : 'voice',
+        });
+      }
+      _ringTimeout = Timer(const Duration(seconds: 40), () {
         if (!_connected && mounted) {
           _hangup(status: 'No answer');
         }
@@ -719,6 +775,12 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   }
 
   void _hangup({String status = 'Call ended'}) {
+    unawaited(
+      ApiService().respondToCallSession(
+        callId: widget.callId,
+        action: _connected ? 'end' : (widget.isIncoming ? 'decline' : 'cancel'),
+      ),
+    );
     RealtimeService.instance.sendRaw({
       'type': 'call_end',
       'to': widget.otherUserId,

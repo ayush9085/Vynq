@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../motion.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
+import '../services/push_service.dart';
 import '../theme.dart';
 import '../widgets/vynk_components.dart';
 
@@ -40,9 +41,15 @@ class _SplashScreenState extends State<SplashScreen> {
         final isAuthed = await _api.isAuthenticated();
         if (isAuthed) {
           NotificationService.instance.startPolling();
+          unawaited(VynkPushService.instance.syncDeviceToken());
         }
         if (!mounted) return;
         context.go(isAuthed ? '/home' : '/auth/login');
+        if (isAuthed) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            unawaited(NotificationService.instance.dispatchPendingTapIfAny());
+          });
+        }
       } catch (_) {
         if (!mounted) return;
         context.go('/auth/login');

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/api_models.dart';
@@ -14,6 +15,37 @@ import 'call_audio_service.dart';
 import 'device_security_service.dart';
 import 'realtime_service.dart';
 
+const int _vynkCallNotifId = 99001;
+
+/// Top-level background handler for notification action buttons (e.g. Decline Call
+/// straight from lockscreen/notification shade without opening the app UI).
+@pragma('vm:entry-point')
+Future<void> vynkBackgroundNotificationResponse(
+  NotificationResponse response,
+) async {
+  final raw = response.payload;
+  if (raw == null || raw.isEmpty) return;
+  try {
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final callId = data['call_id']?.toString() ?? '';
+    if (response.actionId == 'DECLINE_CALL' && callId.isNotEmpty) {
+      await FlutterLocalNotificationsPlugin().cancel(_vynkCallNotifId);
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('vynk_token');
+      if (token != null && token.isNotEmpty) {
+        await http.post(
+          Uri.parse('${ApiService.baseUrl}/api/calls/$callId/respond'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'action': 'decline', 'reason': 'declined'}),
+        );
+      }
+    }
+  } catch (_) {}
+}
+
 /// Manages real-time notification polling, Android system notifications,
 /// unread tab badges, and notification tap routing.
 class NotificationService with WidgetsBindingObserver {
@@ -21,13 +53,31 @@ class NotificationService with WidgetsBindingObserver {
   static final NotificationService instance = NotificationService._();
 
   static const _seenIdsKey = 'vynk_seen_notif_ids';
-  static const _channelId = 'vynk_alerts_v1';
-  static const _channelName = 'Vynk Alerts';
-  static const _channelDesc = 'Notifications for messages, likes, and matches';
-  static const _callChannelId = 'vynk_calls_v1';
+  static const _channelId = 'vynk_messages_v1';
+  static const _channelName = 'Messages';
+  static const _channelDesc = 'Direct messages, voice notes, and compliments';
+  static const _socialChannelId = 'vynk_social_v1';
+  static const _socialChannelName = 'Matches & Likes';
+  static const _socialChannelDesc = 'New matches, likes, and Super Likes';
+  static const _datesChannelId = 'vynk_dates_v1';
+  static const _datesChannelName = 'Dates & Safety';
+  static const _datesChannelDesc = 'Date invites, updates, and safety reminders';
+  static const _callChannelId = 'vynk_calls_v2';
   static const _callChannelName = 'Vynk Incoming Calls';
-  static const _callChannelDesc = 'High-priority full-screen alerts for voice & video calls';
-  static const _callNotifId = 99001;
+  static const _callChannelDesc =
+      'High-priority full-screen alerts for voice & video calls';
+  static const _callNotifId = _vynkCallNotifId;
+
+  Map<String, dynamic>? _pendingTapPayload;
+  final List<VoidCallback> _resumeCallbacks = [];
+
+  void addResumeCallback(VoidCallback cb) {
+    if (!_resumeCallbacks.contains(cb)) _resumeCallbacks.add(cb);
+  }
+
+  void removeResumeCallback(VoidCallback cb) {
+    _resumeCallbacks.remove(cb);
+  }
 
   final ApiService _api = ApiService();
   final FlutterLocalNotificationsPlugin _plugin =
@@ -70,6 +120,8 @@ class NotificationService with WidgetsBindingObserver {
         await _plugin.initialize(
           initSettings,
           onDidReceiveNotificationResponse: _onTapNotification,
+          onDidReceiveBackgroundNotificationResponse:
+              vynkBackgroundNotificationResponse,
         );
 
         final androidImpl =
@@ -86,18 +138,71 @@ class NotificationService with WidgetsBindingObserver {
           );
           await androidImpl.createNotificationChannel(
             const AndroidNotificationChannel(
+              _socialChannelId,
+              _socialChannelName,
+              description: _socialChannelDesc,
+              importance: Importance.defaultImportance,
+            ),
+          );
+          await androidImpl.createNotificationChannel(
+            const AndroidNotificationChannel(
+              _datesChannelId,
+              _datesChannelName,
+              description: _datesChannelDesc,
+              importance: Importance.high,
+            ),
+          );
+          await androidImpl.createNotificationChannel(
+            const AndroidNotificationChannel(
               _callChannelId,
               _callChannelName,
               description: _callChannelDesc,
               importance: Importance.max,
-              playSound: false,
+              playSound: true,
+              enableVibration: true,
+              audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
             ),
           );
-          await androidImpl.requestNotificationsPermission();
+        }
+
+        final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+        if (launchDetails?.didNotificationLaunchApp == true &&
+            launchDetails?.notificationResponse != null) {
+          final raw = launchDetails!.notificationResponse!.payload;
+          if (raw != null && raw.isNotEmpty) {
+            final data = jsonDecode(raw);
+            if (data is Map<String, dynamic>) {
+              _pendingTapPayload = data;
+            }
+          }
         }
       } catch (_) {
         // Ignore plugin init failures in widget/unit test environments.
       }
+    }
+  }
+
+  Future<bool> areOsNotificationsEnabled() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      final androidImpl =
+          _plugin.resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      return (await androidImpl?.areNotificationsEnabled()) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<bool> requestOsNotificationPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      final androidImpl =
+          _plugin.resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
+      return (await androidImpl?.requestNotificationsPermission()) ?? true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -113,7 +218,7 @@ class NotificationService with WidgetsBindingObserver {
     unawaited(syncUpcomingDatesWithServer(force: true));
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(
-      const Duration(seconds: 6),
+      const Duration(seconds: 30),
       (_) => unawaited(refreshNow()),
     );
   }
@@ -193,6 +298,19 @@ class NotificationService with WidgetsBindingObserver {
         autoCancel: true,
         visibility: NotificationVisibility.public,
         icon: '@mipmap/ic_launcher',
+        actions: const <AndroidNotificationAction>[
+          AndroidNotificationAction(
+            'ACCEPT_CALL',
+            'Accept',
+            showsUserInterface: true,
+          ),
+          AndroidNotificationAction(
+            'DECLINE_CALL',
+            'Decline',
+            showsUserInterface: false,
+            cancelNotification: true,
+          ),
+        ],
       );
       await _plugin.show(
         _callNotifId,
@@ -213,10 +331,25 @@ class NotificationService with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _running) {
-      unawaited(refreshNow());
-      unawaited(checkDueSafetyReminder());
-      unawaited(syncUpcomingDatesWithServer(force: true));
+    if (state == AppLifecycleState.resumed) {
+      RealtimeService.instance.setPresenceState(
+        foreground: true,
+        activeChatUserId: activeChatUserId,
+      );
+      if (_running) {
+        unawaited(refreshNow());
+        unawaited(checkDueSafetyReminder());
+        unawaited(syncUpcomingDatesWithServer(force: true));
+      }
+      for (final cb in List<VoidCallback>.from(_resumeCallbacks)) {
+        try {
+          cb();
+        } catch (_) {}
+      }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      RealtimeService.instance.setPresenceState(foreground: false);
     }
   }
 
@@ -566,17 +699,39 @@ class NotificationService with WidgetsBindingObserver {
   Future<void> _showLocalNotification(NotificationEventModel event) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      const androidDetails = AndroidNotificationDetails(
-        _channelId,
-        _channelName,
-        channelDescription: _channelDesc,
-        importance: Importance.high,
-        priority: Priority.high,
+      String chId = _channelId;
+      String chName = _channelName;
+      String chDesc = _channelDesc;
+      Importance imp = Importance.high;
+      Priority prio = Priority.high;
+
+      if (event.type == 'match' ||
+          event.type == 'like' ||
+          event.type == 'super_like') {
+        chId = _socialChannelId;
+        chName = _socialChannelName;
+        chDesc = _socialChannelDesc;
+        imp = Importance.defaultImportance;
+        prio = Priority.defaultPriority;
+      } else if (event.type.startsWith('date')) {
+        chId = _datesChannelId;
+        chName = _datesChannelName;
+        chDesc = _datesChannelDesc;
+      }
+
+      final androidDetails = AndroidNotificationDetails(
+        chId,
+        chName,
+        channelDescription: chDesc,
+        importance: imp,
+        priority: prio,
+        tag: event.id,
         icon: '@mipmap/ic_launcher',
       );
-      const details = NotificationDetails(android: androidDetails);
+      final details = NotificationDetails(android: androidDetails);
       final payload = jsonEncode({
         'type': event.type,
+        'event_id': event.id,
         'actor_id': event.actorId,
         'actor_name': event.actorName,
         'actor_mbti': event.actorMbti,
@@ -593,25 +748,113 @@ class NotificationService with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  void handleForegroundRemoteMessage(Map<String, dynamic> data) {
+    final pushType = data['push_type']?.toString() ?? data['type']?.toString() ?? '';
+    if (pushType == 'call_cancelled' || pushType == 'call_end') {
+      unawaited(cancelIncomingCallNotification());
+      return;
+    }
+    final eventId = data['event_id']?.toString() ?? '';
+    if (eventId.isNotEmpty) {
+      _seenIds.add(eventId);
+      unawaited(_saveSeenIds());
+    }
+    // Realtime WS handles live foreground messages/calls directly without duplicate OS pushes.
+    unawaited(refreshNow());
+  }
+
+  void handleNotificationDataTap(
+    Map<String, dynamic> data, {
+    required bool fromColdStart,
+  }) {
+    if (fromColdStart || rootNavigatorKey.currentState == null) {
+      _pendingTapPayload = Map<String, dynamic>.from(data);
+      return;
+    }
+    unawaited(_routeNotificationData(data));
+  }
+
+  Future<void> dispatchPendingTapIfAny() async {
+    final pending = _pendingTapPayload;
+    if (pending == null) return;
+    _pendingTapPayload = null;
+    await _routeNotificationData(pending);
+  }
+
   void _onTapNotification(NotificationResponse response) {
     final raw = response.payload;
     if (raw == null || raw.isEmpty) return;
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      final type = data['type'] as String? ?? '';
-      if (type == 'call_invite') {
+      if (response.actionId == 'DECLINE_CALL') {
+        final callId = data['call_id']?.toString() ?? '';
+        unawaited(cancelIncomingCallNotification());
+        CallAudioService.instance.stop();
+        if (callId.isNotEmpty) {
+          unawaited(
+            _api.respondToCallSession(
+              callId: callId,
+              action: 'decline',
+              reason: 'declined',
+            ),
+          );
+        }
+        return;
+      }
+      handleNotificationDataTap(data, fromColdStart: false);
+    } catch (_) {}
+  }
+
+  Future<void> _routeNotificationData(Map<String, dynamic> data) async {
+    try {
+      final token = await _api.token();
+      if (token == null || token.isEmpty) return;
+
+      final type =
+          data['type']?.toString() ?? data['push_type']?.toString() ?? '';
+      if (type == 'call_invite' ||
+          type == 'incoming_voice_call' ||
+          type == 'incoming_video_call') {
+        final callId = data['call_id']?.toString() ?? '';
+        final callerId = data['caller_id']?.toString() ?? '';
+        await cancelIncomingCallNotification();
+        CallAudioService.instance.stop();
+        if (callId.isNotEmpty) {
+          final session = await _api.getCallSession(callId);
+          final status = session?['status']?.toString() ?? '';
+          if (status != 'ringing') {
+            if (status == 'missed' && callerId.isNotEmpty) {
+              router.push(
+                '/chat/$callerId',
+                extra: {
+                  'name': data['caller_name']?.toString() ?? 'User',
+                  'mbti': data['caller_mbti']?.toString() ?? '',
+                },
+              );
+            } else {
+              final ctx = rootNavigatorKey.currentContext;
+              if (ctx != null && ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('This call has already ended.')),
+                );
+              }
+            }
+            return;
+          }
+        }
+
         final nav = rootNavigatorKey.currentState;
         if (nav != null && !CallSessionTracker.active) {
-          CallAudioService.instance.stop();
           nav.push(
             MaterialPageRoute<void>(
               fullscreenDialog: true,
               builder: (_) => VynkCallScreen(
-                otherUserId: data['caller_id']?.toString() ?? '',
+                otherUserId: callerId,
                 otherUserName: data['caller_name']?.toString() ?? 'Vynk Match',
                 otherUserPhotoVersion: data['caller_photo_version']?.toString(),
-                callId: data['call_id']?.toString() ?? '',
-                isVideo: data['call_type'] == 'video',
+                callId: callId,
+                isVideo: data['call_type'] == 'video' ||
+                    type == 'incoming_video_call',
                 isIncoming: true,
               ),
             ),
@@ -619,23 +862,42 @@ class NotificationService with WidgetsBindingObserver {
         }
         return;
       }
-      final actorId = data['actor_id'] as String? ?? '';
-      if (type == 'date_reminder' && actorId.isNotEmpty) {
+
+      final actorId = data['actor_id']?.toString() ?? '';
+      if ((type == 'date_reminder' ||
+              type == 'missed_call' ||
+              type.startsWith('date')) &&
+          actorId.isNotEmpty) {
+        if (type != 'date_reminder') {
+          unawaited(markRead(actorId: actorId, type: type));
+        }
         router.push(
           '/chat/$actorId',
-          extra: {'name': (data['actor_name'] as String?) ?? 'User', 'mbti': ''},
+          extra: {
+            'name': (data['actor_name']?.toString().isNotEmpty ?? false)
+                ? data['actor_name'].toString()
+                : 'User',
+            'mbti': data['actor_mbti']?.toString() ?? '',
+            if ((data['actor_photo_version']?.toString() ?? '').isNotEmpty)
+              'photoVersion': data['actor_photo_version'].toString(),
+            if ((data['actor_username']?.toString() ?? '').isNotEmpty)
+              'username': data['actor_username'].toString(),
+          },
         );
-      } else if ((type == 'message' || type == 'match') && actorId.isNotEmpty) {
+      } else if ((type == 'message' || type == 'compliment' || type == 'match') &&
+          actorId.isNotEmpty) {
         unawaited(markRead(actorId: actorId, type: type));
         router.push(
           '/chat/$actorId',
           extra: {
-            'name': (data['actor_name'] as String?) ?? 'User',
-            'mbti': (data['actor_mbti'] as String?) ?? '',
-            if (data['actor_photo_version'] != null)
-              'photoVersion': data['actor_photo_version'] as String,
-            if (data['actor_username'] != null)
-              'username': data['actor_username'] as String,
+            'name': (data['actor_name']?.toString().isNotEmpty ?? false)
+                ? data['actor_name'].toString()
+                : 'User',
+            'mbti': data['actor_mbti']?.toString() ?? '',
+            if ((data['actor_photo_version']?.toString() ?? '').isNotEmpty)
+              'photoVersion': data['actor_photo_version'].toString(),
+            if ((data['actor_username']?.toString() ?? '').isNotEmpty)
+              'username': data['actor_username'].toString(),
           },
         );
       } else if (type == 'like' || type == 'super_like') {

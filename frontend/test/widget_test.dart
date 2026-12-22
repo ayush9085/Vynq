@@ -23,6 +23,8 @@ import 'package:frontend/screens/onboarding/onboarding_screen.dart';
 import 'package:frontend/screens/profile/profile_screen.dart';
 import 'package:frontend/screens/profile/settings_screen.dart';
 import 'package:frontend/services/device_security_service.dart';
+import 'package:frontend/services/notification_service.dart';
+import 'package:frontend/services/push_service.dart';
 import 'package:frontend/theme.dart';
 import 'package:frontend/theme_controller.dart';
 import 'package:frontend/widgets/anthem_card.dart';
@@ -567,6 +569,11 @@ void main() {
         showOnlineStatus,
         sendReadReceipts,
         showMbti,
+        notifMessages,
+        notifMatchesLikes,
+        notifCalls,
+        notifDates,
+        notifShowPreview,
       }) async {},
       setMatchAlerts: (_) {},
       setQuietHours: (_) {},
@@ -893,5 +900,112 @@ void main() {
       formatValueLabel('comms_style', 'direct'),
       'Direct',
     );
+  });
+
+  test('UserProfile parses notification preferences & PushService device ID persists',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final profile = UserProfile.fromJson({
+      'id': 'u_notif',
+      'first_name': 'Tara',
+      'last_name': 'Singh',
+      'interests': ['Coffee'],
+      'notif_messages': false,
+      'notif_matches_likes': true,
+      'notif_calls': false,
+      'notif_dates': true,
+      'notif_show_preview': false,
+    });
+    expect(profile.notifMessages, isFalse);
+    expect(profile.notifMatchesLikes, isTrue);
+    expect(profile.notifCalls, isFalse);
+    expect(profile.notifShowPreview, isFalse);
+
+    final id1 = await VynkPushService.instance.getOrCreateDeviceId();
+    final id2 = await VynkPushService.instance.getOrCreateDeviceId();
+    expect(id1, isNotEmpty);
+    expect(id1, id2);
+  });
+
+  testWidgets('Settings Notifications section exposes Vynk categories & OS banner',
+      (WidgetTester tester) async {
+    VynkPushService.instance.osPermissionGranted.value = false;
+    final userNotifier = ValueNotifier<UserProfile>(
+      UserProfile(
+        id: 'u1',
+        firstName: 'Ayush',
+        lastName: 'Sharma',
+        interests: const ['Coffee'],
+        notifMessages: true,
+        notifShowPreview: false,
+      ),
+    );
+    final delegate = VynkSettingsDelegate(
+      user: userNotifier,
+      verified: ValueNotifier<bool>(false),
+      verifying: ValueNotifier<bool>(false),
+      matchAlerts: ValueNotifier<bool>(true),
+      quietHours: ValueNotifier<bool>(false),
+      detectingLocation: ValueNotifier<bool>(false),
+      openEditProfile: () async {},
+      verifySelfie: () async {},
+      openChangePassword: () async {},
+      openSecondLook: () async {},
+      openHiddenUsers: (_) async {},
+      openBlockedUsers: () async {},
+      openTrustedContact: () async {},
+      openScreenshotLogs: (_) async {},
+      openFeedback: () async {},
+      openShareProfile: () async {},
+      detectLocation: () async {},
+      selectCity: (_) async {},
+      updatePreference: ({
+        preferredGender,
+        minAge,
+        maxAge,
+        maxDistanceKm,
+        onlyRealPhotos,
+        blindMode,
+        isPaused,
+        allowVoiceCalls,
+        allowVideoCalls,
+        showOnlineStatus,
+        sendReadReceipts,
+        showMbti,
+        notifMessages,
+        notifMatchesLikes,
+        notifCalls,
+        notifDates,
+        notifShowPreview,
+      }) async {},
+      setMatchAlerts: (_) {},
+      setQuietHours: (_) {},
+      logout: (_) async {},
+      deleteAccount: () async {},
+    );
+
+    await tester.pumpWidget(
+      _wrapScreen(
+        VynkSettingsScreen(delegate: delegate),
+        disableAnimations: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Lockscreen Message Previews'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('System notifications disabled'), findsOneWidget);
+    expect(find.text('Incoming Calls'), findsOneWidget);
+    expect(find.text('Date Reminders & Updates'), findsOneWidget);
+    expect(find.text('Lockscreen Message Previews'), findsOneWidget);
+
+    VynkPushService.instance.osPermissionGranted.value = true;
+    NotificationService.instance.handleForegroundRemoteMessage({
+      'push_type': 'call_cancelled',
+      'call_id': 'c1',
+    });
   });
 }

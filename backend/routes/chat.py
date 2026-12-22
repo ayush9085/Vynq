@@ -24,6 +24,7 @@ if __package__ and __package__.startswith("backend"):
     )
     from .user import _detect_image_content_type, get_current_user_id
     from .ws import ws_manager
+    from ..services.push import PushEventType, push_service
 else:
     from database.connection import get_db
     from database.models import (
@@ -39,6 +40,7 @@ else:
     )
     from routes.user import _detect_image_content_type, get_current_user_id
     from routes.ws import ws_manager
+    from services.push import PushEventType, push_service
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -358,6 +360,40 @@ async def send_message(
                 },
             },
         )
+        push_body = (
+            preview
+            if content
+            else (
+                f"{display_sender} sent a voice message"
+                if payload.audio_id
+                else f"{display_sender} sent a photo"
+            )
+        )
+        if payload.meta and payload.meta.get("type") == "date_invite":
+            push_body = f"{display_sender} sent you a date invite"
+        try:
+            await push_service.send_event(
+                recipient_id=payload.receiver_id,
+                event_type=PushEventType.MESSAGE,
+                title=display_sender,
+                body=push_body,
+                actor_id=user_id,
+                actor_name=display_sender,
+                data={
+                    "type": "message",
+                    "event_id": str(notif_res.inserted_id),
+                    "message_id": msg_id,
+                    "actor_id": user_id,
+                    "actor_name": display_sender,
+                    "actor_username": sender.get("username") or "",
+                    "actor_mbti": sender.get("mbti") or "",
+                    "actor_photo_version": sender.get("photo_version") or "",
+                },
+                skip_if_foreground_ws=True,
+                collapse_tag=f"chat_{user_id}",
+            )
+        except Exception:
+            pass
 
     return response_obj
 

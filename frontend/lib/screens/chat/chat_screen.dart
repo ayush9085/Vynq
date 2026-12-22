@@ -113,6 +113,10 @@ class _ChatScreenState extends State<ChatScreen> {
     _resolvedUsername = widget.otherUserUsername;
     _resolvedPhotoVersion = widget.otherUserPhotoVersion;
     NotificationService.instance.activeChatUserId = widget.otherUserId;
+    RealtimeService.instance.setPresenceState(
+      foreground: true,
+      activeChatUserId: widget.otherUserId,
+    );
     _messageController.addListener(_onTextChanged);
     _scrollController.addListener(_onChatScroll);
     _wsSub = RealtimeService.instance.events.listen(_handleRealtimeEvent);
@@ -165,6 +169,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     if (NotificationService.instance.activeChatUserId == widget.otherUserId) {
       NotificationService.instance.activeChatUserId = null;
+      RealtimeService.instance.setPresenceState(clearActiveChat: true);
     }
     if (_sentTypingTrue) {
       RealtimeService.instance.sendTyping(widget.otherUserId, false);

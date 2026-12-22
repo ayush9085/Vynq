@@ -263,6 +263,11 @@ class UserProfile {
   final Map<String, dynamic> dealbreakers;
   final Map<String, bool> tourState;
   final ProfileCompletionModel? profileCompletion;
+  final bool notifMessages;
+  final bool notifMatchesLikes;
+  final bool notifCalls;
+  final bool notifDates;
+  final bool notifShowPreview;
 
   UserProfile({
     required this.id,
@@ -309,6 +314,11 @@ class UserProfile {
     this.dealbreakers = const {},
     this.tourState = const {},
     this.profileCompletion,
+    this.notifMessages = true,
+    this.notifMatchesLikes = true,
+    this.notifCalls = true,
+    this.notifDates = true,
+    this.notifShowPreview = true,
   });
 
   /// Builds the exact public representation of this profile as seen by others.
@@ -416,6 +426,11 @@ class UserProfile {
                   .map((k, v) => MapEntry(k.toString(), v)),
             )
           : null,
+      notifMessages: (json['notif_messages'] as bool?) ?? true,
+      notifMatchesLikes: (json['notif_matches_likes'] as bool?) ?? true,
+      notifCalls: (json['notif_calls'] as bool?) ?? true,
+      notifDates: (json['notif_dates'] as bool?) ?? true,
+      notifShowPreview: (json['notif_show_preview'] as bool?) ?? true,
     );
   }
 }

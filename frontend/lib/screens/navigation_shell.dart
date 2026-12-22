@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../motion.dart';
 import '../services/notification_service.dart';
+import '../services/push_service.dart';
 import '../theme.dart';
 import '../widgets/product_tour_overlay.dart';
 
@@ -26,6 +29,9 @@ class _NavigationShellState extends State<NavigationShell> {
   void initState() {
     super.initState();
     NotificationService.instance.startPolling();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(VynkPushService.instance.requestPermissionAndSync());
+    });
   }
 
   void _onTap(int index) {

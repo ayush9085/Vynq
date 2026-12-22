@@ -28,10 +28,31 @@ class RealtimeService {
 
   bool get isConnected => _channel != null;
 
+  bool _foreground = true;
+  String? _activeChatUserId;
+
   Future<void> connect() async {
     _shouldRun = true;
     if (_channel != null) return;
     await _openSocket();
+  }
+
+  void setPresenceState({
+    bool? foreground,
+    String? activeChatUserId,
+    bool clearActiveChat = false,
+  }) {
+    if (foreground != null) _foreground = foreground;
+    if (clearActiveChat) {
+      _activeChatUserId = null;
+    } else if (activeChatUserId != null) {
+      _activeChatUserId = activeChatUserId;
+    }
+    sendRaw({
+      'type': 'presence_state',
+      'foreground': _foreground,
+      'active_chat_user_id': _foreground ? _activeChatUserId : null,
+    });
   }
 
   Future<bool> ensureConnected() async {
@@ -80,6 +101,11 @@ class RealtimeService {
       _channel = channel;
       _retryAttempt = 0;
       _startPing();
+      sendRaw({
+        'type': 'presence_state',
+        'foreground': _foreground,
+        'active_chat_user_id': _foreground ? _activeChatUserId : null,
+      });
 
       _sub = channel.stream.listen(
         (raw) {

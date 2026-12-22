@@ -11,26 +11,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
-    from ..database.models import (
-        DatePlanCreateRequest,
-        DatePlanRespondRequest,
-        DateSafetyCheckInRequest,
-        DateSafetyShareRequest,
-        PostDateFeedbackRequest,
-        now_utc,
-    )
+    from ..database.models import DatePlanCreateRequest, DatePlanRespondRequest, DateSafetyCheckInRequest, DateSafetyShareRequest, PostDateFeedbackRequest, now_utc
+    from ..services.push import PushEventType, push_service
     from .user import get_current_user_id
     from .ws import ws_manager
 else:
     from database.connection import get_db
-    from database.models import (
-        DatePlanCreateRequest,
-        DatePlanRespondRequest,
-        DateSafetyCheckInRequest,
-        DateSafetyShareRequest,
-        PostDateFeedbackRequest,
-        now_utc,
-    )
+    from database.models import DatePlanCreateRequest, DatePlanRespondRequest, DateSafetyCheckInRequest, DateSafetyShareRequest, PostDateFeedbackRequest, now_utc
+    from services.push import PushEventType, push_service
     from routes.user import get_current_user_id
     from routes.ws import ws_manager
 
@@ -272,7 +260,7 @@ async def create_date_plan(
         "meta": meta,
     }
     await ws_manager.send_to_user(payload.recipient_id, {"type": "message", "data": ws_payload})
-    await db.notifications.insert_one(
+    notif_ins = await db.notifications.insert_one(
         {
             "user_id": payload.recipient_id,
             "type": "date_invite",
@@ -284,6 +272,26 @@ async def create_date_plan(
             "read": False,
         }
     )
+    try:
+        await push_service.send_event(
+            recipient_id=payload.recipient_id,
+            event_type=PushEventType.DATE_INVITE,
+            title=f"{sender_name} invited you on a date",
+            body=f"{place_dict['place_name']} · {_format_local_summary(dt_utc)}",
+            actor_id=user_id,
+            actor_name=sender_name,
+            data={
+                "type": "date_invite",
+                "event_id": str(notif_ins.inserted_id),
+                "date_id": date_id,
+                "actor_id": user_id,
+                "actor_name": sender_name,
+            },
+            skip_if_foreground_ws=True,
+            collapse_tag=f"date_{date_id}",
+        )
+    except Exception:
+        pass
 
     return {
         "date_plan": _serialize_date_plan(plan_doc, viewer_id=user_id),
@@ -413,6 +421,37 @@ async def respond_to_date_plan(
         other_id,
         {"type": "date_updated", "date_plan": _serialize_date_plan(updated, viewer_id=other_id)},
     )
+    my_first = ((me_doc or {}).get("first_name") or "").strip() or "Your match"
+    place_label = (updated.get("place") or {}).get("place_name") or "your date"
+    event_map = {
+        "accept": (PushEventType.DATE_ACCEPTED, f"{my_first} accepted your date!", f"{place_label} · Date's on"),
+        "accept_reschedule": (PushEventType.DATE_ACCEPTED, f"{my_first} confirmed the new time!", f"{place_label} · Date's on"),
+        "decline": (PushEventType.DATE_DECLINED, "Date plan update", f"{my_first} couldn't make {place_label}"),
+        "propose_reschedule": (PushEventType.DATE_RESCHEDULED, f"{my_first} suggested another time", place_label),
+        "cancel": (PushEventType.DATE_CANCELLED, "Date plan cancelled", f"{my_first} cancelled the date at {place_label}"),
+    }
+    if action in event_map:
+        pe_type, pe_title, pe_body = event_map[action]
+        try:
+            await push_service.send_event(
+                recipient_id=other_id,
+                event_type=pe_type,
+                title=pe_title,
+                body=pe_body,
+                actor_id=user_id,
+                actor_name=my_first,
+                data={
+                    "type": pe_type.value,
+                    "event_id": f"date_{date_id}_{action}_{ts}",
+                    "date_id": date_id,
+                    "actor_id": user_id,
+                    "actor_name": my_first,
+                },
+                skip_if_foreground_ws=True,
+                collapse_tag=f"date_{date_id}",
+            )
+        except Exception:
+            pass
     return {"date_plan": _serialize_date_plan(updated, viewer_id=user_id)}
 
 

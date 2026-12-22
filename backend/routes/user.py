@@ -296,6 +296,10 @@ async def delete_my_account(user_id: str = Depends(get_current_user_id)):
     await db.post_date_feedback.delete_many({"user_id": user_id})
     await db.analytics_events.delete_many({"user_id": user_id})
     await db.feedback.delete_many({"user_id": user_id})
+    await db.device_push_tokens.delete_many({"user_id": user_id})
+    await db.call_sessions.delete_many(
+        {"$or": [{"caller_id": user_id}, {"recipient_id": user_id}]}
+    )
     await db.users.update_many(
         {"$or": [{"saved_profiles": user_id}, {"blocked_users": user_id}]},
         {"$pull": {"saved_profiles": user_id, "blocked_users": user_id}},
@@ -567,6 +571,21 @@ async def update_my_profile(
         for k, v in payload.tour_state.items():
             merged_tour[str(k)[:48]] = bool(v)
         updates["tour_state"] = merged_tour
+
+    if payload.notif_messages is not None:
+        updates["notif_messages"] = payload.notif_messages
+
+    if payload.notif_matches_likes is not None:
+        updates["notif_matches_likes"] = payload.notif_matches_likes
+
+    if payload.notif_calls is not None:
+        updates["notif_calls"] = payload.notif_calls
+
+    if payload.notif_dates is not None:
+        updates["notif_dates"] = payload.notif_dates
+
+    if payload.notif_show_preview is not None:
+        updates["notif_show_preview"] = payload.notif_show_preview
 
     if updates:
         try:

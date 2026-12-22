@@ -88,6 +88,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<Map<String, String>>? _promptsOverride;
   Map<String, String>? _valuesLifestyleOverride;
   Map<String, dynamic>? _dealbreakersOverride;
+  bool? _notifMessagesOverride;
+  bool? _notifMatchesLikesOverride;
+  bool? _notifCallsOverride;
+  bool? _notifDatesOverride;
+  bool? _notifShowPreviewOverride;
   bool _bioExpanded = false;
 
   @override
@@ -261,6 +266,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         showOnlineStatus,
         sendReadReceipts,
         showMbti,
+        notifMessages,
+        notifMatchesLikes,
+        notifCalls,
+        notifDates,
+        notifShowPreview,
       }) async {
         setState(() {
           if (preferredGender != null) _prefGenderOverride = preferredGender;
@@ -287,6 +297,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (showOnlineStatus != null) _showOnlineOverride = showOnlineStatus;
           if (sendReadReceipts != null) _readReceiptsOverride = sendReadReceipts;
           if (showMbti != null) _showMbtiOverride = showMbti;
+          if (notifMessages != null) _notifMessagesOverride = notifMessages;
+          if (notifMatchesLikes != null) {
+            _notifMatchesLikesOverride = notifMatchesLikes;
+          }
+          if (notifCalls != null) _notifCallsOverride = notifCalls;
+          if (notifDates != null) _notifDatesOverride = notifDates;
+          if (notifShowPreview != null) {
+            _notifShowPreviewOverride = notifShowPreview;
+          }
         });
         try {
           await _api.updateProfile(
@@ -302,6 +321,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             showOnlineStatus: showOnlineStatus,
             sendReadReceipts: sendReadReceipts,
             showMbti: showMbti,
+            notifMessages: notifMessages,
+            notifMatchesLikes: notifMatchesLikes,
+            notifCalls: notifCalls,
+            notifDates: notifDates,
+            notifShowPreview: notifShowPreview,
           );
         } catch (_) {}
       },
@@ -550,6 +574,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
               dealbreakers: _dealbreakersOverride ?? fetched.dealbreakers,
               tourState: fetched.tourState,
               profileCompletion: fetched.profileCompletion,
+              notifMessages: _notifMessagesOverride ?? fetched.notifMessages,
+              notifMatchesLikes:
+                  _notifMatchesLikesOverride ?? fetched.notifMatchesLikes,
+              notifCalls: _notifCallsOverride ?? fetched.notifCalls,
+              notifDates: _notifDatesOverride ?? fetched.notifDates,
+              notifShowPreview:
+                  _notifShowPreviewOverride ?? fetched.notifShowPreview,
             );
             final isVerified = user.isVerified || _verified;
             _syncSettingsUser(user, isVerified);

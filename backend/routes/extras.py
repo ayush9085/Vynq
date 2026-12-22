@@ -25,6 +25,7 @@ if __package__ and __package__.startswith("backend"):
     from .ws import ws_manager
     from ..services.compatibility import get_mbti_compatibility, get_top_matches_for_type, get_full_matrix
     from ..services.matching import compute_match
+    from ..services.push import PushEventType, push_service
 else:
     from database.connection import get_db
     from database.models import (
@@ -42,6 +43,7 @@ else:
     from routes.ws import ws_manager
     from services.compatibility import get_mbti_compatibility, get_top_matches_for_type, get_full_matrix
     from services.matching import compute_match
+    from services.push import PushEventType, push_service
 
 router = APIRouter(prefix="/api/extras", tags=["extras"])
 
@@ -262,6 +264,28 @@ async def record_swipe(
                     },
                 },
             )
+            try:
+                await push_service.send_event(
+                    recipient_id=payload.target_user_id,
+                    event_type=PushEventType.MATCH,
+                    title=notif_target["title"],
+                    body=notif_target["body"],
+                    actor_id=user_id,
+                    actor_name=me_name,
+                    data={
+                        "type": "match",
+                        "event_id": str(res_many.inserted_ids[0]),
+                        "actor_id": user_id,
+                        "actor_name": me_name,
+                        "actor_username": (me.get("username") or "") if me else "",
+                        "actor_mbti": (me.get("mbti") or "") if me else "",
+                        "actor_photo_version": (me.get("photo_version") or "") if me else "",
+                    },
+                    skip_if_foreground_ws=True,
+                    collapse_tag=f"match_{user_id}",
+                )
+            except Exception:
+                pass
         else:
             notif_type = "super_like" if payload.action == "super" else "like"
             existing_unread = await db.notifications.find_one(
@@ -309,6 +333,32 @@ async def record_swipe(
                         },
                     },
                 )
+                try:
+                    await push_service.send_event(
+                        recipient_id=payload.target_user_id,
+                        event_type=(
+                            PushEventType.SUPER_LIKE
+                            if payload.action == "super"
+                            else PushEventType.LIKE
+                        ),
+                        title=notif_doc["title"],
+                        body=notif_doc["body"],
+                        actor_id=user_id,
+                        actor_name=me_name,
+                        data={
+                            "type": notif_type,
+                            "event_id": str(ins.inserted_id),
+                            "actor_id": user_id,
+                            "actor_name": me_name,
+                            "actor_username": (me.get("username") or "") if me else "",
+                            "actor_mbti": (me.get("mbti") or "") if me else "",
+                            "actor_photo_version": (me.get("photo_version") or "") if me else "",
+                        },
+                        skip_if_foreground_ws=True,
+                        collapse_tag=f"like_{user_id}",
+                    )
+                except Exception:
+                    pass
 
     return {"status": "recorded", "matched": is_match}
 
@@ -772,6 +822,29 @@ async def send_compliment(
             },
         },
     )
+    try:
+        await push_service.send_event(
+            recipient_id=payload.target_user_id,
+            event_type=PushEventType.COMPLIMENT,
+            title=f"Compliment from {me_name}",
+            body=payload.comment.strip()[:120],
+            actor_id=user_id,
+            actor_name=me_name,
+            data={
+                "type": "compliment",
+                "event_id": str(res.inserted_id),
+                "message_id": str(res.inserted_id),
+                "actor_id": user_id,
+                "actor_name": me_name,
+                "actor_username": me.get("username") or "",
+                "actor_mbti": me.get("mbti") or "",
+                "actor_photo_version": me.get("photo_version") or "",
+            },
+            skip_if_foreground_ws=True,
+            collapse_tag=f"chat_{user_id}",
+        )
+    except Exception:
+        pass
     return {"status": "sent", "message_id": str(res.inserted_id)}
 
 

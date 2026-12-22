@@ -1,22 +1,30 @@
-"""Notification feed and read-state routes."""
+"""Notification feed, read-state, device push registration, and mute routes."""
+
+from datetime import timedelta
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import (
+        DevicePushTokenRegisterRequest,
         MarkNotificationsReadRequest,
+        MuteConversationRequest,
         NotificationEvent,
         NotificationFeedResponse,
+        now_utc,
     )
     from .user import get_current_user_id
 else:
     from database.connection import get_db
     from database.models import (
+        DevicePushTokenRegisterRequest,
         MarkNotificationsReadRequest,
+        MuteConversationRequest,
         NotificationEvent,
         NotificationFeedResponse,
+        now_utc,
     )
     from routes.user import get_current_user_id
 
@@ -108,3 +116,83 @@ async def mark_notifications_read(
 
     result = await db.notifications.update_many(query, {"$set": {"read": True}})
     return {"marked_read": result.modified_count}
+
+
+@router.post("/device")
+async def register_device_push_token(
+    payload: DevicePushTokenRegisterRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Register or refresh an FCM token scoped to `(user_id, device_id)`."""
+    db = get_db()
+    ts = now_utc().isoformat()
+    token = payload.fcm_token.strip()
+    device_id = payload.device_id.strip()
+
+    # If the same physical device token was previously linked to a different logged-out account,
+    # ensure that old mapping stops receiving notifications for the previous account.
+    await db.device_push_tokens.update_many(
+        {
+            "fcm_token": token,
+            "user_id": {"$ne": user_id},
+            "enabled": True,
+        },
+        {"$set": {"enabled": False, "disabled_reason": "reassigned", "updated_at": ts}},
+    )
+
+    await db.device_push_tokens.update_one(
+        {"user_id": user_id, "device_id": device_id},
+        {
+            "$set": {
+                "user_id": user_id,
+                "device_id": device_id,
+                "platform": payload.platform,
+                "fcm_token": token,
+                "enabled": True,
+                "disabled_reason": None,
+                "updated_at": ts,
+                "last_seen_at": ts,
+            },
+            "$setOnInsert": {"created_at": ts},
+        },
+        upsert=True,
+    )
+    return {"status": "registered", "device_id": device_id, "platform": payload.platform}
+
+
+@router.delete("/device/{device_id}")
+async def unregister_device_push_token(
+    device_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Disable push delivery on logout for ONLY this device without affecting other devices."""
+    db = get_db()
+    ts = now_utc().isoformat()
+    res = await db.device_push_tokens.update_many(
+        {"user_id": user_id, "device_id": device_id.strip(), "enabled": True},
+        {"$set": {"enabled": False, "disabled_reason": "logout", "updated_at": ts}},
+    )
+    return {"status": "unregistered", "device_id": device_id, "modified": res.modified_count}
+
+
+@router.put("/mute/{peer_user_id}")
+async def set_conversation_mute(
+    peer_user_id: str,
+    payload: MuteConversationRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Persist per-conversation mute window server-side so FCM skips muted notifications."""
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=400, detail="Invalid user")
+    db = get_db()
+    key = f"muted_conversations.{peer_user_id}"
+    if payload.duration_seconds == 0:
+        await db.users.update_one({"_id": ObjectId(user_id)}, {"$unset": {key: ""}})
+        return {"muted": False}
+    value = (
+        "forever"
+        if payload.duration_seconds is None
+        else (now_utc() + timedelta(seconds=payload.duration_seconds)).isoformat()
+    )
+    await db.users.update_one({"_id": ObjectId(user_id)}, {"$set": {key: value}})
+    return {"muted": True, "until": value}

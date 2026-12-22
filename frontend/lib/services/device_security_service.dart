@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api_service.dart';
+
 class DeviceLocationResult {
   final double latitude;
   final double longitude;
@@ -345,6 +347,9 @@ class DeviceSecurityService {
           DateTime.now().add(duration).toIso8601String(),
         );
       }
+      unawaited(
+        ApiService().setConversationMuteOnServer(userId, duration),
+      );
     } catch (_) {}
   }
 }

@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../models/api_models.dart';
 import '../../motion.dart';
 import '../../services/device_security_service.dart';
+import '../../services/push_service.dart';
 import '../../theme.dart';
 import '../../theme_controller.dart';
 import '../../widgets/legal_center_sheet.dart';
@@ -45,6 +46,11 @@ class VynkSettingsDelegate {
     bool? showOnlineStatus,
     bool? sendReadReceipts,
     bool? showMbti,
+    bool? notifMessages,
+    bool? notifMatchesLikes,
+    bool? notifCalls,
+    bool? notifDates,
+    bool? notifShowPreview,
   }) updatePreference;
   final void Function(bool val) setMatchAlerts;
   final void Function(bool val) setQuietHours;
@@ -277,16 +283,77 @@ class VynkSettingsScreen extends StatelessWidget {
                 heading: 'Notifications',
                 children: [
                   ValueListenableBuilder<bool>(
-                    valueListenable: delegate.matchAlerts,
-                    builder: (_, alertsOn, _) => VynkListRow(
-                      icon: Icons.notifications_none_rounded,
-                      title: 'Match & Like Alerts',
-                      subtitle: 'Highlight new likes and chemistry picks',
-                      trailing: VynkTactileToggle(
-                        value: alertsOn,
-                        semanticLabel: 'Match & Like Alerts',
-                        onChanged: delegate.setMatchAlerts,
-                      ),
+                    valueListenable:
+                        VynkPushService.instance.osPermissionGranted,
+                    builder: (_, osGranted, _) {
+                      if (osGranted) return const SizedBox.shrink();
+                      return VynkListRow(
+                        icon: Icons.notifications_off_outlined,
+                        iconColor: VynkColors.nope,
+                        title: 'System notifications disabled',
+                        subtitle:
+                            'Enable Android notifications so messages and calls can ring',
+                        trailing: TextButton(
+                          onPressed: () =>
+                              VynkPushService.instance.requestPermissionAndSync(),
+                          child: const Text('Enable'),
+                        ),
+                      );
+                    },
+                  ),
+                  VynkListRow(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: 'Messages',
+                    subtitle: 'New chat messages, voice notes, and compliments',
+                    trailing: VynkTactileToggle(
+                      value: user.notifMessages,
+                      semanticLabel: 'Message notifications',
+                      onChanged: (v) =>
+                          delegate.updatePreference(notifMessages: v),
+                    ),
+                  ),
+                  VynkListRow(
+                    icon: Icons.favorite_border_rounded,
+                    title: 'Matches & Likes',
+                    subtitle: 'New matches, likes, and Super Likes',
+                    trailing: VynkTactileToggle(
+                      value: user.notifMatchesLikes,
+                      semanticLabel: 'Matches and Likes notifications',
+                      onChanged: (v) =>
+                          delegate.updatePreference(notifMatchesLikes: v),
+                    ),
+                  ),
+                  VynkListRow(
+                    icon: Icons.ring_volume_outlined,
+                    title: 'Incoming Calls',
+                    subtitle: 'Ring and wake when matches call you',
+                    trailing: VynkTactileToggle(
+                      value: user.notifCalls,
+                      semanticLabel: 'Incoming Call notifications',
+                      onChanged: (v) =>
+                          delegate.updatePreference(notifCalls: v),
+                    ),
+                  ),
+                  VynkListRow(
+                    icon: Icons.event_outlined,
+                    title: 'Date Reminders & Updates',
+                    subtitle: 'Date invites, changes, and meetup alerts',
+                    trailing: VynkTactileToggle(
+                      value: user.notifDates,
+                      semanticLabel: 'Date notifications',
+                      onChanged: (v) =>
+                          delegate.updatePreference(notifDates: v),
+                    ),
+                  ),
+                  VynkListRow(
+                    icon: Icons.visibility_outlined,
+                    title: 'Lockscreen Message Previews',
+                    subtitle: 'Show message text in background notifications',
+                    trailing: VynkTactileToggle(
+                      value: user.notifShowPreview,
+                      semanticLabel: 'Lockscreen message previews',
+                      onChanged: (v) =>
+                          delegate.updatePreference(notifShowPreview: v),
                     ),
                   ),
                   ValueListenableBuilder<bool>(
@@ -1156,5 +1223,10 @@ UserProfile _copyUserWith(
     dealbreakers: u.dealbreakers,
     tourState: u.tourState,
     profileCompletion: u.profileCompletion,
+    notifMessages: u.notifMessages,
+    notifMatchesLikes: u.notifMatchesLikes,
+    notifCalls: u.notifCalls,
+    notifDates: u.notifDates,
+    notifShowPreview: u.notifShowPreview,
   );
 }

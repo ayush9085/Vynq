@@ -171,6 +171,11 @@ class UpdateProfileRequest(BaseModel):
     values_lifestyle: dict[str, str] | None = None
     dealbreakers: dict[str, dict[str, Any]] | None = None
     tour_state: dict[str, bool] | None = None
+    notif_messages: bool | None = None
+    notif_matches_likes: bool | None = None
+    notif_calls: bool | None = None
+    notif_dates: bool | None = None
+    notif_show_preview: bool | None = None
 
 
 class PhotoUploadRequest(BaseModel):
@@ -259,6 +264,11 @@ class UserPublic(BaseModel):
     dealbreakers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     tour_state: dict[str, bool] = Field(default_factory=dict)
     profile_completion: dict[str, Any] = Field(default_factory=dict)
+    notif_messages: bool = True
+    notif_matches_likes: bool = True
+    notif_calls: bool = True
+    notif_dates: bool = True
+    notif_show_preview: bool = True
 
 
 class MatchResult(BaseModel):
@@ -324,6 +334,27 @@ class MarkNotificationsReadRequest(BaseModel):
     ids: list[str] | None = None
     type: str | None = None
     actor_id: str | None = None
+
+
+class DevicePushTokenRegisterRequest(BaseModel):
+    device_id: str = Field(min_length=4, max_length=128)
+    platform: str = Field(default="android", pattern="^(android|ios|web)$")
+    fcm_token: str = Field(min_length=16, max_length=512)
+
+
+class MuteConversationRequest(BaseModel):
+    duration_seconds: int | None = Field(default=None, ge=0, le=31536000)
+
+
+class CallStartRequest(BaseModel):
+    recipient_id: str
+    call_type: str = Field(default="voice", pattern="^(voice|video)$")
+    call_id: str | None = Field(default=None, max_length=128)
+
+
+class CallRespondRequest(BaseModel):
+    action: str = Field(pattern="^(accept|decline|cancel|end)$")
+    reason: str | None = Field(default=None, max_length=64)
 
 
 # ── Chat ──
@@ -551,4 +582,9 @@ def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
             str(k): bool(v) for k, v in (doc.get("tour_state") or {}).items()
         },
         "profile_completion": compute_profile_completion(doc),
+        "notif_messages": bool(doc.get("notif_messages", True)),
+        "notif_matches_likes": bool(doc.get("notif_matches_likes", True)),
+        "notif_calls": bool(doc.get("notif_calls", True)),
+        "notif_dates": bool(doc.get("notif_dates", True)),
+        "notif_show_preview": bool(doc.get("notif_show_preview", True)),
     }

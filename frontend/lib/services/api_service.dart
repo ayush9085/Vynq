@@ -11,10 +11,17 @@ class ApiService {
   static const _tokenKey = 'vynk_token';
   static const _userIdKey = 'vynk_user_id';
   static final List<void Function()> _logoutListeners = [];
+  static final List<Future<void> Function()> _preLogoutHooks = [];
 
   static void addLogoutListener(void Function() listener) {
     if (!_logoutListeners.contains(listener)) {
       _logoutListeners.add(listener);
+    }
+  }
+
+  static void addPreLogoutHook(Future<void> Function() hook) {
+    if (!_preLogoutHooks.contains(hook)) {
+      _preLogoutHooks.add(hook);
     }
   }
 
@@ -34,6 +41,11 @@ class ApiService {
   }
 
   Future<void> logout() async {
+    for (final hook in List<Future<void> Function()>.from(_preLogoutHooks)) {
+      try {
+        await hook().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
     for (final cb in List<void Function()>.from(_logoutListeners)) {
       try {
         cb();
@@ -305,6 +317,11 @@ class ApiService {
     Map<String, String>? valuesLifestyle,
     Map<String, dynamic>? dealbreakers,
     Map<String, bool>? tourState,
+    bool? notifMessages,
+    bool? notifMatchesLikes,
+    bool? notifCalls,
+    bool? notifDates,
+    bool? notifShowPreview,
   }) async {
     final headers = await _authHeaders();
     final body = <String, dynamic>{
@@ -342,6 +359,11 @@ class ApiService {
       'values_lifestyle': ?valuesLifestyle,
       'dealbreakers': ?dealbreakers,
       'tour_state': ?tourState,
+      'notif_messages': ?notifMessages,
+      'notif_matches_likes': ?notifMatchesLikes,
+      'notif_calls': ?notifCalls,
+      'notif_dates': ?notifDates,
+      'notif_show_preview': ?notifShowPreview,
     };
 
     final response = await http.patch(
@@ -1470,6 +1492,126 @@ class ApiService {
         }),
       );
     } catch (_) {}
+  }
+
+  // ── Push Tokens, Mute & Persistent Calls ──
+
+  Future<void> registerPushDevice({
+    required String deviceId,
+    required String platform,
+    required String fcmToken,
+  }) async {
+    final t = await token();
+    if (t == null || t.isEmpty) return;
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/notifications/device'),
+      headers: headers,
+      body: jsonEncode({
+        'device_id': deviceId,
+        'platform': platform,
+        'fcm_token': fcmToken,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> unregisterPushDevice(String deviceId) async {
+    final t = await token();
+    if (t == null || t.isEmpty) return;
+    final headers = await _authHeaders();
+    await http.delete(
+      Uri.parse('$baseUrl/api/notifications/device/$deviceId'),
+      headers: headers,
+    );
+  }
+
+  Future<void> setConversationMuteOnServer(
+    String peerUserId,
+    Duration? duration,
+  ) async {
+    final t = await token();
+    if (t == null || t.isEmpty) return;
+    final headers = await _authHeaders();
+    await http.put(
+      Uri.parse('$baseUrl/api/notifications/mute/$peerUserId'),
+      headers: headers,
+      body: jsonEncode({
+        'duration_seconds': duration?.inSeconds,
+      }),
+    );
+  }
+
+  Future<Map<String, dynamic>> startCallSession({
+    required String recipientId,
+    required String callType,
+    String? callId,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/calls/start'),
+      headers: headers,
+      body: jsonEncode({
+        'recipient_id': recipientId,
+        'call_type': callType,
+        if (callId != null && callId.isNotEmpty) 'call_id': callId,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>?> respondToCallSession({
+    required String callId,
+    required String action,
+    String? reason,
+  }) async {
+    final t = await token();
+    if (t == null || t.isEmpty) return null;
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/calls/$callId/respond'),
+      headers: headers,
+      body: jsonEncode({
+        'action': action,
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+      }),
+    );
+    if (response.statusCode != 200) return null;
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>?> getCallSession(String callId) async {
+    final t = await token();
+    if (t == null || t.isEmpty) return null;
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/calls/$callId'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) return null;
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> getActiveCalls() async {
+    final t = await token();
+    if (t == null || t.isEmpty) return const [];
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/calls/active'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) return const [];
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    final list = (decoded['calls'] as List?) ?? const [];
+    return list
+        .whereType<Map>()
+        .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+        .toList();
   }
 
   String _errorFromResponse(http.Response response) {
