@@ -8,6 +8,7 @@ import '../../services/device_security_service.dart';
 import '../../theme.dart';
 import '../../theme_controller.dart';
 import '../../widgets/legal_center_sheet.dart';
+import '../../widgets/values_dealbreakers_sheets.dart';
 import '../../widgets/vynk_components.dart';
 
 /// Shared state & action bridge between ProfileScreen and the multi-level Settings hierarchy.
@@ -47,6 +48,8 @@ class VynkSettingsDelegate {
   }) updatePreference;
   final void Function(bool val) setMatchAlerts;
   final void Function(bool val) setQuietHours;
+  final Future<void> Function(Map<String, dynamic> dealbreakers)? updateDealbreakers;
+  final VoidCallback? replayProductTour;
   final Future<void> Function(BuildContext ctx) logout;
   final Future<void> Function() deleteAccount;
 
@@ -72,6 +75,8 @@ class VynkSettingsDelegate {
     required this.updatePreference,
     required this.setMatchAlerts,
     required this.setQuietHours,
+    this.updateDealbreakers,
+    this.replayProductTour,
     required this.logout,
     required this.deleteAccount,
   });
@@ -779,6 +784,22 @@ class VynkDiscoverySettingsScreen extends StatelessWidget {
                     ),
                   ),
                   VynkListRow(
+                    icon: Icons.tune_rounded,
+                    title: 'Preferences & Dealbreakers',
+                    subtitle: user.dealbreakers.isEmpty
+                        ? 'Private preferences & hard dealbreakers'
+                        : '${user.dealbreakers.length} active matching rules (private)',
+                    onTap: () {
+                      showDealbreakersSheet(
+                        context,
+                        initialDealbreakers: user.dealbreakers,
+                        onSave: (updated) async {
+                          await delegate.updateDealbreakers?.call(updated);
+                        },
+                      );
+                    },
+                  ),
+                  VynkListRow(
                     icon: Icons.visibility_off_outlined,
                     title: 'Hide Known People',
                     subtitle: user.hiddenUsernames.isEmpty
@@ -1023,6 +1044,12 @@ class VynkSupportAboutSettingsScreen extends StatelessWidget {
                 ),
               ),
               VynkListRow(
+                icon: Icons.explore_outlined,
+                title: 'Take the Vynk Tour',
+                subtitle: 'Replay the quick interactive walkthrough',
+                onTap: delegate.replayProductTour,
+              ),
+              VynkListRow(
                 icon: Icons.bug_report_outlined,
                 title: 'Send Feedback / Report Bug',
                 subtitle: 'Share ideas or issues straight with the Vynk team',
@@ -1125,5 +1152,9 @@ UserProfile _copyUserWith(
     sendReadReceipts: u.sendReadReceipts,
     showMbti: u.showMbti,
     hiddenUsernames: u.hiddenUsernames,
+    valuesLifestyle: u.valuesLifestyle,
+    dealbreakers: u.dealbreakers,
+    tourState: u.tourState,
+    profileCompletion: u.profileCompletion,
   );
 }

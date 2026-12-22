@@ -92,6 +92,50 @@ class DisappearSettingsRequest(BaseModel):
     hours: int = Field(ge=0, le=720)
 
 
+class AnalyticsEventRequest(BaseModel):
+    event_name: str = Field(min_length=2, max_length=64)
+    properties: dict[str, Any] = Field(default_factory=dict)
+
+
+class DatePlacePayload(BaseModel):
+    provider_place_id: str = Field(min_length=1, max_length=160)
+    place_name: str = Field(min_length=1, max_length=160)
+    formatted_address: str = Field(default="", max_length=320)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    maps_url: str = Field(default="", max_length=500)
+    provider: str = Field(default="osm", max_length=40)
+
+
+class DatePlanCreateRequest(BaseModel):
+    recipient_id: str
+    place: DatePlacePayload
+    scheduled_at: str = Field(min_length=10, max_length=64)
+    note: str = Field(default="", max_length=300)
+
+
+class DatePlanRespondRequest(BaseModel):
+    action: str = Field(
+        pattern="^(accept|decline|propose_reschedule|accept_reschedule|cancel)$"
+    )
+    scheduled_at: str | None = Field(default=None, max_length=64)
+    place: DatePlacePayload | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+
+class DateSafetyShareRequest(BaseModel):
+    checkin_after_hours: int = Field(default=3, ge=1, le=24)
+    channel: str = Field(default="share_sheet", max_length=40)
+
+
+class DateSafetyCheckInRequest(BaseModel):
+    status: str = Field(pattern="^(good|help)$")
+
+
+class PostDateFeedbackRequest(BaseModel):
+    outcome: str = Field(pattern="^(see_again|good|unsure|not_for_me|skipped)$")
+
+
 class UpdateProfileRequest(BaseModel):
     first_name: str | None = Field(default=None, min_length=1, max_length=60)
     last_name: str | None = Field(default=None, min_length=1, max_length=60)
@@ -124,6 +168,9 @@ class UpdateProfileRequest(BaseModel):
     send_read_receipts: bool | None = None
     show_mbti: bool | None = None
     hidden_usernames: list[str] | None = None
+    values_lifestyle: dict[str, str] | None = None
+    dealbreakers: dict[str, dict[str, Any]] | None = None
+    tour_state: dict[str, bool] | None = None
 
 
 class PhotoUploadRequest(BaseModel):
@@ -208,6 +255,10 @@ class UserPublic(BaseModel):
     send_read_receipts: bool = True
     show_mbti: bool = True
     hidden_usernames: list[str] = Field(default_factory=list)
+    values_lifestyle: dict[str, str] = Field(default_factory=dict)
+    dealbreakers: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    tour_state: dict[str, bool] = Field(default_factory=dict)
+    profile_completion: dict[str, Any] = Field(default_factory=dict)
 
 
 class MatchResult(BaseModel):
@@ -220,6 +271,7 @@ class MatchResult(BaseModel):
     shared_interests: list[str]
     explanation: str
     reasons: list[str]
+    connection_insights: list[str] = Field(default_factory=list)
     bio: str | None = None
     photo_version: str | None = None
     photos: list[str] = Field(default_factory=list)
@@ -243,6 +295,7 @@ class MatchResult(BaseModel):
     languages: list[str] = Field(default_factory=list)
     voice_bio_id: str | None = None
     photo_captions: dict[str, str] = Field(default_factory=dict)
+    values_lifestyle: dict[str, str] = Field(default_factory=dict)
 
 
 class NotificationEvent(BaseModel):
@@ -359,6 +412,94 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+ALLOWED_VALUES_OPTIONS: dict[str, set[str]] = {
+    "texting_freq": {"light", "steady", "frequent"},
+    "comms_channel": {"text", "calls", "balanced"},
+    "comms_style": {"direct", "gentle", "balanced"},
+    "conflict_style": {"talk_now", "cool_off_first", "flexible"},
+    "social_energy": {"homebody", "balanced", "social"},
+    "planning_style": {"spontaneous", "balanced", "planner"},
+    "affection_style": {"private", "balanced", "expressive"},
+    "smoking": {"no", "socially", "yes"},
+    "drinking": {"no", "socially", "regularly"},
+    "fitness": {"active", "moderate", "relaxed"},
+    "sleep_schedule": {"early_bird", "flexible", "night_owl"},
+    "pets": {"love_pets", "open", "no_pets"},
+    "diet": {"veg", "non_veg", "vegan", "flexible"},
+    "family_plans": {"want_kids", "open", "dont_want", "prefer_not_to_say"},
+    "relationship_pace": {"slow", "natural", "intentional"},
+}
+
+
+def sanitize_values_lifestyle(raw: dict[str, Any] | None) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        return {}
+    cleaned: dict[str, str] = {}
+    for k, v in raw.items():
+        if k in ALLOWED_VALUES_OPTIONS and isinstance(v, str):
+            val = v.strip().lower()
+            if val in ALLOWED_VALUES_OPTIONS[k]:
+                cleaned[k] = val
+    return cleaned
+
+
+def sanitize_dealbreakers(raw: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return {}
+    cleaned: dict[str, dict[str, Any]] = {}
+    for k, rule in raw.items():
+        if k not in ALLOWED_VALUES_OPTIONS and k != "intent":
+            continue
+        if not isinstance(rule, dict):
+            continue
+        mode = str(rule.get("mode") or "ignore").strip().lower()
+        if mode not in {"ignore", "prefer", "dealbreaker"}:
+            mode = "ignore"
+        vals_raw = rule.get("values") or []
+        vals: list[str] = []
+        if isinstance(vals_raw, list):
+            for item in vals_raw[:6]:
+                s = str(item).strip()
+                if s:
+                    vals.append(s if k == "intent" else s.lower())
+        if mode != "ignore" and vals:
+            cleaned[k] = {"mode": mode, "values": vals}
+    return cleaned
+
+
+def compute_profile_completion(doc: dict[str, Any]) -> dict[str, Any]:
+    photos = list(doc.get("photos") or [])
+    if not photos and doc.get("photo_version"):
+        photos = [doc["photo_version"]]
+    prompts = [p for p in (doc.get("prompts") or []) if (p.get("answer") or "").strip()]
+    interests = [i for i in (doc.get("interests") or []) if str(i).strip()]
+    bio = (doc.get("bio") or "").strip()
+    intent = (doc.get("intent") or "").strip()
+    work = (doc.get("work") or "").strip()
+    hometown = (doc.get("hometown") or "").strip()
+    values = sanitize_values_lifestyle(doc.get("values_lifestyle"))
+
+    checks = [
+        (len(photos) >= 1, 18, "photo_1", "Add a profile photo", "photos"),
+        (len(photos) >= 2, 10, "photo_2", "Add another photo", "photos"),
+        (len(bio) >= 12, 14, "bio", "Write a short bio about yourself", "edit_profile"),
+        (len(prompts) >= 1, 14, "prompt_1", "Answer a profile prompt", "prompts"),
+        (len(prompts) >= 2, 8, "prompt_2", "Answer one more prompt", "prompts"),
+        (bool(intent), 10, "intent", "Add your dating intention", "edit_profile"),
+        (len(interests) >= 3, 8, "interests", "Pick at least 3 interests", "edit_profile"),
+        (bool(doc.get("mbti")), 8, "mbti", "Complete personality assessment", "onboarding"),
+        (len(values) >= 4, 6, "values", "Share your Values & Lifestyle", "values"),
+        (bool(work or hometown), 4, "details", "Add work or hometown", "edit_profile"),
+    ]
+    score = sum(w for ok, w, _, _, _ in checks if ok)
+    suggestions = [
+        {"id": sid, "label": label, "action": action}
+        for ok, _, sid, label, action in checks
+        if not ok
+    ]
+    return {"percent": min(100, score), "suggestions": suggestions[:4]}
+
+
 def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
     photos = list(doc.get("photos") or [])
     if not photos and doc.get("photo_version"):
@@ -404,4 +545,10 @@ def serialize_user(doc: dict[str, Any]) -> dict[str, Any]:
         "send_read_receipts": bool(doc.get("send_read_receipts", True)),
         "show_mbti": bool(doc.get("show_mbti", True)),
         "hidden_usernames": list(doc.get("hidden_usernames") or []),
+        "values_lifestyle": sanitize_values_lifestyle(doc.get("values_lifestyle")),
+        "dealbreakers": sanitize_dealbreakers(doc.get("dealbreakers")),
+        "tour_state": {
+            str(k): bool(v) for k, v in (doc.get("tour_state") or {}).items()
+        },
+        "profile_completion": compute_profile_completion(doc),
     }

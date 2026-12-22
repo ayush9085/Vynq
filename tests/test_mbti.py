@@ -126,6 +126,40 @@ def test_type_description_format():
     print("✓ All type descriptions properly formatted")
 
 
+def test_values_compatibility_and_insights():
+    from backend.services.matching import compute_match
+    from backend.database.models import (
+        MatchResult,
+        compute_profile_completion,
+        sanitize_dealbreakers,
+        sanitize_values_lifestyle,
+    )
+
+    user_a = {
+        "mbti": "INFJ",
+        "interests": ["music", "travel"],
+        "intent": "Long-term",
+        "values_lifestyle": {"comms_style": "direct", "planning_style": "planner", "smoking": "no"},
+    }
+    user_b = {
+        "mbti": "ENFP",
+        "interests": ["travel", "coffee"],
+        "intent": "Long-term",
+        "values_lifestyle": {"comms_style": "direct", "planning_style": "spontaneous", "smoking": "no"},
+    }
+    res = compute_match(user_a, user_b)
+    assert res["compatibility_score"] >= 65
+    assert any("direct communication" in r.lower() for r in res["connection_insights"])
+    assert any("long-term" in r.lower() for r in res["connection_insights"])
+    assert sanitize_values_lifestyle({"smoking": "NO", "bad_key": "x"}) == {"smoking": "no"}
+    db_clean = sanitize_dealbreakers({"smoking": {"mode": "dealbreaker", "values": ["NO"]}, "bad": {"mode": "dealbreaker", "values": ["x"]}})
+    assert db_clean == {"smoking": {"mode": "dealbreaker", "values": ["no"]}}
+    assert "dealbreakers" not in MatchResult.model_fields
+    comp = compute_profile_completion({"photos": ["p1"], "bio": "Hi there! I love music", "mbti": "INFJ"})
+    assert 0 < comp["percent"] < 100
+    assert len(comp["suggestions"]) > 0
+
+
 if __name__ == "__main__":
     tests = [
         test_all_16_types_in_matrix,
@@ -138,6 +172,7 @@ if __name__ == "__main__":
         test_top_matches,
         test_full_matrix_returns_16x16,
         test_type_description_format,
+        test_values_compatibility_and_insights,
     ]
 
     print(f"\n🧪 Running {len(tests)} tests...\n")

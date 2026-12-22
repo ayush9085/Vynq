@@ -13,6 +13,8 @@ import '../../services/realtime_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../utils/vynk_time.dart';
+import '../../widgets/date_planner_sheets.dart';
+import '../../widgets/product_tour_overlay.dart';
 import '../../widgets/vynk_components.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -79,6 +81,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final chats = await chatsFuture;
 
       if (!mounted) return;
+      if (me != null) {
+        unawaited(VynkTourController.instance.init(serverState: me.tourState));
+      }
       setState(() {
         _me = me;
         _topPick = matches.isNotEmpty ? matches.first : null;
@@ -221,46 +226,143 @@ class _HomeScreenState extends State<HomeScreen> {
                         margin: const EdgeInsets.only(bottom: 14),
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: VynkColors.success.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(18),
+                          color: VynkColors.surface,
+                          borderRadius: BorderRadius.circular(VynkRadii.md),
                           border: Border.all(
-                            color: VynkColors.success.withValues(alpha: 0.35),
+                            color: VynkColors.success.withValues(alpha: 0.4),
                           ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.shield_outlined,
+                                  color: VynkColors.success,
+                                  size: 19,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Home safe?',
+                                    style: GoogleFonts.outfit(
+                                      color: VynkColors.textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Check-in after your date with $who',
+                              style: VynkText.metadata(context),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: VynkButton(
+                                    label: "I'm good",
+                                    height: 40,
+                                    variant: VynkButtonVariant.secondary,
+                                    onPressed: () =>
+                                        NotificationService.instance
+                                            .markHomeSafe(status: 'good'),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size.fromHeight(40),
+                                      foregroundColor: VynkColors.nope,
+                                      side: BorderSide(
+                                        color: VynkColors.nope
+                                            .withValues(alpha: 0.45),
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          VynkRadii.md,
+                                        ),
+                                      ),
+                                    ),
+                                    onPressed: () => showHomeSafeHelpSheet(
+                                      context,
+                                      checkIn: checkIn,
+                                    ),
+                                    child: Text(
+                                      'I need help',
+                                      style: GoogleFonts.outfit(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  ValueListenableBuilder<Map<String, dynamic>?>(
+                    valueListenable:
+                        NotificationService.instance.duePostDateFeedback,
+                    builder: (_, fb, _) {
+                      if (fb == null) return const SizedBox.shrink();
+                      final who =
+                          (fb['match_name'] as String?) ?? 'your match';
+                      final dateId = (fb['date_id'] as String?) ?? '';
+                      if (dateId.isEmpty) return const SizedBox.shrink();
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: VynkColors.surface,
+                          borderRadius: BorderRadius.circular(VynkRadii.md),
+                          border: Border.all(color: VynkColors.borderSubtle),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.shield_rounded,
-                              color: VynkColors.success,
-                              size: 22,
-                            ),
-                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Did you get home safe?',
-                                    style: GoogleFonts.outfit(
+                                    'How did it go with ${who.split(' ').first}?',
+                                    style: VynkText.body(
+                                      context,
                                       color: VynkColors.textPrimary,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
-                                    ),
+                                    ).copyWith(fontWeight: FontWeight.w600),
                                   ),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    'Scheduled check-in after meeting $who',
-                                    style: GoogleFonts.outfit(
-                                      color: VynkColors.textSecondary,
-                                      fontSize: 12,
-                                    ),
+                                    'Private reflection · Never shared',
+                                    style: VynkText.caption(context),
                                   ),
                                 ],
                               ),
                             ),
                             TextButton(
-                              onPressed: () =>
-                                  NotificationService.instance.markHomeSafe(),
-                              child: const Text("I'm Safe"),
+                              onPressed: () => showPrivatePostDateFeedbackSheet(
+                                context,
+                                dateId: dateId,
+                                partnerName: who,
+                              ),
+                              child: const Text('Reflect'),
+                            ),
+                            IconButton(
+                              tooltip: 'Dismiss',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () => NotificationService.instance
+                                  .dismissPostDateFeedback(dateId),
                             ),
                           ],
                         ),

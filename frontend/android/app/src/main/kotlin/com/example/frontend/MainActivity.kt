@@ -17,6 +17,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.PowerManager
+import android.provider.CalendarContract
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -102,6 +103,19 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     } else {
                         sharePngBytes(bytes, text, title, result)
                     }
+                }
+                "shareText" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val title = call.argument<String>("title") ?: "Share via Vynk"
+                    sharePlainText(text, title, result)
+                }
+                "addCalendarEvent" -> {
+                    val title = call.argument<String>("title") ?: "Vynk Date"
+                    val description = call.argument<String>("description") ?: ""
+                    val location = call.argument<String>("location") ?: ""
+                    val beginMs = (call.argument<Number>("beginTimeMs"))?.toLong() ?: System.currentTimeMillis()
+                    val endMs = (call.argument<Number>("endTimeMs"))?.toLong() ?: (beginMs + 2 * 60 * 60 * 1000L)
+                    openCalendarInsert(title, description, location, beginMs, endMs, result)
                 }
                 else -> result.notImplemented()
             }
@@ -319,6 +333,47 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             result.success(true)
         } catch (e: Exception) {
             result.error("share_error", e.message ?: "Could not share image", null)
+        }
+    }
+
+    private fun sharePlainText(text: String, title: String, result: MethodChannel.Result) {
+        try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            startActivity(Intent.createChooser(intent, title))
+            result.success(true)
+        } catch (e: Exception) {
+            result.error("share_error", e.message ?: "Could not open share sheet", null)
+        }
+    }
+
+    private fun openCalendarInsert(
+        title: String,
+        description: String,
+        location: String,
+        beginMs: Long,
+        endMs: Long,
+        result: MethodChannel.Result
+    ) {
+        try {
+            val intent = Intent(Intent.ACTION_INSERT).apply {
+                data = CalendarContract.Events.CONTENT_URI
+                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginMs)
+                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
+                putExtra(CalendarContract.Events.TITLE, title)
+                if (description.isNotEmpty()) {
+                    putExtra(CalendarContract.Events.DESCRIPTION, description)
+                }
+                if (location.isNotEmpty()) {
+                    putExtra(CalendarContract.Events.EVENT_LOCATION, location)
+                }
+            }
+            startActivity(intent)
+            result.success(true)
+        } catch (e: Exception) {
+            result.error("calendar_error", e.message ?: "Could not open calendar", null)
         }
     }
 

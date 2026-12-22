@@ -77,6 +77,8 @@ class MatchItem {
   final List<String> languages;
   final String? voiceBioId;
   final Map<String, String> photoCaptions;
+  final List<String> connectionInsights;
+  final Map<String, String> valuesLifestyle;
 
   MatchItem({
     required this.matchUserId,
@@ -88,6 +90,7 @@ class MatchItem {
     required this.sharedInterests,
     required this.explanation,
     required this.reasons,
+    this.connectionInsights = const [],
     this.bio,
     this.photoVersion,
     this.photos = const [],
@@ -111,6 +114,7 @@ class MatchItem {
     this.languages = const [],
     this.voiceBioId,
     this.photoCaptions = const {},
+    this.valuesLifestyle = const {},
   });
 
   bool get shouldBlurPhoto => blindMode && messageCount < 3;
@@ -119,16 +123,21 @@ class MatchItem {
     final pv = json['photo_version'] as String?;
     final rawPhotos = List<String>.from((json['photos'] as List?) ?? const []);
     final rawPrompts = (json['prompts'] as List?) ?? const [];
+    final reasonsList = List<String>.from((json['reasons'] as List?) ?? const []);
+    final insightsList = List<String>.from(
+      (json['connection_insights'] as List?) ?? reasonsList,
+    );
     return MatchItem(
       matchUserId: json['match_user_id'] as String,
       name: json['name'] as String,
       username: json['username'] as String?,
       age: json['age'] as int?,
-      mbti: json['mbti'] as String,
-      compatibilityScore: (json['compatibility_score'] as num).toDouble(),
-      sharedInterests: List<String>.from(json['shared_interests'] as List),
-      explanation: json['explanation'] as String,
-      reasons: List<String>.from(json['reasons'] as List),
+      mbti: (json['mbti'] as String?) ?? '',
+      compatibilityScore: ((json['compatibility_score'] as num?) ?? 0).toDouble(),
+      sharedInterests: List<String>.from((json['shared_interests'] as List?) ?? const []),
+      explanation: (json['explanation'] as String?) ?? '',
+      reasons: reasonsList,
+      connectionInsights: insightsList,
       bio: json['bio'] as String?,
       photoVersion: pv,
       photos: rawPhotos.isNotEmpty ? rawPhotos : (pv != null ? [pv] : const []),
@@ -156,6 +165,55 @@ class MatchItem {
       voiceBioId: json['voice_bio_id'] as String?,
       photoCaptions: ((json['photo_captions'] as Map?) ?? const {})
           .map((k, v) => MapEntry(k.toString(), v.toString())),
+      valuesLifestyle: ((json['values_lifestyle'] as Map?) ?? const {})
+          .map((k, v) => MapEntry(k.toString(), v.toString())),
+    );
+  }
+}
+
+class ProfileCompletionSuggestion {
+  final String id;
+  final String label;
+  final String action;
+
+  const ProfileCompletionSuggestion({
+    required this.id,
+    required this.label,
+    required this.action,
+  });
+
+  factory ProfileCompletionSuggestion.fromJson(Map<String, dynamic> json) {
+    return ProfileCompletionSuggestion(
+      id: (json['id'] as String?) ?? '',
+      label: (json['label'] as String?) ?? '',
+      action: (json['action'] as String?) ?? 'edit_profile',
+    );
+  }
+}
+
+class ProfileCompletionModel {
+  final int percent;
+  final List<ProfileCompletionSuggestion> suggestions;
+
+  const ProfileCompletionModel({
+    required this.percent,
+    this.suggestions = const [],
+  });
+
+  bool get isComplete => percent >= 90 || suggestions.isEmpty;
+
+  factory ProfileCompletionModel.fromJson(Map<String, dynamic> json) {
+    final rawSuggestions = (json['suggestions'] as List?) ?? const [];
+    return ProfileCompletionModel(
+      percent: (json['percent'] as int?) ?? 0,
+      suggestions: rawSuggestions
+          .whereType<Map>()
+          .map(
+            (e) => ProfileCompletionSuggestion.fromJson(
+              e.map((k, v) => MapEntry(k.toString(), v)),
+            ),
+          )
+          .toList(),
     );
   }
 }
@@ -201,6 +259,10 @@ class UserProfile {
   final bool sendReadReceipts;
   final bool showMbti;
   final List<String> hiddenUsernames;
+  final Map<String, String> valuesLifestyle;
+  final Map<String, dynamic> dealbreakers;
+  final Map<String, bool> tourState;
+  final ProfileCompletionModel? profileCompletion;
 
   UserProfile({
     required this.id,
@@ -243,7 +305,54 @@ class UserProfile {
     this.sendReadReceipts = true,
     this.showMbti = true,
     this.hiddenUsernames = const [],
+    this.valuesLifestyle = const {},
+    this.dealbreakers = const {},
+    this.tourState = const {},
+    this.profileCompletion,
   });
+
+  /// Builds the exact public representation of this profile as seen by others.
+  MatchItem toPreviewMatchItem() {
+    final cleanName = '$firstName $lastName'.trim();
+    return MatchItem(
+      matchUserId: id,
+      name: cleanName.isNotEmpty ? cleanName : 'You',
+      username: username,
+      age: age,
+      mbti: (showMbti && mbti != null && mbti!.isNotEmpty) ? mbti! : 'Vynk',
+      compatibilityScore: 0,
+      sharedInterests: interests,
+      explanation: '',
+      reasons: const [],
+      connectionInsights: const [],
+      bio: bio,
+      photoVersion: photoVersion,
+      photos: photos,
+      moodTag: moodTag,
+      anthem: null,
+      locationTag: locationTag,
+      distanceKm: null,
+      prompts: prompts
+          .where((p) => (p['answer'] ?? '').trim().isNotEmpty)
+          .toList(),
+      blindMode: blindMode,
+      messageCount: 99,
+      isOnline: showOnlineStatus,
+      lastActiveAt: showOnlineStatus ? lastActiveAt : null,
+      isSaved: false,
+      isVerified: isVerified,
+      allowVoiceCalls: allowVoiceCalls,
+      allowVideoCalls: allowVideoCalls,
+      intent: intent,
+      work: work,
+      hometown: hometown,
+      heightCm: heightCm,
+      languages: languages,
+      voiceBioId: voiceBioId,
+      photoCaptions: photoCaptions,
+      valuesLifestyle: valuesLifestyle,
+    );
+  }
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final pv = json['photo_version'] as String?;
@@ -295,6 +404,18 @@ class UserProfile {
       showMbti: (json['show_mbti'] as bool?) ?? true,
       hiddenUsernames:
           List<String>.from((json['hidden_usernames'] as List?) ?? const []),
+      valuesLifestyle: ((json['values_lifestyle'] as Map?) ?? const {})
+          .map((k, v) => MapEntry(k.toString(), v.toString())),
+      dealbreakers: ((json['dealbreakers'] as Map?) ?? const {})
+          .map((k, v) => MapEntry(k.toString(), v)),
+      tourState: ((json['tour_state'] as Map?) ?? const {})
+          .map((k, v) => MapEntry(k.toString(), v == true)),
+      profileCompletion: json['profile_completion'] is Map
+          ? ProfileCompletionModel.fromJson(
+              (json['profile_completion'] as Map)
+                  .map((k, v) => MapEntry(k.toString(), v)),
+            )
+          : null,
     );
   }
 }
@@ -571,6 +692,126 @@ class SwipeStats {
       swipeHistory: List<Map<String, dynamic>>.from(
         (json['swipe_history'] as List?) ?? [],
       ),
+    );
+  }
+}
+
+// ── Date Planner & Safety ──
+
+class DatePlaceModel {
+  final String providerPlaceId;
+  final String placeName;
+  final String formattedAddress;
+  final double? latitude;
+  final double? longitude;
+  final String? mapsUrl;
+  final String provider;
+
+  const DatePlaceModel({
+    required this.providerPlaceId,
+    required this.placeName,
+    this.formattedAddress = '',
+    this.latitude,
+    this.longitude,
+    this.mapsUrl,
+    this.provider = 'manual',
+  });
+
+  factory DatePlaceModel.fromJson(Map<String, dynamic> json) {
+    return DatePlaceModel(
+      providerPlaceId: (json['provider_place_id'] as String?) ?? '',
+      placeName: (json['place_name'] as String?) ?? '',
+      formattedAddress: (json['formatted_address'] as String?) ?? '',
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
+      mapsUrl: json['maps_url'] as String?,
+      provider: (json['provider'] as String?) ?? 'manual',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'provider_place_id': providerPlaceId,
+        'place_name': placeName,
+        'formatted_address': formattedAddress,
+        'latitude': latitude,
+        'longitude': longitude,
+        'maps_url': mapsUrl,
+        'provider': provider,
+      };
+}
+
+class DatePlanModel {
+  final String id;
+  final String senderId;
+  final String recipientId;
+  final String status;
+  final DatePlaceModel place;
+  final String scheduledAt;
+  final String note;
+  final Map<String, dynamic>? rescheduleProposal;
+  final String? messageId;
+  final String createdAt;
+  final String updatedAt;
+  final Map<String, dynamic> mySafety;
+  final bool myFeedbackSubmitted;
+  final String? otherUserId;
+  final String? otherUserName;
+
+  const DatePlanModel({
+    required this.id,
+    required this.senderId,
+    required this.recipientId,
+    required this.status,
+    required this.place,
+    required this.scheduledAt,
+    this.note = '',
+    this.rescheduleProposal,
+    this.messageId,
+    this.createdAt = '',
+    this.updatedAt = '',
+    this.mySafety = const {},
+    this.myFeedbackSubmitted = false,
+    this.otherUserId,
+    this.otherUserName,
+  });
+
+  DateTime? get scheduledDateTime => DateTime.tryParse(scheduledAt)?.toLocal();
+
+  String? get safetyCheckinStatus => mySafety['checkin_status'] as String?;
+
+  int get checkinAfterHours => (mySafety['checkin_after_hours'] as int?) ?? 3;
+
+  String? get safetySharedAt => mySafety['shared_at'] as String?;
+
+  factory DatePlanModel.fromJson(Map<String, dynamic> json) {
+    final placeMap = (json['place'] as Map?)?.map(
+          (k, v) => MapEntry(k.toString(), v),
+        ) ??
+        const <String, dynamic>{};
+    final safetyMap = (json['my_safety'] as Map?)?.map(
+          (k, v) => MapEntry(k.toString(), v),
+        ) ??
+        const <String, dynamic>{};
+    final resched = json['reschedule_proposal'] is Map
+        ? (json['reschedule_proposal'] as Map)
+            .map((k, v) => MapEntry(k.toString(), v))
+        : null;
+    return DatePlanModel(
+      id: (json['id'] as String?) ?? '',
+      senderId: (json['sender_id'] as String?) ?? '',
+      recipientId: (json['recipient_id'] as String?) ?? '',
+      status: (json['status'] as String?) ?? 'proposed',
+      place: DatePlaceModel.fromJson(placeMap),
+      scheduledAt: (json['scheduled_at'] as String?) ?? '',
+      note: (json['note'] as String?) ?? '',
+      rescheduleProposal: resched,
+      messageId: json['message_id'] as String?,
+      createdAt: (json['created_at'] as String?) ?? '',
+      updatedAt: (json['updated_at'] as String?) ?? '',
+      mySafety: safetyMap,
+      myFeedbackSubmitted: (json['my_feedback_submitted'] as bool?) ?? false,
+      otherUserId: json['other_user_id'] as String?,
+      otherUserName: json['other_user_name'] as String?,
     );
   }
 }

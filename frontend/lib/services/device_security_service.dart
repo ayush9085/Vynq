@@ -217,6 +217,48 @@ class DeviceSecurityService {
     }
   }
 
+  Future<bool> shareText({
+    required String text,
+    String title = 'Share Date Details',
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    try {
+      final ok = await _channel.invokeMethod<bool>('shareText', {
+        'text': text,
+        'title': title,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> addCalendarEvent({
+    required String title,
+    required String description,
+    required String location,
+    required DateTime startTime,
+    required DateTime endTime,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    try {
+      final ok = await _channel.invokeMethod<bool>('addCalendarEvent', {
+        'title': title,
+        'description': description,
+        'location': location,
+        'beginTimeMs': startTime.millisecondsSinceEpoch,
+        'endTimeMs': endTime.millisecondsSinceEpoch,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _syncPlatformFlag() async {
     final active = globalProtectionEnabled.value || _ephemeralLocks > 0;
     isSecureActive.value = active;

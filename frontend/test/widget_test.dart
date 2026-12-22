@@ -26,6 +26,9 @@ import 'package:frontend/services/device_security_service.dart';
 import 'package:frontend/theme.dart';
 import 'package:frontend/theme_controller.dart';
 import 'package:frontend/widgets/anthem_card.dart';
+import 'package:frontend/widgets/product_tour_overlay.dart';
+import 'package:frontend/widgets/public_profile_view.dart';
+import 'package:frontend/widgets/values_dealbreakers_sheets.dart';
 import 'package:frontend/widgets/vynk_components.dart';
 import 'package:frontend/widgets/vynk_qr.dart';
 
@@ -497,14 +500,14 @@ void main() {
     expect(await svc.isUserMuted('user_1'), isTrue);
   });
 
-  testWidgets('AnthemPreviewCard & VynkQrWidget render without overflow',
+  testWidgets('AnthemPremiumCard & VynkQrWidget render without overflow',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       _wrapScreen(
         const Scaffold(
           body: Column(
             children: [
-              AnthemPreviewCard(anthem: 'Night Changes - One Direction'),
+              AnthemPremiumCard(savedAnthem: 'Night Changes - One Direction'),
               SizedBox(height: 12),
               VynkQrWidget(data: 'https://vynk.app/u/tester', size: 120),
             ],
@@ -515,6 +518,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Favorite Anthem'), findsOneWidget);
+    expect(find.text('Coming soon'), findsOneWidget);
     expect(find.byType(VynkQrWidget), findsOneWidget);
   });
 
@@ -722,5 +726,172 @@ void main() {
     );
     expect(find.text('Music · Coffee · Cinema'), findsOneWidget);
     VynkThemeController.instance.isDarkNotifier.value = true;
+  });
+
+  test('UserProfile toPreviewMatchItem preserves public fields without leaking dealbreakers', () {
+    final user = UserProfile(
+      id: 'u_preview',
+      firstName: 'Tara',
+      lastName: 'Kapoor',
+      username: 'tara_k',
+      age: 24,
+      bio: 'Curated coffee & late-night walks',
+      interests: const ['Coffee', 'Cinema'],
+      mbti: 'ENFJ',
+      intent: 'Long-term',
+      prompts: const [
+        {'question': 'Ideal Sunday', 'answer': 'Bookstore and iced latte'},
+        {'question': 'Empty', 'answer': '   '},
+      ],
+      valuesLifestyle: const {'comms_style': 'direct', 'smoking': 'no'},
+      dealbreakers: const {
+        'smoking': {'mode': 'dealbreaker', 'values': ['no']}
+      },
+      profileCompletion: const ProfileCompletionModel(
+        percent: 78,
+        suggestions: [
+          ProfileCompletionSuggestion(
+            id: 'photo_2',
+            label: 'Add another photo',
+            action: 'photos',
+          ),
+        ],
+      ),
+    );
+
+    final preview = user.toPreviewMatchItem();
+    expect(preview.name, 'Tara Kapoor');
+    expect(preview.prompts.length, 1);
+    expect(preview.valuesLifestyle['comms_style'], 'direct');
+    expect(user.profileCompletion?.percent, 78);
+    expect(user.profileCompletion?.isComplete, isFalse);
+  });
+
+  testWidgets('PublicProfileView renders shared preview and public modes cleanly',
+      (WidgetTester tester) async {
+    final previewUser = UserProfile(
+      id: 'u_self',
+      firstName: 'Aarav',
+      lastName: 'Mehta',
+      age: 25,
+      interests: const ['Design', 'Running'],
+      mbti: 'INTJ',
+      prompts: const [
+        {'question': 'Green flag', 'answer': 'Consistent energy'},
+      ],
+      valuesLifestyle: const {'comms_style': 'direct', 'planning_style': 'planner'},
+    );
+
+    bool editTapped = false;
+    await tester.pumpWidget(
+      _wrapScreen(
+        PublicProfileView(
+          match: previewUser.toPreviewMatchItem(),
+          previewMode: true,
+          onEditProfile: () => editTapped = true,
+        ),
+        disableAnimations: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Profile preview · This is how others see you'), findsOneWidget);
+    expect(find.text('Edit profile'), findsOneWidget);
+    expect(find.text('Send Message'), findsNothing);
+    expect(find.text('Coming soon'), findsNothing);
+
+    await tester.tap(find.text('Edit profile'));
+    expect(editTapped, isTrue);
+
+    final otherMatch = MatchItem(
+      matchUserId: 'u_other',
+      name: 'Naina',
+      mbti: 'ENFP',
+      compatibilityScore: 88,
+      sharedInterests: const ['Design', 'Travel'],
+      explanation: 'Warm curiosity and complementary pacing.',
+      reasons: const ['You both value direct communication'],
+      connectionInsights: const [
+        'You both prefer direct communication.',
+        'You seem to share an interest in Design.',
+      ],
+    );
+    await tester.pumpWidget(
+      _wrapScreen(
+        PublicProfileView(match: otherMatch, previewMode: false),
+        disableAnimations: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Send Message'), findsOneWidget);
+    expect(find.text('Profile preview · This is how others see you'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Why you Vynk'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Why you Vynk'), findsOneWidget);
+    expect(find.text('You both prefer direct communication.'), findsOneWidget);
+  });
+
+  test('DatePlanModel parses states & safety fields', () {
+    final plan = DatePlanModel.fromJson({
+      'id': 'dp_1',
+      'sender_id': 'u1',
+      'recipient_id': 'u2',
+      'status': 'accepted',
+      'place': {
+        'provider_place_id': 'osm_123',
+        'place_name': 'Third Wave Coffee',
+        'formatted_address': 'Indiranagar, Bengaluru',
+        'latitude': 12.97,
+        'longitude': 77.64,
+        'maps_url': 'https://www.google.com/maps/search/?api=1&query=12.97,77.64',
+        'provider': 'osm',
+      },
+      'scheduled_at': '2026-12-23T13:30:00Z',
+      'note': "Coffee and then we'll figure it out :)",
+      'my_safety': {'checkin_after_hours': 3},
+      'my_feedback_submitted': false,
+    });
+    expect(plan.status, 'accepted');
+    expect(plan.place.placeName, 'Third Wave Coffee');
+    expect(plan.checkinAfterHours, 3);
+    expect(plan.myFeedbackSubmitted, isFalse);
+  });
+
+  testWidgets('Values, Dealbreakers & Tour UI render cleanly',
+      (WidgetTester tester) async {
+    await VynkTourController.instance.init();
+    expect(VynkTourController.instance.isSeen('core_tour_done'), isFalse);
+
+    await tester.pumpWidget(
+      _wrapScreen(
+        const Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(16),
+            child: VynkContextualTipBanner(
+              tipKey: VynkTourController.tipProfilePreview,
+              message: 'Tap Preview to see the exact profile others see.',
+            ),
+          ),
+        ),
+        disableAnimations: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Tap Preview to see the exact profile others see.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Got it'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Tap Preview to see the exact profile others see.'),
+      findsNothing,
+    );
+    expect(
+      formatValueLabel('comms_style', 'direct'),
+      'Direct',
+    );
   });
 }

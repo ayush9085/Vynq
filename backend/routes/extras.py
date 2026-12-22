@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 if __package__ and __package__.startswith("backend"):
     from ..database.connection import get_db
     from ..database.models import (
+        AnalyticsEventRequest,
         ComplimentRequest,
         FeedbackRequest,
         IcebreakerResponse,
@@ -27,6 +28,7 @@ if __package__ and __package__.startswith("backend"):
 else:
     from database.connection import get_db
     from database.models import (
+        AnalyticsEventRequest,
         ComplimentRequest,
         FeedbackRequest,
         IcebreakerResponse,
@@ -558,6 +560,11 @@ async def block_user(
         {"_id": ObjectId(user_id)},
         {"$addToSet": {"blocked_users": target_user_id}},
     )
+    pair = sorted([user_id, target_user_id])
+    await db.date_plans.update_many(
+        {"match_pair": pair, "status": {"$in": ["proposed", "accepted", "reschedule_proposed"]}},
+        {"$set": {"status": "cancelled", "updated_at": now_utc().isoformat()}},
+    )
     return {"message": "User blocked successfully"}
 
 
@@ -593,6 +600,49 @@ async def unblock_user(
 
 
 # ── Compatibility Matrix API ──
+
+_ALLOWED_PRODUCT_EVENTS = {
+    "profile_preview_opened",
+    "date_planner_opened",
+    "date_invite_sent",
+    "date_invite_accepted",
+    "date_invite_declined",
+    "date_reschedule_proposed",
+    "date_cancelled",
+    "date_calendar_added",
+    "trusted_share_initiated",
+    "safety_check_completed",
+    "post_date_feedback_submitted",
+    "core_tour_completed",
+    "core_tour_skipped",
+    "contextual_tip_seen",
+}
+
+
+@router.post("/events")
+async def record_product_event(
+    payload: AnalyticsEventRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    name = payload.event_name.strip().lower()
+    if name not in _ALLOWED_PRODUCT_EVENTS:
+        raise HTTPException(status_code=400, detail="Unsupported analytics event")
+    safe_props = {
+        str(k)[:32]: str(v)[:80]
+        for k, v in (payload.properties or {}).items()
+        if str(k)[:32] in {"source", "step", "channel", "outcome", "status", "tip"}
+    }
+    db = get_db()
+    await db.analytics_events.insert_one(
+        {
+            "user_id": user_id,
+            "event_name": name,
+            "properties": safe_props,
+            "created_at": now_utc().isoformat(),
+        }
+    )
+    return {"status": "recorded"}
+
 
 @router.get("/compatibility-matrix")
 async def compatibility_matrix():

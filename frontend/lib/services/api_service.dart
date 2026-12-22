@@ -302,6 +302,9 @@ class ApiService {
     bool? sendReadReceipts,
     bool? showMbti,
     List<String>? hiddenUsernames,
+    Map<String, String>? valuesLifestyle,
+    Map<String, dynamic>? dealbreakers,
+    Map<String, bool>? tourState,
   }) async {
     final headers = await _authHeaders();
     final body = <String, dynamic>{
@@ -336,6 +339,9 @@ class ApiService {
       'send_read_receipts': ?sendReadReceipts,
       'show_mbti': ?showMbti,
       'hidden_usernames': ?hiddenUsernames,
+      'values_lifestyle': ?valuesLifestyle,
+      'dealbreakers': ?dealbreakers,
+      'tour_state': ?tourState,
     };
 
     final response = await http.patch(
@@ -1287,6 +1293,183 @@ class ApiService {
     } catch (_) {
       return {'found': false};
     }
+  }
+
+  // ── Date Planner, Safety & Private Feedback ──
+
+  Future<List<DatePlaceModel>> searchDatePlaces(
+    String query, {
+    double? lat,
+    double? lon,
+  }) async {
+    final headers = await _authHeaders();
+    final qp = <String, String>{'q': query.trim()};
+    if (lat != null && lon != null) {
+      qp['lat'] = lat.toString();
+      qp['lon'] = lon.toString();
+    }
+    final uri = Uri.parse('$baseUrl/api/dates/places').replace(queryParameters: qp);
+    final response = await http.get(uri, headers: headers);
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final list = (data['places'] as List?) ?? const [];
+    return list
+        .whereType<Map>()
+        .map((e) => DatePlaceModel.fromJson(e.map((k, v) => MapEntry(k.toString(), v))))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> createDatePlan({
+    required String recipientId,
+    required DatePlaceModel place,
+    required DateTime scheduledAt,
+    String note = '',
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/dates/plan'),
+      headers: headers,
+      body: jsonEncode({
+        'recipient_id': recipientId,
+        'place': place.toJson(),
+        'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+        'note': note.trim(),
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  Future<DatePlanModel> respondToDatePlan({
+    required String dateId,
+    required String action,
+    DateTime? scheduledAt,
+    DatePlaceModel? place,
+    String? note,
+  }) async {
+    final headers = await _authHeaders();
+    final body = <String, dynamic>{
+      'action': action,
+      if (scheduledAt != null) 'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+      if (place != null) 'place': place.toJson(),
+      if (note != null) 'note': note.trim(),
+    };
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/dates/$dateId/respond'),
+      headers: headers,
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return DatePlanModel.fromJson(
+      (data['date_plan'] as Map<String, dynamic>?) ?? data,
+    );
+  }
+
+  Future<List<DatePlanModel>> getDatesWith(String otherUserId) async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/dates/with/$otherUserId'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final list = jsonDecode(response.body) as List;
+    return list
+        .whereType<Map>()
+        .map((e) => DatePlanModel.fromJson(e.map((k, v) => MapEntry(k.toString(), v))))
+        .toList();
+  }
+
+  Future<List<DatePlanModel>> getUpcomingDates() async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/dates/upcoming'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+    final list = jsonDecode(response.body) as List;
+    return list
+        .whereType<Map>()
+        .map((e) => DatePlanModel.fromJson(e.map((k, v) => MapEntry(k.toString(), v))))
+        .toList();
+  }
+
+  Future<void> recordDateSafetyShare({
+    required String dateId,
+    required int checkinAfterHours,
+    String channel = 'share_sheet',
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/dates/$dateId/safety-share'),
+      headers: headers,
+      body: jsonEncode({
+        'checkin_after_hours': checkinAfterHours,
+        'channel': channel,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> recordDateSafetyCheckIn({
+    required String dateId,
+    required String status,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/dates/$dateId/safety-checkin'),
+      headers: headers,
+      body: jsonEncode({'status': status}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> submitPostDateFeedback({
+    required String dateId,
+    required String outcome,
+  }) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/dates/$dateId/feedback'),
+      headers: headers,
+      body: jsonEncode({'outcome': outcome}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_errorFromResponse(response));
+    }
+  }
+
+  Future<void> trackEvent(
+    String eventName, {
+    Map<String, dynamic> properties = const {},
+  }) async {
+    try {
+      final tokenValue = await token();
+      if (tokenValue == null || tokenValue.isEmpty) return;
+      final headers = await _authHeaders();
+      await http.post(
+        Uri.parse('$baseUrl/api/extras/events'),
+        headers: headers,
+        body: jsonEncode({
+          'event_name': eventName,
+          'properties': properties,
+        }),
+      );
+    } catch (_) {}
   }
 
   String _errorFromResponse(http.Response response) {

@@ -41,34 +41,67 @@ def compute_match(user: dict, other: dict) -> dict:
     user_mbti = user.get("mbti") or "ENFP"
     other_mbti = other.get("mbti") or "ENFP"
 
-    user_interests = set(i.lower() for i in user.get("interests", []))
-    other_interests = set(i.lower() for i in other.get("interests", []))
+    user_interests = {i.lower() for i in user.get("interests", [])}
+    other_interests = {i.lower() for i in other.get("interests", [])}
 
     shared = sorted(user_interests.intersection(other_interests))
 
     base = _axis_score(user_mbti, other_mbti)
-    interest_score = len(shared) * 5
+    interest_score = min(20, len(shared) * 5)
+
+    my_vals = dict(user.get("values_lifestyle") or {})
+    other_vals = dict(other.get("values_lifestyle") or {})
+    values_adjustment = 0.0
+    comparable_keys = (
+        "comms_style",
+        "texting_freq",
+        "comms_channel",
+        "conflict_style",
+        "social_energy",
+        "planning_style",
+        "affection_style",
+        "smoking",
+        "drinking",
+        "fitness",
+        "sleep_schedule",
+        "pets",
+        "family_plans",
+        "relationship_pace",
+    )
+    for k in comparable_keys:
+        if my_vals.get(k) and other_vals.get(k):
+            if my_vals[k] == other_vals[k]:
+                values_adjustment += 3.5
+            elif k in {"planning_style", "social_energy"}:
+                values_adjustment += 1.5
+
+    my_intent = (user.get("intent") or "").strip().lower()
+    other_intent = (other.get("intent") or "").strip().lower()
+    if my_intent and other_intent and my_intent == other_intent:
+        values_adjustment += 6.0
 
     my_anthem_tokens = _anthem_tokens(user.get("anthem"))
     their_anthem_tokens = _anthem_tokens(other.get("anthem"))
     shared_music = sorted(my_anthem_tokens.intersection(their_anthem_tokens))
-    music_bonus = 5 if shared_music else 0
+    music_bonus = 3 if shared_music else 0
 
-    total = min(100.0, float(base + interest_score + music_bonus))
+    mbti_base = float(base + interest_score + music_bonus)
+    total = min(99.0, max(25.0, round(mbti_base + min(20.0, values_adjustment), 1)))
 
-    reasons, explanation = generate_match_explanation(user_mbti, other_mbti, shared)
-    if shared_music:
-        reasons = list(reasons) + [
-            f"You both vibe to similar music ({', '.join(shared_music[:2])})."
-        ]
-    elif "music" in shared and (other.get("anthem") or "").strip():
-        reasons = list(reasons) + [
-            f"Shared love for music — check their anthem ({other.get('anthem').strip()})."
-        ]
+    reasons, explanation = generate_match_explanation(
+        user_mbti,
+        other_mbti,
+        shared,
+        user_values=my_vals,
+        other_values=other_vals,
+        user_intent=user.get("intent"),
+        other_intent=other.get("intent"),
+    )
 
     return {
-        "compatibility_score": round(total, 1),
+        "compatibility_score": total,
         "shared_interests": shared,
         "reasons": reasons,
+        "connection_insights": reasons,
         "explanation": explanation,
     }

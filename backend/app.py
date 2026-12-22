@@ -11,6 +11,7 @@ if __package__:
     from .routes.match import router as match_router
     from .routes.user import router as user_router
     from .routes.chat import router as chat_router
+    from .routes.dates import router as dates_router
     from .routes.extras import router as extras_router
     from .routes.notifications import router as notifications_router
     from .routes.ws import router as ws_router
@@ -20,6 +21,7 @@ else:
     from routes.match import router as match_router
     from routes.user import router as user_router
     from routes.chat import router as chat_router
+    from routes.dates import router as dates_router
     from routes.extras import router as extras_router
     from routes.notifications import router as notifications_router
     from routes.ws import router as ws_router
@@ -70,6 +72,7 @@ app.include_router(auth_router)
 app.include_router(user_router)
 app.include_router(match_router)
 app.include_router(chat_router)
+app.include_router(dates_router)
 app.include_router(extras_router)
 app.include_router(notifications_router)
 app.include_router(ws_router)

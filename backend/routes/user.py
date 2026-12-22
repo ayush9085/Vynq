@@ -24,6 +24,8 @@ if __package__ and __package__.startswith("backend"):
         UserPublic,
         normalize_username,
         now_utc,
+        sanitize_dealbreakers,
+        sanitize_values_lifestyle,
         serialize_user,
         validate_username,
     )
@@ -46,6 +48,8 @@ else:
         UserPublic,
         normalize_username,
         now_utc,
+        sanitize_dealbreakers,
+        sanitize_values_lifestyle,
         serialize_user,
         validate_username,
     )
@@ -216,6 +220,7 @@ def build_match_result(
         shared_interests=res["shared_interests"],
         explanation=res["explanation"],
         reasons=res["reasons"],
+        connection_insights=res.get("connection_insights") or res["reasons"],
         bio=other_user.get("bio"),
         photo_version=other_user.get("photo_version")
         or (user_photos[0] if user_photos else None),
@@ -240,6 +245,7 @@ def build_match_result(
         languages=list(other_user.get("languages") or []),
         voice_bio_id=other_user.get("voice_bio_id"),
         photo_captions=dict(other_user.get("photo_captions") or {}),
+        values_lifestyle=sanitize_values_lifestyle(other_user.get("values_lifestyle")),
     )
 
 
@@ -286,6 +292,9 @@ async def delete_my_account(user_id: str = Depends(get_current_user_id)):
     await db.reports.delete_many(
         {"$or": [{"reporter_id": user_id}, {"reported_user_id": user_id}]}
     )
+    await db.date_plans.delete_many({"match_pair": user_id})
+    await db.post_date_feedback.delete_many({"user_id": user_id})
+    await db.analytics_events.delete_many({"user_id": user_id})
     await db.feedback.delete_many({"user_id": user_id})
     await db.users.update_many(
         {"$or": [{"saved_profiles": user_id}, {"blocked_users": user_id}]},
@@ -545,6 +554,19 @@ async def update_my_profile(
         updates["hidden_usernames"] = [
             h.strip().lstrip("@").lower() for h in payload.hidden_usernames if h.strip()
         ][:30]
+
+    if payload.values_lifestyle is not None:
+        updates["values_lifestyle"] = sanitize_values_lifestyle(payload.values_lifestyle)
+
+    if payload.dealbreakers is not None:
+        updates["dealbreakers"] = sanitize_dealbreakers(payload.dealbreakers)
+
+    if payload.tour_state is not None:
+        existing_doc = await db.users.find_one({"_id": ObjectId(user_id)}, {"tour_state": 1})
+        merged_tour = dict((existing_doc or {}).get("tour_state") or {})
+        for k, v in payload.tour_state.items():
+            merged_tour[str(k)[:48]] = bool(v)
+        updates["tour_state"] = merged_tour
 
     if updates:
         try:

@@ -12,6 +12,7 @@ import '../../motion.dart';
 import '../../services/api_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
+import '../../widgets/product_tour_overlay.dart';
 import '../../widgets/vynk_components.dart';
 
 class MatchesScreen extends StatefulWidget {
@@ -693,13 +694,15 @@ class _MatchesScreenState extends State<MatchesScreen>
   }
 
   void _showWhyVynkSheet(BuildContext context, MatchItem match) {
-    final reasons = match.reasons.isNotEmpty
-        ? match.reasons
-        : [
-            if (match.explanation.isNotEmpty) match.explanation,
-            if (match.sharedInterests.isNotEmpty)
-              'Shared interests: ${match.sharedInterests.join(', ')}',
-          ];
+    final insights = match.connectionInsights.isNotEmpty
+        ? match.connectionInsights
+        : (match.reasons.isNotEmpty
+            ? match.reasons
+            : [
+                if (match.explanation.isNotEmpty) match.explanation,
+                if (match.sharedInterests.isNotEmpty)
+                  'Shared interests: ${match.sharedInterests.join(', ')}',
+              ]);
 
     showModalBottomSheet<void>(
       context: context,
@@ -713,43 +716,64 @@ class _MatchesScreenState extends State<MatchesScreen>
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      '${match.compatibilityScore.toInt()}% Vynk with ${match.name.split(' ').first}',
-                      style: VynkText.screenTitle(ctx),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Why you Vynk',
+                          style: VynkText.screenTitle(ctx),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${match.compatibilityScore.toInt()}% compatibility with ${match.name.split(' ').first}',
+                          style: VynkText.metadata(ctx),
+                        ),
+                      ],
                     ),
                   ),
                   VynkPersonalityBadge(mbti: match.mbti, fontSize: 11),
                 ],
               ),
               if (match.explanation.isNotEmpty) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(match.explanation, style: VynkText.body(ctx)),
               ],
-              if (reasons.isNotEmpty) ...[
+              if (insights.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                ...reasons.take(4).map(
-                  (r) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 4),
-                          child: Icon(
-                            Icons.auto_awesome_rounded,
-                            size: 14,
-                            color: VynkColors.accentLight,
-                          ),
+                ...insights.take(5).map(
+                      (r) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4),
+                              child: Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 14,
+                                color: VynkColors.accentLight,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                r,
+                                style: VynkText.body(
+                                  ctx,
+                                  color: VynkColors.textPrimary,
+                                ).copyWith(fontSize: 13.5, height: 1.4),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(r, style: VynkText.metadata(ctx)),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
               ],
+              const SizedBox(height: 8),
+              Text(
+                'Guidance based on preferences, values, and personality traits.',
+                style: VynkText.caption(ctx),
+              ),
             ],
           ),
         ),
@@ -1123,6 +1147,15 @@ class _MatchesScreenState extends State<MatchesScreen>
         children: [
           // Compact Filter Bar (secondary filters & session counters live in Filters sheet)
           _buildQuickFilterBar(),
+          if (!_loading && _deck.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 6, 18, 0),
+              child: VynkContextualTipBanner(
+                tipKey: VynkTourController.tipDiscoverSwipe,
+                message:
+                    'Swipe right to like, left to pass, or tap Compatibility to see why you Vynk.',
+              ),
+            ),
           const SizedBox(height: 10),
           // Card stack with smooth skeleton -> content handoff
           Expanded(

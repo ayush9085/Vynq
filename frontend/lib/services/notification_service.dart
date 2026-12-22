@@ -40,11 +40,17 @@ class NotificationService with WidgetsBindingObserver {
       ValueNotifier<List<NotificationEventModel>>(const []);
   final ValueNotifier<Map<String, dynamic>?> dueSafetyCheckIn =
       ValueNotifier<Map<String, dynamic>?>(null);
+  final ValueNotifier<Map<String, dynamic>?> duePostDateFeedback =
+      ValueNotifier<Map<String, dynamic>?>(null);
 
   bool _initialized = false;
   bool _running = false;
   Timer? _pollTimer;
   Timer? _safetyTimer;
+  final Map<String, Timer> _upcomingReminderTimers = {};
+  final Set<String> _sentReminderKeys = {};
+  final Set<String> _dismissedFeedbackIds = {};
+  DateTime? _lastDateSyncAt;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   String? activeChatUserId;
   final Set<String> _seenIds = {};
@@ -104,6 +110,7 @@ class NotificationService with WidgetsBindingObserver {
     _wsSub = RealtimeService.instance.events.listen(_handleRealtimeEvent);
     unawaited(refreshNow());
     unawaited(checkDueSafetyReminder());
+    unawaited(syncUpcomingDatesWithServer(force: true));
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(
       const Duration(seconds: 6),
@@ -115,6 +122,12 @@ class NotificationService with WidgetsBindingObserver {
     _running = false;
     _pollTimer?.cancel();
     _pollTimer = null;
+    _safetyTimer?.cancel();
+    _safetyTimer = null;
+    for (final t in _upcomingReminderTimers.values) {
+      t.cancel();
+    }
+    _upcomingReminderTimers.clear();
     _wsSub?.cancel();
     _wsSub = null;
     RealtimeService.instance.disconnect();
@@ -123,6 +136,8 @@ class NotificationService with WidgetsBindingObserver {
       unreadLikes.value = 0;
       unreadTotal.value = 0;
       events.value = const [];
+      dueSafetyCheckIn.value = null;
+      duePostDateFeedback.value = null;
     }
   }
 
@@ -201,16 +216,21 @@ class NotificationService with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed && _running) {
       unawaited(refreshNow());
       unawaited(checkDueSafetyReminder());
+      unawaited(syncUpcomingDatesWithServer(force: true));
     }
   }
 
   Future<void> scheduleDateSafetyReminder({
+    String? dateId,
+    String? otherUserId,
     required String matchName,
     required String plan,
     required int afterHours,
   }) async {
     final dueAt = DateTime.now().add(Duration(hours: afterHours));
     final payload = {
+      if (dateId != null && dateId.isNotEmpty) 'date_id': dateId,
+      if (otherUserId != null && otherUserId.isNotEmpty) 'other_user_id': otherUserId,
       'match_name': matchName,
       'plan': plan,
       'due_at': dueAt.toIso8601String(),
@@ -225,6 +245,215 @@ class NotificationService with WidgetsBindingObserver {
       dueSafetyCheckIn.value = payload;
       _showSafetyCheckInAlert(matchName);
     });
+  }
+
+  Future<void> markHomeSafe({String status = 'good'}) async {
+    final current = dueSafetyCheckIn.value;
+    final dateId = current?['date_id']?.toString();
+    _safetyTimer?.cancel();
+    dueSafetyCheckIn.value = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('vynk_safety_checkin');
+    } catch (_) {}
+    if (dateId != null && dateId.isNotEmpty) {
+      try {
+        await _api.recordDateSafetyCheckIn(dateId: dateId, status: status);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> dismissPostDateFeedback(String dateId) async {
+    _dismissedFeedbackIds.add(dateId);
+    if (duePostDateFeedback.value?['date_id']?.toString() == dateId) {
+      duePostDateFeedback.value = null;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        'vynk_dismissed_post_date_feedback',
+        _dismissedFeedbackIds.toList(),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> syncUpcomingDatesWithServer({bool force = false}) async {
+    try {
+      final token = await _api.token();
+      if (token == null || token.isEmpty) return;
+      final now = DateTime.now();
+      if (!force &&
+          _lastDateSyncAt != null &&
+          now.difference(_lastDateSyncAt!) < const Duration(seconds: 90)) {
+        return;
+      }
+      _lastDateSyncAt = now;
+
+      final prefs = await SharedPreferences.getInstance();
+      final dismissed =
+          prefs.getStringList('vynk_dismissed_post_date_feedback') ?? const [];
+      _dismissedFeedbackIds.addAll(dismissed);
+
+      final plans = await _api.getUpcomingDates();
+      final activeAcceptedIds = <String>{};
+      Map<String, dynamic>? nextFeedbackCandidate;
+      Map<String, dynamic>? nextSafetyCandidate;
+
+      for (final p in plans) {
+        final dt = p.scheduledDateTime;
+        if (dt == null) continue;
+        final partnerName = p.otherUserName ?? 'your match';
+
+        if (p.status == 'accepted') {
+          activeAcceptedIds.add(p.id);
+          final remindAt = dt.subtract(const Duration(hours: 2));
+          final reminderKey = '${p.id}:${p.scheduledAt}';
+
+          if (dt.isAfter(now) &&
+              dt.difference(now) <= const Duration(hours: 24)) {
+            if (remindAt.isBefore(now) || remindAt.isAtSameMomentAs(now)) {
+              if (_sentReminderKeys.add(reminderKey)) {
+                unawaited(_showUpcomingDateNotification(p));
+              }
+            } else if (!_upcomingReminderTimers.containsKey(reminderKey)) {
+              // Cancel any prior timer for an earlier time of the same date_id.
+              _cancelReminderTimersForDate(p.id, keepKey: reminderKey);
+              final wait = remindAt.difference(now);
+              if (wait <= const Duration(hours: 24)) {
+                _upcomingReminderTimers[reminderKey] = Timer(wait, () {
+                  if (_sentReminderKeys.add(reminderKey)) {
+                    unawaited(_showUpcomingDateNotification(p));
+                  }
+                });
+              }
+            }
+          } else {
+            _cancelReminderTimersForDate(p.id);
+          }
+
+          // Server-tracked Home Safe check-in if shared with trusted contact
+          if (p.safetySharedAt != null && p.safetyCheckinStatus == null) {
+            final checkDue = dt.add(Duration(hours: p.checkinAfterHours));
+            if (checkDue.isBefore(now) || checkDue.isAtSameMomentAs(now)) {
+              nextSafetyCandidate ??= {
+                'date_id': p.id,
+                'other_user_id': p.otherUserId ?? '',
+                'match_name': partnerName,
+                'plan': '${p.place.placeName} · ${_formatShortTime(dt)}',
+                'due_at': checkDue.toIso8601String(),
+              };
+            }
+          }
+        } else {
+          _cancelReminderTimersForDate(p.id);
+        }
+
+        // Separate, non-nagging private post-date reflection ("How did it go?")
+        if ((p.status == 'accepted' || p.status == 'completed') &&
+            !p.myFeedbackSubmitted &&
+            !_dismissedFeedbackIds.contains(p.id)) {
+          final feedbackDue = dt.add(const Duration(hours: 5));
+          if (feedbackDue.isBefore(now) &&
+              now.difference(dt) <= const Duration(days: 7)) {
+            nextFeedbackCandidate ??= {
+              'date_id': p.id,
+              'other_user_id': p.otherUserId ?? '',
+              'match_name': partnerName,
+              'place_name': p.place.placeName,
+              'scheduled_at': p.scheduledAt,
+            };
+          }
+        }
+      }
+
+      // Cancel reminders for dates no longer accepted (cancelled / declined / rescheduled)
+      final staleKeys = _upcomingReminderTimers.keys
+          .where((k) => !activeAcceptedIds.contains(k.split(':').first))
+          .toList();
+      for (final k in staleKeys) {
+        _upcomingReminderTimers.remove(k)?.cancel();
+        final dateId = k.split(':').first;
+        unawaited(_cancelDateNotification(dateId));
+      }
+
+      if (nextSafetyCandidate != null && dueSafetyCheckIn.value == null) {
+        dueSafetyCheckIn.value = nextSafetyCandidate;
+      }
+      if (nextFeedbackCandidate != null &&
+          duePostDateFeedback.value == null &&
+          dueSafetyCheckIn.value == null) {
+        duePostDateFeedback.value = nextFeedbackCandidate;
+      }
+    } catch (_) {}
+  }
+
+  void _cancelReminderTimersForDate(String dateId, {String? keepKey}) {
+    final matching = _upcomingReminderTimers.keys
+        .where((k) => k.startsWith('$dateId:') && k != keepKey)
+        .toList();
+    for (final k in matching) {
+      _upcomingReminderTimers.remove(k)?.cancel();
+    }
+    if (keepKey == null) {
+      unawaited(_cancelDateNotification(dateId));
+    }
+  }
+
+  Future<void> _cancelDateNotification(String dateId) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _plugin.cancel(80000 + (dateId.hashCode & 0x3fff));
+    } catch (_) {}
+  }
+
+  String _formatShortTime(DateTime dt) {
+    final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final m = dt.minute.toString().padLeft(2, '0');
+    final ap = dt.hour >= 12 ? 'PM' : 'AM';
+    return '$h12:$m $ap';
+  }
+
+  Future<void> _showUpcomingDateNotification(DatePlanModel plan) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool('vynk_pref_alerts') ?? true) || _inQuietHours(prefs)) {
+        return;
+      }
+      final dt = plan.scheduledDateTime;
+      final partner = plan.otherUserName ?? 'your match';
+      final timeLabel = dt != null ? _formatShortTime(dt) : 'soon';
+      final isToday = dt != null &&
+          dt.year == DateTime.now().year &&
+          dt.month == DateTime.now().month &&
+          dt.day == DateTime.now().day;
+      final title = isToday
+          ? 'Your date with $partner is tonight at $timeLabel'
+          : 'Upcoming date with $partner';
+      final body = plan.place.placeName.isNotEmpty
+          ? '${plan.place.placeName} · Tap to view plan or share with a trusted contact'
+          : 'Tap to view plan or open Maps';
+      const androidDetails = AndroidNotificationDetails(
+        _channelId,
+        _channelName,
+        channelDescription: _channelDesc,
+        importance: Importance.high,
+        priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
+      );
+      await _plugin.show(
+        80000 + (plan.id.hashCode & 0x3fff),
+        title,
+        body,
+        const NotificationDetails(android: androidDetails),
+        payload: jsonEncode({
+          'type': 'date_reminder',
+          'date_id': plan.id,
+          'actor_id': plan.otherUserId ?? '',
+          'actor_name': partner,
+        }),
+      );
+    } catch (_) {}
   }
 
   Future<void> checkDueSafetyReminder() async {
@@ -250,15 +479,6 @@ class NotificationService with WidgetsBindingObserver {
           );
         });
       }
-    } catch (_) {}
-  }
-
-  Future<void> markHomeSafe() async {
-    _safetyTimer?.cancel();
-    dueSafetyCheckIn.value = null;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('vynk_safety_checkin');
     } catch (_) {}
   }
 
@@ -292,6 +512,8 @@ class NotificationService with WidgetsBindingObserver {
 
       final prefs = await SharedPreferences.getInstance();
       final alertsEnabled = prefs.getBool('vynk_pref_alerts') ?? true;
+
+      unawaited(syncUpcomingDatesWithServer());
 
       final feed = await _api.getNotificationFeed();
       unreadMessages.value = feed.unreadMessagesCount;
@@ -398,7 +620,12 @@ class NotificationService with WidgetsBindingObserver {
         return;
       }
       final actorId = data['actor_id'] as String? ?? '';
-      if ((type == 'message' || type == 'match') && actorId.isNotEmpty) {
+      if (type == 'date_reminder' && actorId.isNotEmpty) {
+        router.push(
+          '/chat/$actorId',
+          extra: {'name': (data['actor_name'] as String?) ?? 'User', 'mbti': ''},
+        );
+      } else if ((type == 'message' || type == 'match') && actorId.isNotEmpty) {
         unawaited(markRead(actorId: actorId, type: type));
         router.push(
           '/chat/$actorId',

@@ -102,13 +102,44 @@ async def find_matches(
     )
 
     now_iso = now_utc().isoformat()
+    my_dealbreakers = dict(current_user.get("dealbreakers") or {})
+
+    def _dealbreaker_eval(candidate: dict) -> tuple[bool, int]:
+        """Return (is_eligible, preference_bonus) using private viewer dealbreakers."""
+        if not my_dealbreakers:
+            return True, 0
+        cand_vals = dict(candidate.get("values_lifestyle") or {})
+        bonus = 0
+        for key, rule in my_dealbreakers.items():
+            if not isinstance(rule, dict):
+                continue
+            mode = rule.get("mode", "ignore")
+            allowed = {str(x).lower() for x in (rule.get("values") or [])}
+            if not allowed or mode == "ignore":
+                continue
+            cand_raw = (
+                (candidate.get("intent") or "").strip().lower()
+                if key == "intent"
+                else str(cand_vals.get(key) or "").strip().lower()
+            )
+            if not cand_raw:
+                continue
+            matched = cand_raw in allowed
+            if mode == "dealbreaker" and not matched:
+                return False, 0
+            if mode == "prefer" and matched:
+                bonus += 1
+        return True, bonus
 
     def _collect_matches(
         candidate_docs: list[dict],
-    ) -> list[tuple[bool, bool, float, float, MatchResult]]:
-        collected: list[tuple[bool, bool, float, float, MatchResult]] = []
+    ) -> list[tuple[bool, bool, int, float, float, MatchResult]]:
+        collected: list[tuple[bool, bool, int, float, float, MatchResult]] = []
         for user in candidate_docs:
             if user_id in set(user.get("blocked_users") or []):
+                continue
+            eligible, pref_bonus = _dealbreaker_eval(user)
+            if not eligible:
                 continue
             other_uname = (user.get("username") or "").lower()
             other_hidden = {h.lower() for h in (user.get("hidden_usernames") or [])}
@@ -150,7 +181,7 @@ async def find_matches(
             has_real_profile = bool(built.photos or built.username)
             dist_rank = -(built.distance_km or 9999.0) if nearby_only else 0.0
             collected.append(
-                (is_boosted, has_real_profile, dist_rank, built.compatibility_score, built)
+                (is_boosted, has_real_profile, pref_bonus, dist_rank, built.compatibility_score, built)
             )
         return collected
 
@@ -167,8 +198,8 @@ async def find_matches(
         fallback_users = await db.users.find(_build_query(fallback_excluded)).sort("_id", -1).limit(250).to_list(length=250)
         matches = _collect_matches(fallback_users)
 
-    matches.sort(key=lambda item: (item[0], item[1], item[2], item[3]), reverse=True)
-    return [item[4] for item in matches[:limit]]
+    matches.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]), reverse=True)
+    return [item[5] for item in matches[:limit]]
 
 
 @router.get("/mutual", response_model=list[MatchResult])
@@ -223,6 +254,10 @@ async def unmatch_user(
     await db.matches.delete_many({"users": pair})
     await db.swipe_actions.delete_many(
         {"user_id": user_id, "target_user_id": other_user_id}
+    )
+    await db.date_plans.update_many(
+        {"match_pair": pair, "status": {"$in": ["proposed", "accepted", "reschedule_proposed"]}},
+        {"$set": {"status": "cancelled", "updated_at": now_utc().isoformat()}},
     )
     await db.messages.delete_many(
         {

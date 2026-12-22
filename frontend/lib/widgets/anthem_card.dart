@@ -1,143 +1,46 @@
-import 'package:audioplayers/audioplayers.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../services/api_service.dart';
 import '../theme.dart';
-import 'vynk_components.dart';
 
-/// Interactive Music Anthem card that resolves a 30-second preview clip
-/// and plays it inline via `audioplayers`.
-class AnthemPreviewCard extends StatefulWidget {
-  final String anthem;
+/// Restrained Favorite Anthem placeholder shown only in the owner's
+/// Profile & Edit Profile views until licensed audio integrations launch.
+class AnthemPremiumCard extends StatelessWidget {
+  final String? savedAnthem;
   final bool compact;
 
-  const AnthemPreviewCard({
+  const AnthemPremiumCard({
     super.key,
-    required this.anthem,
+    this.savedAnthem,
     this.compact = false,
   });
 
   @override
-  State<AnthemPreviewCard> createState() => _AnthemPreviewCardState();
-}
-
-class _AnthemPreviewCardState extends State<AnthemPreviewCard> {
-  final _api = ApiService();
-  final AudioPlayer _player = AudioPlayer();
-
-  bool _loading = true;
-  bool _playing = false;
-  String? _trackName;
-  String? _artistName;
-  String? _artworkUrl;
-  String? _previewUrl;
-  String? _externalUrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _player.onPlayerComplete.listen((_) {
-      if (mounted) setState(() => _playing = false);
-    });
-    _resolve();
-  }
-
-  @override
-  void didUpdateWidget(covariant AnthemPreviewCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.anthem != widget.anthem) {
-      _player.stop();
-      _playing = false;
-      _resolve();
-    }
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  Future<void> _resolve() async {
-    final q = widget.anthem.trim();
-    if (q.length < 2) {
-      if (mounted) setState(() => _loading = false);
-      return;
-    }
-    setState(() => _loading = true);
-    try {
-      final data = await _api.getAnthemPreview(q);
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        if (data['found'] == true) {
-          _trackName = data['track_name']?.toString();
-          _artistName = data['artist_name']?.toString();
-          _artworkUrl = data['artwork_url']?.toString();
-          _previewUrl = data['preview_url']?.toString();
-          _externalUrl = data['external_url']?.toString();
-        }
-      });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _togglePlay() async {
-    if (_previewUrl == null || _previewUrl!.isEmpty) {
-      if (_externalUrl != null && _externalUrl!.isNotEmpty) {
-        await launchUrl(
-          Uri.parse(_externalUrl!),
-          mode: LaunchMode.externalApplication,
-        );
-      }
-      return;
-    }
-    if (_playing) {
-      await _player.pause();
-      if (mounted) setState(() => _playing = false);
-    } else {
-      await _player.play(UrlSource(_previewUrl!));
-      if (mounted) setState(() => _playing = true);
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final hasPreview = _previewUrl != null && _previewUrl!.isNotEmpty;
+    final hasText = (savedAnthem ?? '').trim().isNotEmpty;
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 2 : 12,
-        vertical: widget.compact ? 4 : 10,
+        horizontal: 14,
+        vertical: compact ? 11 : 13,
       ),
-      decoration: widget.compact
-          ? null
-          : BoxDecoration(
-              color: VynkColors.surfaceLight.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(14),
-            ),
+      decoration: BoxDecoration(
+        color: VynkColors.surface,
+        borderRadius: BorderRadius.circular(VynkRadii.md),
+        border: Border.all(color: VynkColors.borderSubtle),
+      ),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              width: widget.compact ? 44 : 50,
-              height: widget.compact ? 44 : 50,
-              child: (_artworkUrl != null && _artworkUrl!.isNotEmpty)
-                  ? CachedNetworkImage(
-                      imageUrl: _artworkUrl!,
-                      fit: BoxFit.cover,
-                    )
-                  : Container(
-                      color: VynkColors.surfaceLight,
-                      child: const Icon(
-                        Icons.music_note_rounded,
-                        color: VynkColors.primary,
-                      ),
-                    ),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: VynkColors.accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.music_note_rounded,
+              color: VynkColors.accentLight,
+              size: 18,
             ),
           ),
           const SizedBox(width: 12),
@@ -148,61 +51,40 @@ class _AnthemPreviewCardState extends State<AnthemPreviewCard> {
                 Text(
                   'Favorite Anthem',
                   style: GoogleFonts.outfit(
-                    color: VynkColors.primaryLight,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  _trackName ?? widget.anthem,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.outfit(
                     color: VynkColors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
                   ),
                 ),
+                const SizedBox(height: 1),
                 Text(
-                  _artistName != null && _artistName!.isNotEmpty
-                      ? (_playing ? 'Playing 30s preview · $_artistName' : _artistName!)
-                      : (_loading
-                          ? 'Finding preview...'
-                          : (hasPreview ? 'Tap play for 30s preview' : 'Set on profile')),
+                  hasText
+                      ? savedAnthem!.trim()
+                      : 'Share your signature song · Vynk Premium',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.outfit(
-                    color: _playing ? VynkColors.success : VynkColors.textMuted,
-                    fontSize: 12,
-                  ),
+                  style: VynkText.metadata(context),
                 ),
               ],
             ),
           ),
-          if (hasPreview || (_externalUrl != null && _externalUrl!.isNotEmpty))
-            VynkScaleTap(
-              semanticLabel: _playing ? 'Pause anthem' : 'Play anthem preview',
-              onTap: _togglePlay,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: _playing
-                      ? VynkColors.primary
-                      : VynkColors.surfaceLight,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  hasPreview
-                      ? (_playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded)
-                      : Icons.open_in_new_rounded,
-                  color: _playing ? Colors.white : VynkColors.textPrimary,
-                  size: 22,
-                ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: VynkColors.surfaceLight,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: VynkColors.borderSubtle),
+            ),
+            child: Text(
+              'Coming soon',
+              style: GoogleFonts.outfit(
+                color: VynkColors.accentLight,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
               ),
             ),
+          ),
         ],
       ),
     );

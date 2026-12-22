@@ -24,6 +24,9 @@ import '../../services/notification_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../widgets/anthem_card.dart';
+import '../../widgets/product_tour_overlay.dart';
+import '../../widgets/public_profile_view.dart';
+import '../../widgets/values_dealbreakers_sheets.dart';
 import '../../widgets/vynk_components.dart';
 import '../../widgets/vynk_photo_gallery.dart';
 import '../../widgets/vynk_qr.dart';
@@ -83,6 +86,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _voiceBioRemoved = false;
   List<String>? _hiddenUsernamesOverride;
   List<Map<String, String>>? _promptsOverride;
+  Map<String, String>? _valuesLifestyleOverride;
+  Map<String, dynamic>? _dealbreakersOverride;
   bool _bioExpanded = false;
 
   @override
@@ -310,6 +315,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _quietHoursNotifier.value = v;
         _setBoolPref('vynk_pref_quiet_hours', v);
       },
+      updateDealbreakers: (nextDealbreakers) async {
+        setState(() => _dealbreakersOverride = nextDealbreakers);
+        final updated = await _api.updateProfile(dealbreakers: nextDealbreakers);
+        if (mounted) {
+          setState(() {
+            _dealbreakersOverride = updated.dealbreakers;
+          });
+          _syncSettingsUser(updated, updated.isVerified || _verified);
+        }
+      },
+      replayProductTour: () {
+        Navigator.of(context).popUntil((r) => r.isFirst);
+        context.go('/home');
+        VynkTourController.instance.requestCoreTourReplay();
+      },
       logout: (ctx) => _logout(ctx),
       deleteAccount: _handleDeleteAccount,
     );
@@ -522,6 +542,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               showMbti: _showMbtiOverride ?? fetched.showMbti,
               hiddenUsernames:
                   _hiddenUsernamesOverride ?? fetched.hiddenUsernames,
+              valuesLifestyle:
+                  _valuesLifestyleOverride ??
+                  (_editedProfile != null
+                      ? _editedProfile!.valuesLifestyle
+                      : fetched.valuesLifestyle),
+              dealbreakers: _dealbreakersOverride ?? fetched.dealbreakers,
+              tourState: fetched.tourState,
+              profileCompletion: fetched.profileCompletion,
             );
             final isVerified = user.isVerified || _verified;
             _syncSettingsUser(user, isVerified);
@@ -1000,7 +1028,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 clipBehavior: Clip.none,
                 children: [
                   Hero(
-                    tag: VynkHeroTags.profilePhoto(user.id),
+                    tag: 'profile_self_${user.id}',
                     child: Container(
                       padding: const EdgeInsets.all(2.5),
                       decoration: BoxDecoration(
@@ -1133,24 +1161,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ],
         const SizedBox(height: 16),
+        const VynkContextualTipBanner(
+          tipKey: VynkTourController.tipProfilePreview,
+          message: 'Tap Preview to see the exact profile others see.',
+        ),
 
         Row(
           children: [
             Expanded(
               child: VynkButton(
                 label: 'Edit Profile',
-                height: 48,
+                height: 46,
                 variant: VynkButtonVariant.secondary,
                 icon: Icons.edit_outlined,
                 onPressed: () => _openEditProfileSheet(user, avatarSeed),
               ),
             ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: VynkButton(
+                label: 'Preview',
+                height: 46,
+                variant: VynkButtonVariant.outline,
+                icon: Icons.visibility_outlined,
+                onPressed: () {
+                  unawaited(_api.trackEvent('profile_preview_opened'));
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PublicProfileView(
+                        match: user.toPreviewMatchItem(),
+                        heroTag: 'profile_self_${user.id}',
+                        previewMode: true,
+                        onEditProfile: () =>
+                            _openEditProfileSheet(user, avatarSeed),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
             if (!isVerified) ...[
               const SizedBox(width: 10),
               VynkButton(
-                label: _verifying ? 'Verifying' : 'Verify',
-                width: 112,
-                height: 48,
+                label: _verifying ? '...' : 'Verify',
+                width: 88,
+                height: 46,
                 loading: _verifying,
                 variant: VynkButtonVariant.outline,
                 onPressed: _verifying ? null : _runSelfieVerification,
@@ -1158,6 +1213,116 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ],
         ),
+        if (user.profileCompletion != null &&
+            !user.profileCompletion!.isComplete) ...[
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: VynkColors.surface,
+              borderRadius: BorderRadius.circular(VynkRadii.md),
+              border: Border.all(color: VynkColors.borderSubtle),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Your profile is ${user.profileCompletion!.percent}% complete',
+                        style: VynkText.body(
+                          context,
+                          color: VynkColors.textPrimary,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Text(
+                      '${user.profileCompletion!.percent}%',
+                      style: VynkText.metadata(
+                        context,
+                        color: VynkColors.accentLight,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: (user.profileCompletion!.percent / 100)
+                        .clamp(0.0, 1.0),
+                    minHeight: 4,
+                    backgroundColor: VynkColors.surfaceLight,
+                    valueColor:
+                        const AlwaysStoppedAnimation(VynkColors.primary),
+                  ),
+                ),
+                if (user.profileCompletion!.suggestions.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: user.profileCompletion!.suggestions
+                        .take(3)
+                        .map((s) {
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(VynkRadii.sm),
+                        onTap: () {
+                          switch (s.action) {
+                            case 'photos':
+                              _openPhotoStyleSheet(user, avatarSeed);
+                              break;
+                            case 'values':
+                              _openValuesSheet(user);
+                              break;
+                            case 'prompts':
+                              _openEditPromptsSheet(user);
+                              break;
+                            case 'onboarding':
+                              context.push('/onboarding');
+                              break;
+                            default:
+                              _openEditProfileSheet(user, avatarSeed);
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: VynkColors.surfaceLight,
+                            borderRadius: BorderRadius.circular(VynkRadii.sm),
+                            border: Border.all(color: VynkColors.borderSubtle),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.add_rounded,
+                                size: 14,
+                                color: VynkColors.primaryLight,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                s.label,
+                                style: VynkText.metadata(
+                                  context,
+                                  color: VynkColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
 
         VynkSectionHeader(
@@ -1234,10 +1399,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         const SizedBox(height: 24),
 
-        if ((user.anthem ?? '').trim().isNotEmpty) ...[
-          AnthemPreviewCard(anthem: user.anthem!.trim(), compact: true),
-          const SizedBox(height: 24),
-        ],
+        AnthemPremiumCard(savedAnthem: user.anthem, compact: true),
+        const SizedBox(height: 24),
+
+        VynkSectionHeader(
+          title: 'Values & Lifestyle',
+          actionLabel: user.valuesLifestyle.isEmpty ? 'Add' : 'Edit',
+          onAction: () => _openValuesSheet(user),
+        ),
+        const SizedBox(height: 10),
+        if (user.valuesLifestyle.isEmpty)
+          Text(
+            'Optional preferences on communication, rhythm, lifestyle, and family.',
+            style: VynkText.metadata(context),
+          )
+        else
+          ...formatValuesLifestyleEntries(user.valuesLifestyle).take(6).map(
+                (e) => Padding(
+                  padding: const EdgeInsets.only(bottom: 7),
+                  child: _bioRow(e.key, e.value),
+                ),
+              ),
+        const SizedBox(height: 24),
 
         const VynkSectionHeader(title: 'About'),
         const SizedBox(height: 12),
@@ -1341,6 +1524,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _openValuesSheet(UserProfile user) async {
+    await showValuesLifestyleSheet(
+      context,
+      initialValues: user.valuesLifestyle,
+      onSave: (vals) async {
+        final updated = await _api.updateProfile(valuesLifestyle: vals);
+        if (!mounted) return;
+        setState(() {
+          _valuesLifestyleOverride = updated.valuesLifestyle;
+          _editedProfile = updated;
+        });
+      },
     );
   }
 
@@ -2221,14 +2419,64 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                 ),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: _anthemController,
-                maxLength: 64,
-                style: TextStyle(color: VynkColors.textPrimary),
-                decoration: const InputDecoration(
-                  labelText: 'Favorite Anthem',
-                  hintText: 'Song & artist on repeat',
-                  prefixIcon: Icon(Icons.music_note_rounded),
+              AnthemPremiumCard(savedAnthem: widget.user.anthem, compact: true),
+              const SizedBox(height: 10),
+              InkWell(
+                borderRadius: BorderRadius.circular(VynkRadii.md),
+                onTap: () async {
+                  await showValuesLifestyleSheet(
+                    context,
+                    initialValues: widget.user.valuesLifestyle,
+                    onSave: (vals) async {
+                      await _api.updateProfile(valuesLifestyle: vals);
+                    },
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 13,
+                  ),
+                  decoration: BoxDecoration(
+                    color: VynkColors.surface,
+                    borderRadius: BorderRadius.circular(VynkRadii.md),
+                    border: Border.all(color: VynkColors.borderSubtle),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.tune_rounded,
+                        color: VynkColors.accentLight,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Values & Lifestyle',
+                              style: GoogleFonts.outfit(
+                                color: VynkColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                            Text(
+                              widget.user.valuesLifestyle.isEmpty
+                                  ? 'Communication, energy, lifestyle & family'
+                                  : '${widget.user.valuesLifestyle.length} preferences set',
+                              style: VynkText.metadata(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: VynkColors.textMuted,
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 10),

@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../motion.dart';
 import '../services/notification_service.dart';
 import '../theme.dart';
+import '../widgets/product_tour_overlay.dart';
 
 class NavigationShell extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
@@ -19,6 +20,8 @@ class NavigationShell extends StatefulWidget {
 }
 
 class _NavigationShellState extends State<NavigationShell> {
+  final List<GlobalKey> _navKeys = List.generate(5, (_) => GlobalKey());
+
   @override
   void initState() {
     super.initState();
@@ -37,7 +40,7 @@ class _NavigationShellState extends State<NavigationShell> {
   Widget build(BuildContext context) {
     Theme.of(context);
     final tabFadeDuration = VynkMotion.resolve(context, VynkMotion.level1);
-    return Scaffold(
+    final shell = Scaffold(
       backgroundColor: VynkColors.background,
       body: TweenAnimationBuilder<double>(
         key: ValueKey<int>(widget.navigationShell.currentIndex),
@@ -67,6 +70,7 @@ class _NavigationShellState extends State<NavigationShell> {
             child: Row(
               children: [
                 Expanded(
+                  key: _navKeys[0],
                   child: _buildNavItem(
                     context,
                     index: 0,
@@ -76,6 +80,7 @@ class _NavigationShellState extends State<NavigationShell> {
                   ),
                 ),
                 Expanded(
+                  key: _navKeys[1],
                   child: _buildNavItem(
                     context,
                     index: 1,
@@ -85,6 +90,7 @@ class _NavigationShellState extends State<NavigationShell> {
                   ),
                 ),
                 Expanded(
+                  key: _navKeys[2],
                   child: ValueListenableBuilder<int>(
                     valueListenable: NotificationService.instance.unreadMessages,
                     builder: (ctx, count, _) => _buildNavItem(
@@ -98,6 +104,7 @@ class _NavigationShellState extends State<NavigationShell> {
                   ),
                 ),
                 Expanded(
+                  key: _navKeys[3],
                   child: ValueListenableBuilder<int>(
                     valueListenable: NotificationService.instance.unreadLikes,
                     builder: (ctx, count, _) => _buildNavItem(
@@ -111,6 +118,7 @@ class _NavigationShellState extends State<NavigationShell> {
                   ),
                 ),
                 Expanded(
+                  key: _navKeys[4],
                   child: _buildNavItem(
                     context,
                     index: 4,
@@ -124,6 +132,22 @@ class _NavigationShellState extends State<NavigationShell> {
           ),
         ),
       ),
+    );
+    return ValueListenableBuilder<bool>(
+      valueListenable: VynkTourController.instance.showCoreTour,
+      builder: (_, active, _) {
+        if (!active) return shell;
+        return Stack(
+          children: [
+            shell,
+            VynkProductTourOverlay(
+              navKeys: _navKeys,
+              onSelectTab: (idx) => widget.navigationShell.goBranch(idx),
+              onClose: () => VynkTourController.instance.showCoreTour.value = false,
+            ),
+          ],
+        );
+      },
     );
   }
 

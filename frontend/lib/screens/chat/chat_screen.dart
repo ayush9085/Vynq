@@ -23,6 +23,8 @@ import '../../services/realtime_service.dart';
 import '../../theme.dart';
 import '../../utils/vynk_images.dart';
 import '../../utils/vynk_time.dart';
+import '../../widgets/date_planner_sheets.dart';
+import '../../widgets/product_tour_overlay.dart';
 import '../../widgets/vynk_components.dart';
 import '../../widgets/vynk_photo_gallery.dart';
 import 'call_screen.dart';
@@ -1421,11 +1423,18 @@ class _ChatScreenState extends State<ChatScreen> {
     final linkItems = <({String label, String url, String subtitle})>[];
     for (final m in _messages.reversed) {
       if (m.meta?['type'] == 'date_invite') {
-        final place = (m.meta?['place'] ?? '').toString();
-        final time = (m.meta?['time'] ?? '').toString();
+        final rawPlace = m.meta?['place'];
+        final place = rawPlace is Map
+            ? (rawPlace['place_name'] ?? '').toString()
+            : (rawPlace ?? '').toString();
+        final schedRaw = (m.meta?['scheduled_at'] ?? '').toString();
+        final schedDt = DateTime.tryParse(schedRaw);
+        final time = schedDt != null
+            ? formatDatePlanDateTime(schedDt)
+            : (m.meta?['time'] ?? '').toString();
         linkItems.add((
-          label: 'Date Plan: ${(m.meta?['activity'] ?? 'Meetup')}',
-          url: '',
+          label: 'Date Plan: ${place.isNotEmpty ? place : (m.meta?['activity'] ?? m.meta?['title'] ?? 'Meetup')}',
+          url: rawPlace is Map ? (rawPlace['maps_url'] ?? '').toString() : '',
           subtitle: [place, time].where((s) => s.isNotEmpty).join(' · '),
         ));
       }
@@ -1649,6 +1658,38 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.event_available_rounded,
+                  color: VynkColors.primaryLight,
+                ),
+                title: Text(
+                  'Plan a date',
+                  style: GoogleFonts.outfit(
+                    fontWeight: FontWeight.w700,
+                    color: VynkColors.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  'Pick a real place, date & time together',
+                  style: GoogleFonts.outfit(
+                    fontSize: 12,
+                    color: VynkColors.textMuted,
+                  ),
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final sent = await showPlanDateSheet(
+                    context,
+                    recipientId: widget.otherUserId,
+                    partnerName: widget.otherUserName,
+                  );
+                  if (sent && mounted) {
+                    unawaited(_loadMessages(silent: true));
+                  }
+                },
+              ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(
@@ -2813,6 +2854,14 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
             ),
             // Message Composer
+            const Padding(
+              padding: EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: VynkContextualTipBanner(
+                tipKey: VynkTourController.tipChatActivities,
+                message:
+                    'Tap Sparks (+) to plan a date with a real venue, time & safety check-in.',
+              ),
+            ),
             Container(
               padding: const EdgeInsets.fromLTRB(10, 8, 12, 10),
               decoration: BoxDecoration(
@@ -3876,6 +3925,18 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     if (kind == 'date_invite') {
+      final dateId = meta['date_id'] as String?;
+      if (dateId != null && dateId.isNotEmpty) {
+        return _buildStructuredDateInviteCard(
+          msg: msg,
+          dateId: dateId,
+          meta: meta,
+          fg: fg,
+          fgSub: fgSub,
+          pillBg: pillBg,
+          onBubble: onBubble,
+        );
+      }
       final title = (meta['title'] as String?) ?? 'Date Invite';
       final timeHint = (meta['time_hint'] as String?) ?? '';
       final status = (meta['status'] as String?) ?? 'pending';
@@ -4025,6 +4086,334 @@ class _ChatScreenState extends State<ChatScreen> {
     return Text(
       msg.text,
       style: GoogleFonts.outfit(color: fg, fontSize: 14),
+    );
+  }
+
+  Future<void> _respondToStructuredDate({
+    required _UiMessage msg,
+    required String dateId,
+    required String action,
+    DatePlaceModel? place,
+    DateTime? scheduledAt,
+    String? note,
+  }) async {
+    try {
+      final updated = await _api.respondToDatePlan(
+        dateId: dateId,
+        action: action,
+        place: place,
+        scheduledAt: scheduledAt,
+        note: note,
+      );
+      unawaited(
+        NotificationService.instance.syncUpcomingDatesWithServer(force: true),
+      );
+      unawaited(_loadMessages(silent: true));
+      if (!mounted) return;
+      if (action == 'accept' || action == 'accept_reschedule') {
+        await showDateSafetyOptInPrompt(
+          context,
+          dateId: updated.id,
+          otherUserId: widget.otherUserId,
+          partnerName: widget.otherUserName,
+          place: updated.place,
+          scheduledAt: updated.scheduledDateTime,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  Widget _buildStructuredDateInviteCard({
+    required _UiMessage msg,
+    required String dateId,
+    required Map<String, dynamic> meta,
+    required Color fg,
+    required Color fgSub,
+    required Color pillBg,
+    required bool onBubble,
+  }) {
+    final status = (meta['status'] as String?) ?? 'proposed';
+    final rawPlace = meta['place'] is Map
+        ? (meta['place'] as Map).map((k, v) => MapEntry(k.toString(), v))
+        : const <String, dynamic>{};
+    final place = DatePlaceModel.fromJson(rawPlace);
+    final schedRaw = (meta['scheduled_at'] as String?) ?? '';
+    final schedDt = DateTime.tryParse(schedRaw);
+    final note = (meta['note'] as String?) ?? '';
+    final resched = meta['reschedule_proposal'] is Map
+        ? (meta['reschedule_proposal'] as Map)
+            .map((k, v) => MapEntry(k.toString(), v))
+        : null;
+    final proposedBy = resched?['proposed_by']?.toString() ?? '';
+    final amRecipientOfInitial = !msg.isMe;
+    final amResponderOfReschedule =
+        proposedBy.isNotEmpty && proposedBy == widget.otherUserId;
+
+    Widget chipBtn(
+      String label, {
+      VoidCallback? onTap,
+      bool primary = false,
+    }) {
+      return GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(
+            color: primary
+                ? (onBubble
+                    ? Colors.white.withValues(alpha: 0.25)
+                    : VynkColors.primary.withValues(alpha: 0.16))
+                : pillBg,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.outfit(
+              color: primary ? (onBubble ? Colors.white : VynkColors.primary) : fgSub,
+              fontSize: 12,
+              fontWeight: primary ? FontWeight.w700 : FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'DATE INVITE',
+          style: GoogleFonts.outfit(
+            color: fgSub,
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.7,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          place.placeName.isNotEmpty ? place.placeName : 'Date Plan',
+          style: GoogleFonts.outfit(
+            color: fg,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (place.formattedAddress.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            place.formattedAddress,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.outfit(color: fgSub, fontSize: 12),
+          ),
+        ],
+        if (schedDt != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            formatDatePlanDateTime(schedDt),
+            style: GoogleFonts.outfit(
+              color: fg,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+        if (note.trim().isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Text(
+            note.trim(),
+            style: GoogleFonts.outfit(
+              color: fgSub,
+              fontSize: 12.5,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ],
+        if (status == 'reschedule_proposed' && resched != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: pillBg,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'New time suggested',
+                  style: GoogleFonts.outfit(
+                    color: fg,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (DateTime.tryParse(resched['scheduled_at']?.toString() ?? '') !=
+                    null)
+                  Text(
+                    formatDatePlanDateTime(
+                      DateTime.parse(resched['scheduled_at'].toString()),
+                    ),
+                    style: GoogleFonts.outfit(color: fgSub, fontSize: 12),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (status == 'accepted' || status == 'completed') ...[
+          Row(
+            children: [
+              Text(
+                "Date's on ✦",
+                style: GoogleFonts.outfit(
+                  color: fg,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 10),
+              chipBtn(
+                'Manage plan',
+                primary: true,
+                onTap: () => showAcceptedDateManagementSheet(
+                  context,
+                  dateId: dateId,
+                  otherUserId: widget.otherUserId,
+                  partnerName: widget.otherUserName,
+                  place: place,
+                  scheduledAt: schedDt,
+                  note: note,
+                  onRespond: ({
+                    required action,
+                    place,
+                    scheduledAt,
+                    note,
+                  }) =>
+                      _respondToStructuredDate(
+                    msg: msg,
+                    dateId: dateId,
+                    action: action,
+                    place: place,
+                    scheduledAt: scheduledAt,
+                    note: note,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ] else if (status == 'declined') ...[
+          Text(
+            'Date declined',
+            style: GoogleFonts.outfit(color: fgSub, fontSize: 12),
+          ),
+        ] else if (status == 'cancelled') ...[
+          Text(
+            'Plan cancelled',
+            style: GoogleFonts.outfit(color: fgSub, fontSize: 12),
+          ),
+        ] else if (status == 'reschedule_proposed') ...[
+          if (amResponderOfReschedule && !msg.pending)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                chipBtn(
+                  'Accept new time',
+                  primary: true,
+                  onTap: () => _respondToStructuredDate(
+                    msg: msg,
+                    dateId: dateId,
+                    action: 'accept_reschedule',
+                  ),
+                ),
+                chipBtn(
+                  'Decline',
+                  onTap: () => _respondToStructuredDate(
+                    msg: msg,
+                    dateId: dateId,
+                    action: 'decline',
+                  ),
+                ),
+              ],
+            )
+          else
+            Text(
+              'Waiting for confirmation...',
+              style: GoogleFonts.outfit(color: fgSub, fontSize: 11.5),
+            ),
+        ] else if (amRecipientOfInitial && !msg.pending) ...[
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              chipBtn(
+                'Accept',
+                primary: true,
+                onTap: () => _respondToStructuredDate(
+                  msg: msg,
+                  dateId: dateId,
+                  action: 'accept',
+                ),
+              ),
+              chipBtn(
+                'Suggest another time',
+                onTap: () => showPlanDateSheet(
+                  context,
+                  recipientId: widget.otherUserId,
+                  partnerName: widget.otherUserName,
+                  existingDateId: dateId,
+                  initialPlace: place,
+                  initialDateTime: schedDt,
+                  initialNote: note,
+                  onSubmitCustom: (newPlace, newTime, newNote) =>
+                      _respondToStructuredDate(
+                    msg: msg,
+                    dateId: dateId,
+                    action: 'propose_reschedule',
+                    place: newPlace,
+                    scheduledAt: newTime,
+                    note: newNote,
+                  ),
+                ),
+              ),
+              chipBtn(
+                'Decline',
+                onTap: () => _respondToStructuredDate(
+                  msg: msg,
+                  dateId: dateId,
+                  action: 'decline',
+                ),
+              ),
+            ],
+          ),
+        ] else ...[
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Waiting for response...',
+                style: GoogleFonts.outfit(color: fgSub, fontSize: 11.5),
+              ),
+              const SizedBox(width: 8),
+              chipBtn(
+                'Cancel',
+                onTap: () => _respondToStructuredDate(
+                  msg: msg,
+                  dateId: dateId,
+                  action: 'cancel',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
