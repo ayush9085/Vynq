@@ -62,6 +62,37 @@ class RealtimeService {
     return _channel != null;
   }
 
+  /// Close the socket while the mobile app is backgrounded so the server
+  /// routes messages and incoming calls via high-priority FCM wakeups.
+  void pauseForBackground() {
+    _foreground = false;
+    _shouldRun = false;
+    _retryAttempt = 0;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _pingTimer?.cancel();
+    _pingTimer = null;
+    _sub?.cancel();
+    _sub = null;
+    try {
+      _channel?.sink.close();
+    } catch (_) {}
+    _channel = null;
+  }
+
+  Future<void> resumeFromBackground({String? activeChatUserId}) async {
+    _foreground = true;
+    if (activeChatUserId != null) {
+      _activeChatUserId = activeChatUserId;
+    }
+    _shouldRun = true;
+    if (_channel != null) {
+      setPresenceState(foreground: true, activeChatUserId: _activeChatUserId);
+      return;
+    }
+    await _openSocket();
+  }
+
   void disconnect() {
     _shouldRun = false;
     _retryAttempt = 0;

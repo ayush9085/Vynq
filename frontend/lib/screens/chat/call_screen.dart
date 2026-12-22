@@ -42,6 +42,7 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
   StreamSubscription<void>? _shakeSub;
   StreamSubscription<DateTime>? _screenshotSub;
   Map<String, dynamic>? _pendingInvite;
+  final Set<String> _handledCallIds = {};
   Timer? _autoTimeout;
   bool _feedbackSheetOpen = false;
   bool _showScreenshotBanner = false;
@@ -187,9 +188,14 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
     if (!mounted) return;
     final type = event['type'];
     if (type == 'call_invite') {
+      final callerId = event['caller_id']?.toString() ?? '';
+      final callId = event['call_id']?.toString() ?? '';
+      if (callId.isNotEmpty &&
+          (_pendingInvite?['call_id']?.toString() == callId ||
+              _handledCallIds.contains(callId))) {
+        return;
+      }
       if (CallSessionTracker.active || _pendingInvite != null) {
-        final callerId = event['caller_id']?.toString() ?? '';
-        final callId = event['call_id']?.toString() ?? '';
         if (callerId.isNotEmpty) {
           RealtimeService.instance.sendRaw({
             'type': 'call_decline',
@@ -199,6 +205,9 @@ class _IncomingCallHostState extends State<IncomingCallHost> {
           });
         }
         return;
+      }
+      if (callId.isNotEmpty) {
+        _handledCallIds.add(callId);
       }
       HapticFeedback.heavyImpact();
       CallAudioService.instance.startIncomingRingtone();
@@ -464,6 +473,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   final List<RTCIceCandidate> _pendingCandidates = [];
   bool _remoteDescSet = false;
+  bool _offerSent = false;
 
   String _statusText = 'Connecting...';
   bool _connected = false;
@@ -528,13 +538,33 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     await _localRenderer.initialize();
     await _remoteRenderer.initialize();
 
+    late final Future<List<Map<String, dynamic>>> iceFuture;
+    iceFuture = ApiService().getIceServers();
+    unawaited(RealtimeService.instance.ensureConnected());
+
     try {
-      _localStream = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
-        'video': widget.isVideo
-            ? {'facingMode': 'user'}
-            : false,
-      });
+      try {
+        _localStream = await navigator.mediaDevices.getUserMedia({
+          'audio': {
+            'echoCancellation': true,
+            'noiseSuppression': true,
+            'autoGainControl': true,
+          },
+          'video': widget.isVideo
+              ? {
+                  'facingMode': 'user',
+                  'width': {'ideal': 640, 'max': 640},
+                  'height': {'ideal': 480, 'max': 480},
+                  'frameRate': {'ideal': 20, 'max': 24},
+                }
+              : false,
+        });
+      } catch (_) {
+        _localStream = await navigator.mediaDevices.getUserMedia({
+          'audio': true,
+          'video': widget.isVideo ? {'facingMode': 'user'} : false,
+        });
+      }
       _localRenderer.srcObject = _localStream;
       if (!kIsWeb) {
         await Helper.setSpeakerphoneOn(_speakerOn);
@@ -545,7 +575,7 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       return;
     }
 
-    await _createPeerConnection();
+    await _createPeerConnection(await iceFuture);
 
     if (widget.isIncoming) {
       final session = await ApiService().getCallSession(widget.callId);
@@ -554,17 +584,19 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
         _finishWithStatus('This call has already ended');
         return;
       }
-      unawaited(
-        ApiService().respondToCallSession(
+      await RealtimeService.instance.ensureConnected();
+      try {
+        await ApiService().respondToCallSession(
           callId: widget.callId,
           action: 'accept',
-        ),
-      );
-      RealtimeService.instance.sendRaw({
-        'type': 'call_accept',
-        'to': widget.otherUserId,
-        'call_id': widget.callId,
-      });
+        );
+      } catch (_) {
+        RealtimeService.instance.sendRaw({
+          'type': 'call_accept',
+          'to': widget.otherUserId,
+          'call_id': widget.callId,
+        });
+      }
     } else {
       CallAudioService.instance.startOutgoingRingback();
       try {
@@ -596,12 +628,14 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     }
   }
 
-  Future<void> _createPeerConnection() async {
-    final iceServers = await ApiService().getIceServers();
+  Future<void> _createPeerConnection([
+    List<Map<String, dynamic>>? preloadedIce,
+  ]) async {
+    final iceServers = preloadedIce ?? await ApiService().getIceServers();
     final config = {
       'iceServers': iceServers,
       'sdpSemantics': 'unified-plan',
-      'iceCandidatePoolSize': 10,
+      'iceCandidatePoolSize': 6,
     };
     final pc = await createPeerConnection(config);
     _pc = pc;
@@ -611,13 +645,14 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     }
 
     pc.onIceCandidate = (candidate) {
-      if (candidate.candidate == null) return;
+      final rawCand = candidate.candidate;
+      if (rawCand == null || rawCand.trim().isEmpty) return;
       RealtimeService.instance.sendRaw({
         'type': 'call_ice',
         'to': widget.otherUserId,
         'call_id': widget.callId,
         'candidate': {
-          'candidate': candidate.candidate,
+          'candidate': rawCand,
           'sdpMid': candidate.sdpMid,
           'sdpMLineIndex': candidate.sdpMLineIndex,
         },
@@ -658,8 +693,13 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       if (!mounted) return;
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _markConnected();
-      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-          state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        _finishWithStatus(
+          _connected
+              ? 'Call ended'
+              : 'Network blocked direct video — try Wi-Fi or configure TURN',
+        );
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         _finishWithStatus('Call ended');
       }
     };
@@ -690,6 +730,8 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
 
     final type = event['type'];
     if (type == 'call_accept') {
+      if (_offerSent) return;
+      _offerSent = true;
       _ringTimeout?.cancel();
       if (mounted) setState(() => _statusText = 'Connecting...');
       final pc = _pc;
@@ -715,7 +757,9 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
         await pc.setRemoteDescription(RTCSessionDescription(sdp, sdpType));
         _remoteDescSet = true;
         for (final c in _pendingCandidates) {
-          await pc.addCandidate(c);
+          try {
+            await pc.addCandidate(c);
+          } catch (_) {}
         }
         _pendingCandidates.clear();
         final answer = await pc.createAnswer();
@@ -739,7 +783,9 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
         await pc.setRemoteDescription(RTCSessionDescription(sdp, sdpType));
         _remoteDescSet = true;
         for (final c in _pendingCandidates) {
-          await pc.addCandidate(c);
+          try {
+            await pc.addCandidate(c);
+          } catch (_) {}
         }
         _pendingCandidates.clear();
         if (mounted && !_connected) {
@@ -749,13 +795,17 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
     } else if (type == 'call_ice') {
       final raw = event['candidate'];
       if (raw is Map<String, dynamic>) {
+        final candStr = raw['candidate']?.toString() ?? '';
+        if (candStr.trim().isEmpty) return;
         final candidate = RTCIceCandidate(
-          raw['candidate']?.toString(),
+          candStr,
           raw['sdpMid']?.toString(),
           (raw['sdpMLineIndex'] as num?)?.toInt(),
         );
         if (_remoteDescSet && _pc != null) {
-          await _pc!.addCandidate(candidate);
+          try {
+            await _pc!.addCandidate(candidate);
+          } catch (_) {}
         } else {
           _pendingCandidates.add(candidate);
         }
@@ -883,12 +933,12 @@ class _VynkCallScreenState extends State<VynkCallScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (widget.isVideo && _connected)
+          if (widget.isVideo)
             RTCVideoView(
               _remoteRenderer,
               objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-            )
-          else ...[
+            ),
+          if (!widget.isVideo || !_connected) ...[
             if (!widget.isVideo)
               Positioned(
                 width: 1,

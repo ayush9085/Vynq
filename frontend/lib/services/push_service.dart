@@ -100,7 +100,11 @@ class VynkPushService {
       FirebaseMessaging.onBackgroundMessage(vynkFirebaseBackgroundHandler);
 
       await _refreshSub?.cancel();
-      _refreshSub = FirebaseMessaging.instance.onRegistered.listen((token) {
+      // `register()` / `onRegistered` return an Android Firebase Installation ID
+      // (FID) rather than an FCM registration token; backend `firebase-admin`
+      // requires the real FCM token from `getToken()` / `onTokenRefresh`.
+      // ignore: deprecated_member_use
+      _refreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((token) {
         _latestFcmToken = token;
         unawaited(syncDeviceToken(explicitToken: token));
       });
@@ -183,10 +187,15 @@ class VynkPushService {
       final authToken = await _api.token();
       if (authToken == null || authToken.isEmpty) return;
 
-      final fcmToken = explicitToken ?? _latestFcmToken;
+      var fcmToken = explicitToken ?? _latestFcmToken;
       if (fcmToken == null || fcmToken.trim().isEmpty) {
-        await FirebaseMessaging.instance.register();
-        return;
+        // ignore: deprecated_member_use
+        fcmToken = await FirebaseMessaging.instance.getToken();
+        if (fcmToken != null && fcmToken.trim().isNotEmpty) {
+          _latestFcmToken = fcmToken;
+        } else {
+          return;
+        }
       }
 
       _latestFcmToken = fcmToken.trim();

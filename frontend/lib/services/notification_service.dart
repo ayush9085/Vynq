@@ -13,6 +13,7 @@ import '../screens/chat/call_screen.dart';
 import 'api_service.dart';
 import 'call_audio_service.dart';
 import 'device_security_service.dart';
+import 'push_service.dart';
 import 'realtime_service.dart';
 
 const int _vynkCallNotifId = 99001;
@@ -211,6 +212,7 @@ class NotificationService with WidgetsBindingObserver {
     if (_running) return;
     _running = true;
     unawaited(RealtimeService.instance.connect());
+    unawaited(VynkPushService.instance.syncDeviceToken());
     _wsSub?.cancel();
     _wsSub = RealtimeService.instance.events.listen(_handleRealtimeEvent);
     unawaited(refreshNow());
@@ -332,14 +334,21 @@ class NotificationService with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      RealtimeService.instance.setPresenceState(
-        foreground: true,
-        activeChatUserId: activeChatUserId,
-      );
       if (_running) {
+        unawaited(
+          RealtimeService.instance.resumeFromBackground(
+            activeChatUserId: activeChatUserId,
+          ),
+        );
+        unawaited(VynkPushService.instance.syncDeviceToken());
         unawaited(refreshNow());
         unawaited(checkDueSafetyReminder());
         unawaited(syncUpcomingDatesWithServer(force: true));
+      } else {
+        RealtimeService.instance.setPresenceState(
+          foreground: true,
+          activeChatUserId: activeChatUserId,
+        );
       }
       for (final cb in List<VoidCallback>.from(_resumeCallbacks)) {
         try {
@@ -347,8 +356,12 @@ class NotificationService with WidgetsBindingObserver {
         } catch (_) {}
       }
     } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
+      RealtimeService.instance.setPresenceState(foreground: false);
+      if (!kIsWeb && !CallSessionTracker.active) {
+        RealtimeService.instance.pauseForBackground();
+      }
+    } else if (state == AppLifecycleState.inactive) {
       RealtimeService.instance.setPresenceState(foreground: false);
     }
   }
@@ -754,12 +767,22 @@ class NotificationService with WidgetsBindingObserver {
       unawaited(cancelIncomingCallNotification());
       return;
     }
+    if (pushType == 'incoming_voice_call' ||
+        pushType == 'incoming_video_call' ||
+        pushType == 'call_invite') {
+      for (final cb in List<VoidCallback>.from(_resumeCallbacks)) {
+        try {
+          cb();
+        } catch (_) {}
+      }
+      return;
+    }
     final eventId = data['event_id']?.toString() ?? '';
     if (eventId.isNotEmpty) {
       _seenIds.add(eventId);
       unawaited(_saveSeenIds());
     }
-    // Realtime WS handles live foreground messages/calls directly without duplicate OS pushes.
+    // Realtime WS handles live foreground messages directly without duplicate OS pushes.
     unawaited(refreshNow());
   }
 

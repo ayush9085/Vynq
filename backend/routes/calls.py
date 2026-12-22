@@ -282,7 +282,7 @@ async def start_call_session(
             "caller_photo_version": session_doc["caller_photo_version"] or "",
             "expires_at": exp_ts,
         },
-        skip_if_foreground_ws=True,
+        skip_if_foreground_ws=False,
         data_only=True,
         high_priority=True,
         ttl_seconds=CALL_RING_TTL_SECONDS,

@@ -213,8 +213,11 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(default=""
                             reason=str(msg.get("reason") or "") or None,
                         )
                         continue
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        # If the session was already accepted/declined/ended via HTTP,
+                        # do not forward a duplicate signaling frame to the peer.
+                        if getattr(exc, "status_code", None) in (409, 410):
+                            continue
                 if target_id:
                     forwarded = dict(msg)
                     forwarded["sender_id"] = user_id
